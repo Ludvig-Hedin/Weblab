@@ -8,10 +8,11 @@
   "main": "src/main.js",
   "scripts": {
     "build:mac": "node scripts/stage.mjs && node scripts/build-mac.cjs",
-    "build:studio": "bun ../../packages/server/studio/build.mjs && node scripts/stage.mjs && node scripts/build-mac.cjs --studio",
+    "build:studio": "bun ../../packages/server/studio/build.mjs && bun scripts/build-webflow.mjs && node scripts/stage.mjs && node scripts/build-mac.cjs --studio",
     "dev": "node scripts/ensure-electron.cjs && electron .",
     "stage": "node scripts/stage.mjs",
-    "test": "vitest run src renderer scripts"
+    "test": "vitest run src renderer scripts",
+    "test:webflow": "bun scripts/build-webflow.mjs && vitest run test/import-webflow.test.js"
   },
   "devDependencies": {
     "@electron/notarize": "^3.1.0",
