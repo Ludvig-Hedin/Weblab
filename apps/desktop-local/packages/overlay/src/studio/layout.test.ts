@@ -50,6 +50,24 @@ describe("sideBySide", () => {
     expect(layout?.placements.get("d")).toEqual({ scale: 1, x: 0, y: 0 });
   });
 
+  it("keeps 50% on a 1280 window and narrows the thumbnails to fit", () => {
+    const width = 1280 - 56 - 320 - 8;
+    const layout = sideBySide({
+      activeId: "d",
+      frames: [desktop, tablet, phone],
+      safe: { height: 800, width },
+    });
+    if (!layout) {
+      throw new Error("no layout");
+    }
+    expect(layout.scale).toBe(0.5);
+    const t = layout.placements.get("t");
+    const right =
+      ((t?.x ?? 0) + tablet.width * (t?.scale ?? 0)) * layout.scale +
+      layout.offset.x;
+    expect(right).toBeLessThanOrEqual(width);
+  });
+
   it("caps the large frame's zoom per breakpoint", () => {
     const layout = sideBySide({
       activeId: "p",
@@ -117,7 +135,7 @@ describe("placeToolbar", () => {
       selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });
-    expect(spot).toEqual({ left: 100, side: "above", top: 252 });
+    expect(spot).toEqual({ left: 100, side: "above", top: 230 });
   });
 
   it("flips below when there is no room above", () => {
@@ -132,7 +150,7 @@ describe("placeToolbar", () => {
   it("avoids covering a sibling above", () => {
     const spot = placeToolbar({
       area,
-      avoid: [{ height: 60, left: 100, top: 230, width: 400 }],
+      avoid: [{ height: 60, left: 100, top: 210, width: 400 }],
       selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });

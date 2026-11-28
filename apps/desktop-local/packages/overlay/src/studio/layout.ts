@@ -116,11 +116,22 @@ export const SIDE_MAX_ZOOM: Record<BreakpointId, number> = {
  * large as the canvas allows once the narrowest thumbnail column and its gap
  * are reserved, capped per breakpoint so a phone never fills the canvas.
  */
-export function sideScale(canvasWidth: number, frameWidth: number): number {
+export function fitScale(canvasWidth: number, frameWidth: number): number {
   const { gap } = DEFAULTS;
   return Math.min(
     SIDE_MAX_ZOOM[breakpointOfWidth(frameWidth)],
     (canvasWidth - gap - minThumbWidth(canvasWidth)) / frameWidth
+  );
+}
+
+/** The approved floor: the large frame never drops below 50%. */
+export const SIDE_MIN_ZOOM = 0.5;
+
+/** `fitScale`, held at the 50% floor; the thumbnails narrow to make room. */
+export function sideScale(canvasWidth: number, frameWidth: number): number {
+  return Math.max(
+    Math.min(SIDE_MIN_ZOOM, SIDE_MAX_ZOOM[breakpointOfWidth(frameWidth)]),
+    fitScale(canvasWidth, frameWidth)
   );
 }
 
@@ -145,7 +156,7 @@ export function sideBySide(input: SideBySideInput): SideBySideLayout | null {
   const cw = input.safe.width - pad * 2;
   const scale = sideScale(cw, active.width);
   const column = Math.floor(
-    Math.max(minThumbWidth(cw), Math.min(260, cw - active.width * scale - gap))
+    Math.max(120, Math.min(260, cw - active.width * scale - gap))
   );
   const placements = new Map<string, Placement>();
   placements.set(active.id, { scale: 1, x: 0, y: 0 });
@@ -209,12 +220,16 @@ export function placeToolbar(opts: {
   area: Box;
   /** Gap between selection and toolbar, px. */
   gap?: number;
+  /** Height of the selection's name tag above it, px. */
+  tagRoom?: number;
   selection: Box;
   /** Boxes the toolbar should not cover (siblings), screen px. */
   avoid?: readonly Box[];
   size: { height: number; width: number };
 }): ToolbarSpot {
   const gap = opts.gap ?? 8;
+  // The selection's name tag sits on its top edge; above, clear it too.
+  const tag = opts.tagRoom ?? 22;
   const { area, selection: s, size } = opts;
   const avoid = opts.avoid ?? [];
   const clampX = (x: number): number =>
@@ -223,7 +238,11 @@ export function placeToolbar(opts: {
       Math.min(x, area.left + area.width - size.width - 4)
     );
   const candidates: ToolbarSpot[] = [
-    { left: clampX(s.left), side: "above", top: s.top - gap - size.height },
+    {
+      left: clampX(s.left),
+      side: "above",
+      top: s.top - gap - tag - size.height,
+    },
     { left: clampX(s.left), side: "below", top: s.top + s.height + gap },
     { left: s.left + s.width + gap, side: "right", top: s.top },
     { left: s.left - gap - size.width, side: "left", top: s.top },

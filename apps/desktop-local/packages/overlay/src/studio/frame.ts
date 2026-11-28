@@ -10,9 +10,9 @@ import {
   type BreakpointId,
   breakpointOfWidth,
   breakpointsOf,
+  fitScale,
   pathOf,
   placeToolbar,
-  sideScale,
 } from "./layout";
 
 /**
@@ -693,7 +693,7 @@ export class StudioFrame {
       .find((f) => f.id === this.host.canvas.activeId());
     const withNav = window.innerWidth - RAIL_W - LEFT_W - RIGHT_W - 8 - 56;
     const cramped =
-      active !== undefined && sideScale(withNav, active.width) < 0.5;
+      active !== undefined && fitScale(withNav, active.width) < 0.5;
     if (window.innerWidth < COLLAPSE_NAV_BELOW || cramped) {
       this.navFolded = this.host.leftTab();
       this.host.showLeft(null);
