@@ -133,6 +133,17 @@ test('preserves BOM, CRLF, comments and nested current-state rules', () => {
     expect(editDeclaration(css, target, 'color', 'red').patch).toBeNull();
 });
 
+test('page Current leaves legacy and explicit false selectors untouched', () => {
+    const css = '.link[aria-current]{color:red}.link[aria-current="false"]{color:black}';
+    const target = { selector: '.link', state: 'current', currentConvention: 'aria-page' } as const;
+    const change = editDeclaration(css, target, 'color', 'blue');
+    const next = applyPatch(css, change.patch);
+    expect(next).toContain(css);
+    const page = indexStylesheet(next).find((row) => row.currentConvention === 'aria-page');
+    expect(page?.declarations[0]?.value).toBe('blue');
+    expect(next).toContain('.link[aria-current="page"]');
+});
+
 test('uses layer and important precedence across duplicate rules', () => {
     const target = { selector: '.title' };
     const css = '.title { color:red; } @layer components { .title { color:blue; } }';

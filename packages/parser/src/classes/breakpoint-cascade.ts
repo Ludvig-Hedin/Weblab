@@ -146,6 +146,10 @@ function selectorTest(
             case 'tag':
                 return tag === undefined ? undefined : keyword(n.value) === tag;
             case 'attribute':
+                if (keyword(n.attribute) === 'aria-current' &&
+                    target.state === 'current' && target.currentConvention === 'aria-page' &&
+                    n.operator === '=' && !n.insensitive)
+                    return n.value === 'page';
                 if (keyword(n.attribute) === 'aria-current' && !n.operator)
                     return target.state === 'current' && target.currentConvention === 'webflow'
                         ? undefined
@@ -242,6 +246,7 @@ export function prepareElementContext(
         'focus-visible',
         'active',
         'current:aria',
+        'current:aria-page',
         'current:webflow',
     ],
 ): ElementPlan {
@@ -286,13 +291,17 @@ export function prepareElementContext(
                     states: {},
                 };
                 for (const state of states) {
-                    const current = state === 'current:aria' || state === 'current:webflow';
+                    const convention =
+                        state === 'current:aria-page' ? 'aria-page' :
+                        state === 'current:webflow' ? 'webflow' : 'aria';
                     const test = selectorTest(
                         ast,
                         {
                             selector: '*',
-                            state: current ? 'current' : state === 'base' ? undefined : state,
-                            currentConvention: state === 'current:webflow' ? 'webflow' : 'aria',
+                            state: state === 'base' ? undefined :
+                                state === 'hover' || state === 'focus-visible' || state === 'active'
+                                  ? state : 'current',
+                            currentConvention: convention,
                         },
                         true,
                     );
@@ -340,7 +349,7 @@ export function declarationEffect(
         if (
             !validSnapshot(key) ||
             (target.elementContext && !sameSnapshot(key, target.elementContext.key)) ||
-            (target.width !== undefined && target.width !== key.viewportWidth) ||
+            (target.viewportWidth === undefined && target.width !== undefined && target.width !== key.viewportWidth) ||
             (target.viewportWidth !== undefined && target.viewportWidth !== key.viewportWidth) ||
             key.stylesheetRevision !== stylesheetRevision(entries)
         )
@@ -411,7 +420,7 @@ function conditionMatch(at: AtRule, target: ClassTarget): Match {
     const kind = keyword(at.name);
     if (kind !== 'media' && kind !== 'supports' && kind !== 'scope' && kind !== 'container')
         return undefined;
-    const width = target.width ?? target.viewportWidth ?? target.snapshotKey?.viewportWidth;
+    const width = target.viewportWidth ?? target.width ?? target.snapshotKey?.viewportWidth;
     return (
         (kind === 'media' ? mediaMatch(at, width) : undefined) ??
         (width === undefined ? undefined : target.matchesCondition?.(kind, at.params, width))

@@ -7,6 +7,7 @@ export type ContextState =
     | 'focus-visible'
     | 'active'
     | 'current:aria'
+    | 'current:aria-page'
     | 'current:webflow';
 export type ContextSheet = string | { path: string; source: string; tree?: 'document' | 'shadow' };
 export function stylesheetRevision(sources: readonly ContextSheet[]) {
@@ -64,7 +65,7 @@ export function validSnapshot(key: SnapshotKey | undefined): key is SnapshotKey 
         [key.runtimeId, key.documentId, key.domRevision, key.stylesheetRevision].every(
             (s) => typeof s === 'string' && s.length > 0,
         ) &&
-        ['base', 'hover', 'focus-visible', 'active', 'current:aria', 'current:webflow'].includes(
+        ['base', 'hover', 'focus-visible', 'active', 'current:aria', 'current:aria-page', 'current:webflow'].includes(
             key.state,
         ) &&
         ['document', 'shadow', 'slotted', 'host'].includes(key.treeScope) &&
