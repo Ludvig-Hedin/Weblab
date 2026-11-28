@@ -1175,6 +1175,8 @@ export interface AirshipWindowConfig {
    * reconstructing one from a URL that may still carry an explicit override.
    */
   pathname?: string;
+  /** Studio imports have their own canvas layout and first-open frame sizes. */
+  studioFrames?: { projectId: string; widths: number[] };
   /**
    * The surface the user picked, when the shell serves it. The shell hosts both:
    * `canvas` is the free pan/zoom surface, `inline` pins one page between the

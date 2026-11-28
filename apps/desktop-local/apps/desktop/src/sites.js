@@ -23,6 +23,7 @@ const storePath = () => join(app.getPath("userData"), "sites.json");
 let locations;
 let addQueue = Promise.resolve();
 let isSiteOpen = () => false;
+const pendingImports = new Map();
 
 function locationStore() {
   locations ||= createSourceLocations({
@@ -283,6 +284,14 @@ function currentRootMatches(site) {
 /** Immediate command/write guard. Keeps the captured path across every await. */
 function checkVerifiedSite(site) {
   if (
+    site &&
+    pendingImports.get(site.id) === site &&
+    currentRootMatches(site)
+  ) {
+    validateSitePath(site, site.path);
+    return site;
+  }
+  if (
     !(site?._location && currentRootMatches(site)) ||
     get(site.id)?.path !== site.path
   ) {
@@ -444,6 +453,9 @@ function validateGitLayout(root) {
 }
 
 async function verified(id, { resolve: shouldResolve = false } = {}) {
+  if (pendingImports.has(id)) {
+    return checkVerifiedSite(pendingImports.get(id));
+  }
   const site = get(id);
   if (!site) {
     throw unavailable();
@@ -470,6 +482,9 @@ async function verified(id, { resolve: shouldResolve = false } = {}) {
   }
 }
 async function assertVerified(site) {
+  if (pendingImports.has(site?.id)) {
+    return checkVerifiedSite(site);
+  }
   if (!site?._location) {
     throw unavailable();
   }
@@ -640,6 +655,61 @@ async function addRoot(candidateRoot, name, created = false) {
 }
 function add(root, name) {
   return serialAdd(() => addRoot(root, name));
+}
+
+function beginWebflowImport({ name, path, widths }) {
+  if (!studio) {
+    throw new Error("Open this import in Studio.");
+  }
+  if (readStore().sites.some((existing) => existing.path === path)) {
+    throw new Error("Choose a location that isn’t already in Sites.");
+  }
+  const site = {
+    id: randomUUID(),
+    lastOpened: Date.now(),
+    name,
+    path,
+    studioBreakpointDirection: "max",
+    studioFrameWidths: widths,
+  };
+  validateSitePath(site, path);
+  const pending = { ...site, _location: { identity: rootIdentity(path) } };
+  pendingImports.set(site.id, pending);
+  return {
+    async commit(current) {
+      await serialAdd(async () => {
+        if (!current()) {
+          throw unavailable();
+        }
+        checkVerifiedSite(pending);
+        const location = await locationStore().capture(site.id, path);
+        try {
+          if (
+            !(
+              current() &&
+              sameIdentity(pending._location.identity, location.identity)
+            )
+          ) {
+            throw unavailable();
+          }
+          checkVerifiedSite(pending);
+          const data = readStore();
+          if (data.sites.some((existing) => existing.path === path)) {
+            throw unavailable();
+          }
+          data.sites.push(site);
+          writeStore(data);
+        } catch (error) {
+          await locationStore().discardCapture(site.id, location);
+          throw error;
+        }
+      });
+    },
+    dispose() {
+      pendingImports.delete(site.id);
+    },
+    site,
+  };
 }
 
 function fileIdentity(file) {
@@ -853,6 +923,7 @@ module.exports = {
   add,
   addHtml,
   assertVerified,
+  beginWebflowImport,
   checkVerifiedPath,
   checkVerifiedSite,
   confirmLocation,

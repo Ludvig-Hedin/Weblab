@@ -1,4 +1,5 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
+const studio = process.argv.includes("--weblab-studio");
 
 // Finder files enter here. Only local folder paths reach main, where Weblab
 // checks that the folder is a website before opening it.
@@ -160,6 +161,11 @@ contextBridge.exposeInMainWorld("weblab", {
     copyPath: (id) => ipcRenderer.invoke("sites:copyPath", id),
     create: (name) => ipcRenderer.invoke("sites:create", name),
     details: (id) => ipcRenderer.invoke("sites:details", id),
+    ...(studio && {
+      finishWebflowImport: () =>
+        ipcRenderer.invoke("sites:finishWebflowImport"),
+      importWebflow: () => ipcRenderer.invoke("sites:importWebflow"),
+    }),
     list: () => ipcRenderer.invoke("sites:list"),
     locate: (id) => ipcRenderer.invoke("sites:locate", id),
     menu: (id) => ipcRenderer.invoke("sites:menu", id),
@@ -168,7 +174,7 @@ contextBridge.exposeInMainWorld("weblab", {
     pickFolder: () => ipcRenderer.invoke("sites:pickFolder"),
     reveal: (id) => ipcRenderer.invoke("sites:reveal", id),
   },
-  studio: process.argv.includes("--weblab-studio"),
+  studio,
   updates: {
     download: () => ipcRenderer.invoke("updates:download"),
     onAvailable: on("updates:available"),

@@ -176,13 +176,22 @@ function onRunnerEvent(session, event) {
   if (session.closing || session.closePromise) {
     return;
   }
+  if (session.webflowImport && event.type === "error") {
+    session.webflowImport.message = event.message;
+    return;
+  }
   if (event.type === "ready") {
     session.openSiteUrl = event.siteUrl || null;
     refreshPreview(session.openSiteId, session.openSiteUrl);
+    if (session.webflowImport) {
+      session.webflowEditorUrl = event.url;
+      return;
+    }
     showEditor(session, event.url, () => send(session, "site:event", event));
     return;
   }
   if (event.type === "error") {
+    session.webflowEditorUrl = null;
     if (contentIpc?.hasPending(session)) {
       if (!session.inlineRunnerError) {
         dialog.showMessageBox(session.win, {
@@ -289,6 +298,9 @@ function closeSite(session) {
   if (session.closePromise) {
     return session.closePromise;
   }
+  if (session.webflowImport) {
+    session.webflowImport.cancelled = true;
+  }
   session.closePromise = (async () => {
     hideEditor(session);
     const id = session.openSiteId;
@@ -303,6 +315,7 @@ function closeSite(session) {
       await session.runner.stop();
       session.openSiteId = null;
       session.openSiteUrl = null;
+      session.webflowEditorUrl = null;
     }
   })().finally(() => {
     session.closePromise = null;
@@ -442,7 +455,8 @@ async function openFolderPath(path, source = null) {
     existing.win.focus();
   } else {
     const hasOpenSite = [...windows.values()].some(
-      (session) => session.openSiteId || session.pendingSiteId
+      (session) =>
+        session.openSiteId || session.pendingSiteId || session.webflowImport
     );
     const target = hasOpenSite
       ? createWindow()
@@ -457,6 +471,88 @@ async function flushFiles() {
   while (pendingFiles.length) {
     // biome-ignore lint/performance/noAwaitInLoops: Preserve Finder's open order while imports reserve their folders.
     await openFolderPath(pendingFiles.shift());
+  }
+}
+
+async function runWebflowImport(session, selected, attempt) {
+  const {
+    ImportError,
+    importProject,
+    prepareExport,
+  } = require("./import-webflow");
+  const active = () => !(quitting || session.closing || attempt.cancelled);
+  try {
+    send(session, "site:event", {
+      step: "Reading the Webflow export…",
+      type: "progress",
+    });
+    const conversion = prepareExport(selected);
+    pendingStops.add(conversion);
+    const prepared = await conversion.finally(() =>
+      pendingStops.delete(conversion)
+    );
+    if (!active()) {
+      return { ok: false };
+    }
+    send(session, "site:event", {
+      step: "Choose where to create the site.",
+      type: "progress",
+    });
+    const destination = await dialog.showOpenDialog(session.win, {
+      buttonLabel: "Create site here",
+      properties: ["openDirectory", "createDirectory"],
+      title: `Choose where to create ${prepared.name}`,
+    });
+    if (destination.canceled || !destination.filePaths[0] || !active()) {
+      return { ok: false };
+    }
+    const startup = importProject(
+      { ...prepared, parent: destination.filePaths[0] },
+      async (project) => {
+        if (!active()) {
+          throw new ImportError("The import was cancelled.");
+        }
+        const pending = sites.beginWebflowImport(project);
+        let committed = false;
+        try {
+          sites.initGit(project.path, "Imported Webflow");
+          session.openSiteId = pending.site.id;
+          await session.runner.open(pending.site, {
+            async beforeReady(current) {
+              await pending.commit(() => current() && active());
+              committed = true;
+            },
+          });
+          if (!committed) {
+            throw new ImportError(
+              attempt.message || "Studio couldn’t start the imported site."
+            );
+          }
+          broadcast("sites:changed");
+          return { ok: true, report: prepared.report, site: pending.site };
+        } finally {
+          pending.dispose();
+          if (!committed) {
+            await session.runner.stop();
+            session.openSiteId = null;
+          }
+        }
+      }
+    );
+    pendingStops.add(startup);
+    try {
+      return await startup;
+    } finally {
+      pendingStops.delete(startup);
+    }
+  } catch (error) {
+    return {
+      message:
+        error instanceof ImportError
+          ? error.message
+          : "Studio couldn’t import this site.",
+      ok: false,
+    };
   }
 }
 
@@ -644,6 +740,49 @@ function registerIpc() {
     const session = sessionFor(event);
     return event.sender === session?.win.webContents ? session : null;
   };
+  if (studio) {
+    ipcMain.handle("sites:importWebflow", async (event) => {
+      const session = fromDashboard(event);
+      if (
+        !session ||
+        session.openSiteId ||
+        session.closePromise ||
+        session.webflowImport
+      ) {
+        return { ok: false };
+      }
+      const attempt = {};
+      session.webflowImport = attempt;
+      try {
+        const result = await dialog.showOpenDialog(session.win, {
+          buttonLabel: "Import",
+          filters: [{ extensions: ["zip"], name: "Webflow code export" }],
+          properties: ["openFile"],
+          title: "Choose a Webflow code export",
+        });
+        if (result.canceled || !result.filePaths[0] || session.closing) {
+          return { ok: false };
+        }
+        return await runWebflowImport(session, result.filePaths[0], attempt);
+      } finally {
+        session.webflowImport = null;
+      }
+    });
+    ipcMain.handle("sites:finishWebflowImport", (event) => {
+      const session = fromDashboard(event);
+      const url = session?.webflowEditorUrl;
+      if (!url || session.closePromise) {
+        return { ok: false };
+      }
+      session.webflowEditorUrl = null;
+      const editor = new URL(url);
+      editor.searchParams.set("__airship", "shell");
+      showEditor(session, editor.href, () =>
+        send(session, "site:event", { type: "ready" })
+      );
+      return { ok: true };
+    });
+  }
   const organizationChange = (operation) => {
     try {
       const folder = operation();
@@ -930,6 +1069,7 @@ function registerIpc() {
     if (
       !session ||
       event.sender !== session.win.webContents ||
+      session.webflowImport ||
       !sites.get(id)
     ) {
       return { ok: false };

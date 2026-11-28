@@ -90,6 +90,7 @@ class CanvasStage implements Stage {
 
   private readonly canvas: CanvasViewport;
   private readonly frames: FrameManager;
+  private readonly defaultFrameWidths?: number[];
   private readonly chrome: FrameChrome;
   private readonly minimap: Minimap;
   private readonly framesPanel: FramesPanel;
@@ -145,7 +146,8 @@ class CanvasStage implements Stage {
     // One canvas per site, not per page. The address follows the page the
     // frames are on (so a reload stays there), and a key per path would hand
     // every page its own frame layout.
-    const key = `${PREFIX}-canvas:/`;
+    this.defaultFrameWidths = config.studioFrames?.widths;
+    const key = `${PREFIX}-canvas:${config.studioFrames?.projectId ?? "/"}`;
     this.pageView = config.surface === "inline";
     // The Inline view keeps its own frame, so pinning it to the gap never
     // resizes or moves the frames you arranged on the canvas.
@@ -531,10 +533,14 @@ class CanvasStage implements Stage {
     // had just written and would never fit the canvas on a first run.
     const hadViewport = this.canvas.restore();
     if (!this.frames.restore()) {
-      // First run: the two breakpoints worth seeing side by side. Anything more
-      // opinionated would be guessing at a project we know nothing about.
-      this.frames.add({ presetId: "desktop" });
-      this.frames.add({ presetId: "iphone-16" });
+      if (this.defaultFrameWidths?.length) {
+        for (const width of this.defaultFrameWidths) {
+          this.frames.add({ name: `${width} px`, width });
+        }
+      } else {
+        this.frames.add({ presetId: "desktop" });
+        this.frames.add({ presetId: "iphone-16" });
+      }
     }
     if (!hadViewport) {
       this.fitOnceSized();

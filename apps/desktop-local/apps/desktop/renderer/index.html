@@ -288,6 +288,14 @@
                   </svg>
                   Open file or folder
                 </button>
+                <button
+                  class="btn"
+                  data-action="import-webflow"
+                  hidden
+                  type="button"
+                >
+                  Import from Webflow
+                </button>
                 <button class="btn primary" data-action="new" type="button">
                   <svg aria-hidden="true" class="btn-icon">
                     <use href="#i-plus" />
@@ -331,6 +339,14 @@
                     <use href="#i-folder" />
                   </svg>
                   Open file or folder
+                </button>
+                <button
+                  class="btn"
+                  data-action="import-webflow"
+                  hidden
+                  type="button"
+                >
+                  Import from Webflow
                 </button>
                 <button class="btn primary" data-action="new" type="button">
                   <svg aria-hidden="true" class="btn-icon">
@@ -546,6 +562,23 @@
           </button>
         </div>
       </form>
+    </div>
+
+    <div class="scrim" hidden id="webflow-report-dialog">
+      <div
+        aria-labelledby="webflow-report-title"
+        aria-modal="true"
+        class="dialog"
+        role="dialog"
+      >
+        <h2 id="webflow-report-title">Webflow import report</h2>
+        <ul id="webflow-report-list"></ul>
+        <div class="actions end">
+          <button class="btn primary" id="webflow-report-open" type="button">
+            Open site
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="scrim" hidden id="site-details-dialog">
