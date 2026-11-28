@@ -604,7 +604,10 @@ export class CanvasResolver implements SurfaceResolver {
   private surfaceFor(frame: Frame): FrameSurface {
     let surface = this.cache.get(frame.id);
     if (!surface || surface.frame !== frame) {
-      surface = new FrameSurface(frame, () => this.viewport.scale);
+      surface = new FrameSurface(
+        frame,
+        () => this.viewport.scale * this.frames.scaleOf(frame)
+      );
       this.cache.set(frame.id, surface);
     }
     return surface;
@@ -613,7 +616,11 @@ export class CanvasResolver implements SurfaceResolver {
   private nestedFor(frame: Frame, win: Window, doc: Document): NestedSurface {
     let surface = this.nested.get(doc);
     if (!surface || surface.frame !== frame || surface.win !== win) {
-      surface = new NestedSurface(frame, win, () => this.viewport.scale);
+      surface = new NestedSurface(
+        frame,
+        win,
+        () => this.viewport.scale * this.frames.scaleOf(frame)
+      );
       this.nested.set(doc, surface);
     }
     return surface;

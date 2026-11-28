@@ -21,6 +21,7 @@ import {
 } from "./canvas/pages-panel";
 import {
   frameChain,
+  frameScreenRect,
   frameToScreen,
   nestOffset,
   type Point,
@@ -43,6 +44,8 @@ import type { FrameAgent, FrameHost, FrameWheel } from "./frame-agent";
 import { keys } from "./keys/registry";
 import type { Mods, Selection } from "./picker";
 import { isElement } from "./realm";
+import type { StudioCanvas } from "./studio/canvas-api";
+import { type FrameLike, sideBySide } from "./studio/layout";
 import { injectStyles } from "./styles";
 import { CanvasResolver, type SurfaceResolver } from "./surface";
 
@@ -411,6 +414,98 @@ class CanvasStage implements Stage {
       return;
     }
     this.chrome.openAddMenu();
+  }
+
+  /** The canvas as Weblab Studio's frame sees it. Absent on the Inline view. */
+  get studio(): StudioCanvas | undefined {
+    if (this.pageView) {
+      return undefined;
+    }
+    this.studioApi ??= this.buildStudioApi();
+    return this.studioApi;
+  }
+
+  private studioApi?: StudioCanvas;
+  /** Side by side, and which frame is large in it. */
+  private studioSide: { activeId: string } | null = null;
+
+  private buildStudioApi(): StudioCanvas {
+    const { frames, canvas } = this;
+    const like = (): FrameLike[] =>
+      frames.all.map((f) => ({
+        height: shownHeight(f),
+        id: f.id,
+        name: f.name,
+        width: f.width,
+      }));
+    const layoutSide = (activeId: string): void => {
+      const r = canvas.rect;
+      const inset = this.safeInset;
+      const screenW = r.width - inset.left - inset.right;
+      const screenH = r.height - (inset.top ?? 0) - (inset.bottom ?? 0);
+      const layout = sideBySide({
+        activeId,
+        frames: like(),
+        safe: { height: screenH, width: screenW },
+      });
+      if (!layout) {
+        return;
+      }
+      frames.arrange(layout.placements);
+      frames.setActive(activeId);
+      canvas.set({
+        scale: layout.scale,
+        x: inset.left + layout.offset.x,
+        y: (inset.top ?? 0) + layout.offset.y,
+      });
+    };
+    return {
+      activeId: () => frames.active?.id ?? null,
+      arrange: (on, activeId) => {
+        const id = activeId ?? frames.active?.id ?? frames.all[0]?.id ?? null;
+        if (!(on && id)) {
+          this.studioSide = null;
+          frames.arrange(new Map());
+          this.canvas.zoomToFit();
+          return;
+        }
+        this.studioSide = { activeId: id };
+        layoutSide(id);
+      },
+      focus: (id) => {
+        const frame = frames.byId(id);
+        if (!frame) {
+          return;
+        }
+        if (this.studioSide) {
+          this.studioSide = { activeId: id };
+          layoutSide(id);
+          return;
+        }
+        frames.setActive(id);
+        this.canvas.glide(() =>
+          this.canvas.fitToRect(frames.worldRect(frame), 48, 1)
+        );
+        this.canvas.save();
+      },
+      frameDocument: (id) => frames.byId(id)?.doc ?? null,
+      frameRect: (id) => {
+        const frame = frames.byId(id);
+        return frame ? frameScreenRect(frame.el) : null;
+      },
+      frames: like,
+      onChange: (cb) => this.listeners.push(cb),
+      scale: () => this.canvas.scale,
+      zoomIn: () => this.canvas.glide(() => this.canvas.zoomStep(1)),
+      zoomOut: () => this.canvas.glide(() => this.canvas.zoomStep(-1)),
+      zoomToFit: () => {
+        if (this.studioSide) {
+          layoutSide(this.studioSide.activeId);
+          return;
+        }
+        this.canvas.glide(() => this.canvas.zoomToFit());
+      },
+    };
   }
 
   /** The bar's view-mode slot for the selected frame's verbs. */
@@ -948,7 +1043,7 @@ class CanvasStage implements Stage {
     const rect = frameToScreen(
       frame.el,
       { height: 0, left: point.x, top: point.y, width: 0 },
-      this.canvas.scale,
+      this.canvas.scale * this.frames.scaleOf(frame),
       chain ? nestOffset(chain) : undefined
     );
     return { x: rect.left, y: rect.top };

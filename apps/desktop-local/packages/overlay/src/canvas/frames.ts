@@ -352,9 +352,23 @@ export const MAX_FRAMES = 8;
 /** How far outside the visible viewport a frame mounts, in screen px. */
 const MOUNT_MARGIN = 400;
 
+/**
+ * Where a frame is drawn while a temporary arrangement holds it — Studio's
+ * side-by-side mode. World position plus an extra scale on top of the canvas
+ * zoom. The stored `x`/`y` are untouched, so leaving the mode puts every frame
+ * back exactly where it was and nothing about the arrangement is saved.
+ */
+export interface FramePlacement {
+  scale: number;
+  x: number;
+  y: number;
+}
+
 export class FrameManager {
   private readonly frames: Frame[] = [];
   private activeId: string | null = null;
+  /** A temporary arrangement, by frame id. Empty when frames sit where saved. */
+  private readonly placements = new Map<string, FramePlacement>();
   private seq = 1;
   /**
    * Edit/view mode. Defaults to edit, which is both where the editor starts and
@@ -496,12 +510,47 @@ export class FrameManager {
 
   /** World-space rects of every frame, for zoom-to-fit. */
   worldRects(): Rect[] {
-    return this.frames.map((f) => ({
-      height: shownHeight(f),
-      left: f.x,
-      top: f.y,
-      width: f.width,
-    }));
+    return this.frames.map((f) => this.worldRect(f));
+  }
+
+  /** One frame's world-space rect, as drawn: arrangement included. */
+  worldRect(f: Frame): Rect {
+    const p = this.placements.get(f.id);
+    const scale = p?.scale ?? 1;
+    return {
+      height: shownHeight(f) * scale,
+      left: p?.x ?? f.x,
+      top: p?.y ?? f.y,
+      width: f.width * scale,
+    };
+  }
+
+  /** The frame's extra scale on top of the canvas zoom. 1 unless arranged. */
+  scaleOf(frame: Frame): number {
+    return this.placements.get(frame.id)?.scale ?? 1;
+  }
+
+  /** True while a temporary arrangement holds the frames. */
+  get arranged(): boolean {
+    return this.placements.size > 0;
+  }
+
+  /**
+   * Draw frames at a temporary place and scale, or (with an empty map) back
+   * where they are saved. Never persisted, and never journalled: it is a way
+   * of looking at the frames, not an edit to them.
+   */
+  arrange(placements: ReadonlyMap<string, FramePlacement>): void {
+    this.placements.clear();
+    for (const [id, p] of placements) {
+      if (this.byId(id)) {
+        this.placements.set(id, p);
+      }
+    }
+    for (const frame of this.frames) {
+      this.applyBox(frame);
+    }
+    this.deps.onChanged?.();
   }
 
   // -- Mutation --------------------------------------------------------------
@@ -563,6 +612,7 @@ export class FrameManager {
       return null;
     }
     const [frame] = this.frames.splice(i, 1);
+    this.placements.delete(id);
     const removed: RemovedFrame = {
       index: i,
       stored: snapshot(frame),
@@ -672,7 +722,9 @@ export class FrameManager {
 
   move(id: string, x: number, y: number): void {
     const frame = this.byId(id);
-    if (!frame) {
+    // An arranged frame is placed by the arrangement; dragging it would write
+    // a position the user cannot see until the arrangement ends.
+    if (!frame || this.placements.has(id)) {
       return;
     }
     frame.x = Math.round(x);
@@ -1170,10 +1222,14 @@ export class FrameManager {
   }
 
   private applyBox(frame: Frame): void {
+    const p = this.placements.get(frame.id);
+    const scaled = p && p.scale !== 1;
     Object.assign(frame.el.style, {
       height: `${shownHeight(frame)}px`,
-      left: `${frame.x}px`,
-      top: `${frame.y}px`,
+      left: `${p?.x ?? frame.x}px`,
+      top: `${p?.y ?? frame.y}px`,
+      transform: scaled ? `scale(${p.scale})` : "",
+      transformOrigin: scaled ? "0 0" : "",
       width: `${frame.width}px`,
     });
     frame.iframe.title = frame.name;
