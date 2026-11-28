@@ -21,13 +21,18 @@ const stateVariants = {
   hover: "hover:",
 };
 
-export function variantPrefix(breakpoint, state, screens) {
+export function variantPrefix(breakpoint, state, screens, webflowCurrent) {
   const width = breakpoint?.width ?? 0;
   const responsive =
     width && breakpoint?.direction === "max"
-      ? `max-[${width}px]:`
+      ? `max-[${width + 1}px]:`
       : tailwindPrefixForWidth(width, screens, true);
-  return responsive + (stateVariants[state] ?? "");
+  return (
+    responsive +
+    (webflowCurrent
+      ? "[&:is([aria-current=page],.w--current)]:"
+      : (stateVariants[state] ?? ""))
+  );
 }
 
 function splitUtility(token) {

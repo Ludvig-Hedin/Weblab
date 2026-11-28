@@ -152,12 +152,22 @@ function prepare(root, preview, target, direction) {
   }
   // A queued agent can change the component's surroundings after the
   // browser sent its edit-time key. Keep the patch, discard those matches.
+  const currentState =
+    target.studioSnapshot?.state === "current:webflow"
+      ? "current:webflow"
+      : "current:aria-page";
   const selection = runtimeSelection(
     preview,
     current === source ? target.studioSnapshot : undefined,
-    state === "current" ? "current:aria" : (state ?? "base")
+    state === "current" ? currentState : (state ?? "base"),
+    target.studioElementContext
   );
-  if (target.breakpoint || target.studioMode || target.state) {
+  if (
+    target.breakpoint ||
+    target.studioMode ||
+    target.state ||
+    (target.scope && !preview.sheet)
+  ) {
     return scopedEdit(
       root,
       preview,

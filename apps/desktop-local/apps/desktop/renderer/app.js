@@ -1224,6 +1224,10 @@ async function showSettings(mode) {
   const first = mode === "before-open";
   if (api.studio) {
     $("#studio-save-setting").hidden = first;
+    $("#studio-breakpoint-direction").textContent =
+      currentSite.studioBreakpointDirection === "max"
+        ? "Breakpoints: Desktop first"
+        : "Breakpoints: Mobile first";
     $("#studio-agent-save").checked = await api.settings.agentSave();
   }
   $("#settings-title").textContent = first

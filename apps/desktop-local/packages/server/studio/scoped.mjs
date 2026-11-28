@@ -12,6 +12,60 @@ import {
 } from "./planner.mjs";
 import { compiledUtilities } from "./utility.mjs";
 
+const nextCss = /^\/_next\/static\/(?:chunks|css)\/.+\.css$/;
+
+// A compiled URL cannot prove ownership by itself. Bind the edited selector
+// only when its authored rules have exactly one matching CSSOM projection.
+function compiledBinding(sources, before, selector) {
+  const projection = (css) =>
+    indexStylesheet(css)
+      .filter((row) => row.selector === selector)
+      .map(
+        ({
+          state,
+          currentConvention,
+          width,
+          direction,
+          layer,
+          declarations,
+        }) => [
+          state,
+          currentConvention,
+          width,
+          direction,
+          layer,
+          declarations.map(({ property, value, important }) => [
+            property,
+            value,
+            important,
+          ]),
+        ]
+      );
+  const authored = projection(before);
+  if (!authored.length) {
+    return;
+  }
+  const signature = JSON.stringify(authored);
+  const matches = sources.flatMap((sheet, index) =>
+    nextCss.test(sheet.path) &&
+    JSON.stringify(projection(sheet.source)) === signature
+      ? [{ index }]
+      : []
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function hasWebflowCurrent(inventory) {
+  return (
+    inventory &&
+    [...inventory.graph.paths].some((path) =>
+      indexStylesheet(inventory.files[path]).some(
+        (row) => row.currentConvention === "webflow"
+      )
+    )
+  );
+}
+
 export function scopedEdit(
   root,
   preview,
@@ -23,6 +77,7 @@ export function scopedEdit(
   selection
 ) {
   const { element, file, inventory, bindings } = preview;
+  const webflowCurrent = state === "current" && hasWebflowCurrent(inventory);
   const choice =
     target.studioMode !== "only-this-one" && inventory
       ? classTarget(inventory, element.classes, target.scope)
@@ -51,6 +106,7 @@ export function scopedEdit(
         breakpoint: target.breakpoint,
         line,
         state,
+        webflowCurrent,
       },
       rules,
       screensFor(inventory),
@@ -69,6 +125,11 @@ export function scopedEdit(
     throw changedTarget();
   }
   const key = {
+    currentConvention:
+      webflowCurrent &&
+      selection.evidence?.snapshotKey.state === "current:webflow"
+        ? "webflow"
+        : undefined,
     direction: target.breakpoint?.direction,
     selector: choice.selector,
     state,
@@ -85,14 +146,15 @@ export function scopedEdit(
     change.to,
     true
   );
-  const binding = bindings.find((item) => item.file === choice.file);
+  const binding =
+    bindings.find((item) => item.file === choice.file) ??
+    compiledBinding(selection.sources, before, choice.selector);
   const { evidence } = selection;
   const viewport = evidence?.snapshotKey.viewportWidth;
   const fresh =
     binding &&
     evidence &&
-    bindings.every((item) => readSource(root, item.file) === item.source) &&
-    (key.width === undefined || key.width === viewport);
+    bindings.every((item) => readSource(root, item.file) === item.source);
   const effect = fresh
     ? planClass(
         selection.sources[binding.index].source,
@@ -102,12 +164,28 @@ export function scopedEdit(
           stylesheets: selection.sources.map((item, index) =>
             index === binding.index ? { edited: true, path: item.path } : item
           ),
+          viewportWidth: viewport,
         },
         change.property,
         change.to,
         true
       )
     : withFreshness(plan, false);
+  if (webflowCurrent) {
+    const other = key.currentConvention === "webflow" ? "aria-page" : "webflow";
+    const both = planClass(
+      plan.after,
+      {
+        ...key,
+        currentConvention: other,
+        stylesheets: [{ edited: true, path: choice.file }],
+      },
+      change.property,
+      change.to,
+      true
+    );
+    return { after: both.after, before, effect, file: choice.file };
+  }
   return { after: plan.after, before, effect, file: choice.file };
 }
 

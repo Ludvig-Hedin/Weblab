@@ -146,9 +146,13 @@ function selectorTest(
             case 'tag':
                 return tag === undefined ? undefined : keyword(n.value) === tag;
             case 'attribute':
-                if (keyword(n.attribute) === 'aria-current' &&
-                    target.state === 'current' && target.currentConvention === 'aria-page' &&
-                    n.operator === '=' && !n.insensitive)
+                if (
+                    keyword(n.attribute) === 'aria-current' &&
+                    target.state === 'current' &&
+                    target.currentConvention === 'aria-page' &&
+                    n.operator === '=' &&
+                    !n.insensitive
+                )
                     return n.value === 'page';
                 if (keyword(n.attribute) === 'aria-current' && !n.operator)
                     return target.state === 'current' && target.currentConvention === 'webflow'
@@ -292,15 +296,23 @@ export function prepareElementContext(
                 };
                 for (const state of states) {
                     const convention =
-                        state === 'current:aria-page' ? 'aria-page' :
-                        state === 'current:webflow' ? 'webflow' : 'aria';
+                        state === 'current:aria-page'
+                            ? 'aria-page'
+                            : state === 'current:webflow'
+                              ? 'webflow'
+                              : 'aria';
                     const test = selectorTest(
                         ast,
                         {
                             selector: '*',
-                            state: state === 'base' ? undefined :
-                                state === 'hover' || state === 'focus-visible' || state === 'active'
-                                  ? state : 'current',
+                            state:
+                                state === 'base'
+                                    ? undefined
+                                    : state === 'hover' ||
+                                        state === 'focus-visible' ||
+                                        state === 'active'
+                                      ? state
+                                      : 'current',
                             currentConvention: convention,
                         },
                         true,
@@ -349,7 +361,9 @@ export function declarationEffect(
         if (
             !validSnapshot(key) ||
             (target.elementContext && !sameSnapshot(key, target.elementContext.key)) ||
-            (target.viewportWidth === undefined && target.width !== undefined && target.width !== key.viewportWidth) ||
+            (target.viewportWidth === undefined &&
+                target.width !== undefined &&
+                target.width !== key.viewportWidth) ||
             (target.viewportWidth !== undefined && target.viewportWidth !== key.viewportWidth) ||
             key.stylesheetRevision !== stylesheetRevision(entries)
         )

@@ -16,7 +16,7 @@ const operationsEntry = /^studio:operations$/;
 const responsiveEntry = /^studio:responsive$/;
 const babelEntry = /^@babel\/(?:traverse|types)$/;
 const here = path.dirname(fileURLToPath(import.meta.url));
-const pin = "77e4a9571900cb97217b2241f042d5297014f182";
+const pin = "9f1417575688fa2c18b66297458a90a077282c8a";
 const output = path.resolve(here, "../../../apps/desktop/.runtime/studio");
 await mkdir(output, { recursive: true });
 const stage = await mkdtemp(path.join(here, ".engine-"));

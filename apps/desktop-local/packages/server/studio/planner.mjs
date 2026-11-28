@@ -24,11 +24,17 @@ function plan(source, patch) {
 // linked sheet or an uncertain winning declaration belongs with the agent.
 export function planClass(
   source,
-  target,
+  requested,
   property,
   value,
   studioTarget = false
 ) {
+  const target =
+    studioTarget &&
+    requested.state === "current" &&
+    !requested.currentConvention
+      ? { ...requested, currentConvention: "aria-page" }
+      : requested;
   if (
     !(studioTarget ? classSequence : plainClass).test(target.selector) ||
     (!studioTarget && (target.state || target.width !== undefined))
@@ -229,7 +235,12 @@ export function changeClasses(source, element, remove, append = []) {
 
 export function planUtility(source, target, rules, screens, protectedNames) {
   const state = target.state?.replace(leadingColon, "");
-  const prefix = variantPrefix(target.breakpoint, state, screens);
+  const prefix = variantPrefix(
+    target.breakpoint,
+    state,
+    screens,
+    target.webflowCurrent
+  );
   const utility = prefix + utilityFor(target.property, target.to);
   const remove = (word) =>
     word !== utility &&
@@ -285,12 +296,12 @@ export function elementTarget(element) {
   };
 }
 
-export function runtimeSelection(preview, snapshotKey, state = "base") {
+export function runtimeSelection(preview, snapshotKey, state, context) {
   const sources = (preview.sheets ?? []).map((sheet, index) => ({
     path: sheet.path ?? `stylesheet ${index + 1}`,
     source: sheet.css,
   }));
-  const { elementContext } = preview;
+  const elementContext = context ?? preview.elementContext;
   const fresh =
     sameSnapshot(snapshotKey, elementContext?.key) &&
     snapshotKey.state === state &&

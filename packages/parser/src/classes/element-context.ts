@@ -65,9 +65,15 @@ export function validSnapshot(key: SnapshotKey | undefined): key is SnapshotKey 
         [key.runtimeId, key.documentId, key.domRevision, key.stylesheetRevision].every(
             (s) => typeof s === 'string' && s.length > 0,
         ) &&
-        ['base', 'hover', 'focus-visible', 'active', 'current:aria', 'current:aria-page', 'current:webflow'].includes(
-            key.state,
-        ) &&
+        [
+            'base',
+            'hover',
+            'focus-visible',
+            'active',
+            'current:aria',
+            'current:aria-page',
+            'current:webflow',
+        ].includes(key.state) &&
         ['document', 'shadow', 'slotted', 'host'].includes(key.treeScope) &&
         Array.isArray(key.classes) &&
         key.classes.every((c) => typeof c === 'string') &&

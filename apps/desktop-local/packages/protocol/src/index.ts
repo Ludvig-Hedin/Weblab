@@ -260,6 +260,7 @@ const StudioSnapshotSchema = z.object({
     "focus-visible",
     "active",
     "current:aria",
+    "current:aria-page",
     "current:webflow",
   ]),
   stylesheetRevision: z.string().regex(/^[a-f0-9]{64}$/),
@@ -288,6 +289,7 @@ export const VisualEditTargetSchema = z.object({
   source: SourceLocationSchema.nullable().default(null),
   /** The interaction state being edited. Absent means the default state. */
   state: z.union([PseudoStateSchema, StudioStateSchema]).optional(),
+  studioElementContext: StudioElementContextSchema.optional(),
   studioMode: z.enum(["class", "only-this-one"]).optional(),
   studioSnapshot: StudioSnapshotSchema.optional(),
 });

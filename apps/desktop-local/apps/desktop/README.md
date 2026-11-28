@@ -29,16 +29,21 @@ Public Weblab uses 4100–4499. Studio update checks are disabled.
 
 Studio's write protocol supports a single style change at a breakpoint and
 state. The default target is the attached CSS class or combo. **Only this
-one** writes a Tailwind utility to the selected static JSX element. New and
-imported Studio sites save desktop as base and use the 991, 767 and 479 px
-maximum-width breakpoints. Existing site records keep their minimum-width
-breakpoints. Site settings → **Save through agent** continues to control
+one** writes a Tailwind utility to the selected static JSX element. Sites
+created by Studio use desktop as base and 991, 767 and 479 px maximum-width
+breakpoints. Opened and cloned projects use mobile-first as the compatibility
+default. Site settings shows the direction. Tailwind's max variant uses
+the next integer threshold because its comparison is strict. Current
+targets `aria-current="page"` and retains Webflow Current rules when present.
+Site settings → **Save through agent** continues to control
 legacy saves. Direct class operations require direct saving to be enabled.
 
 When the declaration loses or the effect is unknown, Save writes the change
 and shows **May be overridden here**, naming the competing rule when available.
-Compiled stylesheet edits can report an unknown effect when the source bytes
-cannot be matched to the live rules. Studio refuses unsupported scoped edits
+For compiled Next stylesheets, Studio checks whether the authored selector
+matches a unique set of rules in the frame's CSSOM. When it cannot prove the
+match, the effect is unknown. After a predicted win, the overlay also checks
+the displayed property once the frame receives the new stylesheet. Studio refuses unsupported scoped edits
 and shows the reason. Class operations list usage, move supported one-offs
 into a class, add or remove class tokens, detach supported base rules, and
 rename across the resolved project. Dynamic expressions or other unsafe rename
@@ -47,8 +52,8 @@ conditional, unsupported or ambiguous styles that risk changing the cascade.
 
 The build reads the class engine directly from
 `packages/parser/src/classes` at Git commit
-`77e4a9571900cb97217b2241f042d5297014f182` (the merge of PR #29 on main). A shallow checkout
-needs that commit, obtainable with `git fetch origin 77e4a9571900cb97217b2241f042d5297014f182`. The build
+`9f1417575688fa2c18b66297458a90a077282c8a`. A shallow checkout
+needs that commit, obtainable with `git fetch origin 9f1417575688fa2c18b66297458a90a077282c8a`. The build
 bundles parser dependencies for Node and ships the result in
 `Contents/Resources/studio/planner.mjs`. Its browser helper, `context.mjs`,
 captures selector matches for the individual rendered element. Save reads a
