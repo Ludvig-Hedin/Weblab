@@ -1,6 +1,13 @@
 // The upstream DefinitelyTyped package omits the public tokenizer API.
 import 'css-tree';
 
+export interface CssToken {
+    type: number;
+    raw: string;
+    start: number;
+    end: number;
+}
+
 declare module 'css-tree' {
     export function tokenize(
         source: string,

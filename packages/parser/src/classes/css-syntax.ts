@@ -3,11 +3,13 @@ import { ident, lexer, parse, string, tokenTypes as T, tokenize, url } from 'css
 import postcss from 'postcss';
 import selectorParser from 'postcss-selector-parser';
 
+import type { CssToken } from './css-tree';
+
 export const selectorAst = (source: string) => selectorParser().astSync(source);
 export const keyword = (name: string) => ident.decode(name).toLowerCase();
 export const decodeIdent = (name: string) => ident.decode(name);
 export function tokens(source: string) {
-    const result: { type: number; raw: string; start: number; end: number }[] = [];
+    const result: CssToken[] = [];
     tokenize(source, (type, start, end) =>
         result.push({ type, raw: source.slice(start, end), start, end }),
     );
