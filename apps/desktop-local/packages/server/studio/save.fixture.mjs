@@ -19,6 +19,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
+import {
+  buildElementContext,
+  prepareElementContext,
+  verifyRuntimeId,
+} from "../../../apps/desktop/.runtime/studio/context.mjs";
 import { startServer } from "../dist/index.js";
 
 const recoveredHistory = /history.*recovery/i;
@@ -78,11 +83,18 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
   }
   const src =
     'export default function Page(){ return <main className="flex"/> }\r\n';
-  const css = ".flex { color: red; }\r\n";
-  function select(sheets) {
+  const css = ".flex { color: red; }\r\n.shell .flex { color: purple; }\r\n";
+  function select(sheets, elementContext) {
     const source = { file, line: 1, studioPreview: randomUUID() };
     const element = { classes: ["flex"], tagName: "main" };
-    send({ element, sheets, source, type: "studio:preview", utility: "flex" });
+    send({
+      element,
+      elementContext,
+      sheets,
+      source,
+      type: "studio:preview",
+      utility: "flex",
+    });
     return { element, source };
   }
   try {
@@ -105,6 +117,20 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     ]);
     const head = git(["rev-parse", "HEAD"]);
     await open();
+    const contextModule = await fetch(
+      new URL("/__airship/studio-context.mjs", server.url)
+    );
+    assert.equal(contextModule.status, 200);
+    assert.equal(
+      await contextModule.text(),
+      readFileSync(
+        new URL(
+          "../../../apps/desktop/.runtime/studio/context.mjs",
+          import.meta.url
+        ),
+        "utf8"
+      )
+    );
     // A file in place of the history directory models ENOTDIR even as root.
     // Recovery and the source remain writable.
     mkdirSync(profile, { recursive: true });
@@ -163,9 +189,33 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     rmSync(process.env.WEBLAB_STUDIO_HISTORY);
     // The next selection resolves at its current line.
     writeFileSync(join(cwd, file), src);
-    const cssTarget = select([
-      { css: ".flex { color: red; }", path: "/site.css" },
-    ]);
+    const sheet = {
+      css: css.trimEnd().replaceAll("\r\n", "\n"),
+      path: "/site.css",
+    };
+    const selectedNode = {};
+    const plan = prepareElementContext(
+      [{ path: sheet.path, source: sheet.css }],
+      ["base"]
+    );
+    const selectionKey = () => ({
+      classes: ["flex"],
+      documentId: "frame-1",
+      domRevision: "7",
+      runtimeId: verifyRuntimeId("element-1", selectedNode, [selectedNode]),
+      sourceId: file,
+      state: "base",
+      stylesheetRevision: plan.stylesheetRevision,
+      treeScope: "document",
+      viewportWidth: 1024,
+    });
+    // The selected instance is outside .shell. Source and CSSOM have different line endings.
+    const context = buildElementContext(
+      plan,
+      (selector) => !selector.includes(".shell"),
+      selectionKey()
+    );
+    const cssTarget = select([sheet], context);
     send({
       request: {
         visualChanges: [
@@ -175,12 +225,14 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
               { from: "rgb(255, 0, 0)", property: "color", to: "blue" },
             ],
             scope: ".flex",
+            studioSnapshot: selectionKey(),
           },
         ],
       },
       type: "edit",
     });
     const cssDone = await next("job:done");
+    assert.equal(cssDone.bundle.styleWarning, undefined);
     assert.equal(
       readFileSync(join(cwd, cssFile), "utf8"),
       css.replace("red", "blue")

@@ -264,6 +264,7 @@ export interface ProxyDeps {
    * `/__airship/api/components`); without it those routes answer 404.
    */
   projectRoot?: string;
+  studioContextModule?: string;
   targetHost: string;
   targetPort: number;
   wsPath: string;
@@ -338,7 +339,7 @@ function handleHttp(
   }
 
   if (req.url?.startsWith("/__airship/")) {
-    serveAirshipAsset(req, res);
+    serveAirshipAsset(req, res, deps.studioContextModule);
     return;
   }
 
@@ -612,8 +613,23 @@ function serveComponentsApi(
 
 function serveAirshipAsset(
   req: http.IncomingMessage,
-  res: http.ServerResponse
+  res: http.ServerResponse,
+  studioContextModule?: string
 ): void {
+  if (
+    req.url === "/__airship/studio-context.mjs" &&
+    studioContextModule &&
+    existsSync(studioContextModule)
+  ) {
+    serveCompressible(
+      req,
+      res,
+      studioContextModule,
+      "application/javascript; charset=utf-8",
+      "no-store"
+    );
+    return;
+  }
   if (req.url?.startsWith("/__airship/fonts/")) {
     const fontPath = tokensFontPath(req.url.slice("/__airship/fonts/".length));
     if (fontPath && existsSync(fontPath)) {

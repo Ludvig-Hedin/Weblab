@@ -866,6 +866,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       });
     },
     projectRoot: cwd,
+    studioContextModule: studio?.contextModule,
     targetHost,
     targetPort: opts.targetPort,
     wsPath: WS_PATH,

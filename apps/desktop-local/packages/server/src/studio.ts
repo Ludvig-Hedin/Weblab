@@ -86,6 +86,8 @@ export async function loadStudio(root: string, verify: () => void) {
       }
       cache.set(client, receipts);
     },
+    contextModule:
+      engine && path ? join(dirname(path), "context.mjs") : undefined,
     async exclusive(action: () => void | Promise<void>, signal: AbortSignal) {
       signal.throwIfAborted();
       verify();
