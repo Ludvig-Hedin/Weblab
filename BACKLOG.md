@@ -38,6 +38,25 @@ later without re-discovering the context.
 
 ## Open
 
+### Web editor trust fixes (#27) still need live proof before release
+
+- **Discovered:** 2026-11-28, Webflow parity build.
+- **Where:** `apps/web/client` cloud editor, PR #27 (merged to main, not released).
+- **State:** The fixes are merged with unit tests and a typecheck. The live run in a real browser against the DEV backend did not happen. The machine was short on RAM, the cloud editor gate was closed for the test account, and DEV has no copies of the Stilta and Magma test sites.
+- **Next step:** On a machine with free RAM, seed Stilta and Magma copies on DEV, open the cloud editor gate for a test account, and record the #27 flows (save, undo, class and content edits) at desktop and phone width.
+- **Risk if ignored:** A release could ship editor saving changes that were only proven by unit tests.
+- **Tags:** `#test-gap` `#release-gate`
+
+### Committed Convex `api.d.ts` is missing about 94 modules
+
+- **Discovered:** 2026-11-28, while deploying main to DEV (avid-gnat-539).
+- **Where:** `apps/web/client/convex/_generated/api.d.ts`.
+- **Symptom:** `convex deploy` regenerates the file with 202 modules. The committed file lists 108. All `cloudEditor*`, `cloudRelease*`, `cloudBackup*`, `cloudPreviewAccess*`, `cmsSanityBlog*` and several `lib/cloud*` modules are missing.
+- **Root cause:** Modules were added without committing a fresh `convex codegen`. This is the same pattern as the 2026-05-28 drift.
+- **Next step:** Run `convex codegen` on main with Node 20, commit only `_generated/`, and run the web-client typecheck. Consider a check that fails when the generated file is stale.
+- **Risk if ignored:** Typed calls to those modules fall back to loose types, so a wrong argument is not caught before runtime.
+- **Tags:** `#tech-debt` `#convex`
+
 ### Studio direct-save coverage and installed acceptance
 
 - **Discovered:** 2026-11-28, F-841, desktop-local.
