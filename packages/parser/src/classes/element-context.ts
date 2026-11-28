@@ -1,5 +1,6 @@
-// The editor prepares selector queries from source. The preload needs only this
-// DOM-independent helper and a callback bound to the selected element.
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+
 export type ContextState =
     | 'base'
     | 'hover'
@@ -7,21 +8,90 @@ export type ContextState =
     | 'active'
     | 'current:aria'
     | 'current:webflow';
+export type ContextSheet = string | { path: string; source: string; tree?: 'document' | 'shadow' };
+export function stylesheetRevision(sources: readonly ContextSheet[]) {
+    const entries = sources.map((s) =>
+        typeof s === 'string' ? ['', 'document', s] : [s.path, s.tree ?? 'document', s.source],
+    );
+    return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(entries))));
+}
+export interface SnapshotKey {
+    documentId: string;
+    elementId: string;
+    domRevision: string;
+    treeScope: 'document' | 'shadow' | 'slotted' | 'host';
+    classes: readonly string[];
+    viewportWidth: number;
+    state: ContextState;
+    stylesheetRevision: string;
+}
 export interface ElementQuery {
+    path: string;
+    ruleStart: number;
     selector: string;
     subject?: string;
+    scoped: boolean;
     states: Partial<Record<ContextState, boolean | string | null>>;
     needsAriaValue?: Partial<Record<ContextState, boolean>>;
 }
+export interface ElementPlan {
+    queries: ElementQuery[];
+    stylesheetRevision: string;
+}
 export interface ElementContext {
-    matches: Partial<Record<ContextState, Record<string, boolean>>>;
-    viewportWidth?: number;
+    key: SnapshotKey;
+    matches: Record<string, boolean>;
+    scopedMatches: Record<string, boolean>;
+}
+export function validSnapshot(key: SnapshotKey | undefined): key is SnapshotKey {
+    return (
+        !!key &&
+        [key.elementId, key.documentId, key.domRevision, key.stylesheetRevision].every(
+            (s) => typeof s === 'string' && s.length > 0,
+        ) &&
+        ['base', 'hover', 'focus-visible', 'active', 'current:aria', 'current:webflow'].includes(
+            key.state,
+        ) &&
+        ['document', 'shadow', 'slotted', 'host'].includes(key.treeScope) &&
+        Array.isArray(key.classes) &&
+        key.classes.every((c) => typeof c === 'string') &&
+        Number.isFinite(key.viewportWidth) &&
+        key.viewportWidth > 0
+    );
+}
+export function sameSnapshot(a: SnapshotKey | undefined, b: SnapshotKey | undefined) {
+    return (
+        validSnapshot(a) &&
+        validSnapshot(b) &&
+        a.documentId === b.documentId &&
+        a.elementId === b.elementId &&
+        a.domRevision === b.domRevision &&
+        a.treeScope === b.treeScope &&
+        a.state === b.state &&
+        a.viewportWidth === b.viewportWidth &&
+        a.stylesheetRevision === b.stylesheetRevision &&
+        a.classes.length === b.classes.length &&
+        a.classes.every((c, i) => c === b.classes[i])
+    );
 }
 export function buildElementContext(
-    queries: readonly ElementQuery[],
+    plan: ElementPlan,
     matches: (selector: string) => boolean | undefined,
-    viewportWidth?: number,
+    key: SnapshotKey,
+    verifyScope?: (
+        path: string,
+        selector: string,
+        state: ContextState,
+        ruleStart: number,
+    ) => boolean | undefined,
 ): ElementContext {
+    if (!validSnapshot(key) || key.stylesheetRevision !== plan.stylesheetRevision)
+        throw Error('Selector plan and selection snapshot must have the same stylesheet revision');
+    const context: ElementContext = {
+        key: { ...key, classes: [...key.classes] },
+        matches: Object.create(null) as Record<string, boolean>,
+        scopedMatches: Object.create(null) as Record<string, boolean>,
+    };
     const cache = new Map<string, boolean | undefined>();
     function check(selector: string) {
         if (!cache.has(selector)) {
@@ -33,26 +103,32 @@ export function buildElementContext(
         }
         return cache.get(selector);
     }
-    const context: ElementContext = { matches: {}, viewportWidth };
-    for (const query of queries) {
-        const excluded = query.subject && check(query.subject) === false;
-        for (const state of Object.keys(query.states) as ContextState[]) {
-            const test = query.states[state];
-            const result = excluded
+    for (const query of plan.queries) {
+        if (query.scoped || key.treeScope !== 'document') {
+            const id = JSON.stringify([query.path, query.ruleStart, query.selector]);
+            try {
+                const verified = verifyScope?.(
+                    query.path,
+                    query.selector,
+                    key.state,
+                    query.ruleStart,
+                );
+                if (typeof verified === 'boolean') context.scopedMatches[id] = verified;
+            } catch {
+                /* The bridge could not verify this scope. */
+            }
+            continue;
+        }
+        const test = query.states[key.state];
+        const result =
+            query.subject && check(query.subject) === false
                 ? false
-                : query.needsAriaValue?.[state] && check('[aria-current]') !== true
+                : query.needsAriaValue?.[key.state] && check('[aria-current]') !== true
                   ? undefined
                   : typeof test === 'string'
                     ? check(test)
                     : test;
-            if (typeof result === 'boolean') {
-                const row = (context.matches[state] ??= Object.create(null) as Record<
-                    string,
-                    boolean
-                >);
-                row[query.selector] = result;
-            }
-        }
+        if (typeof result === 'boolean') context.matches[query.selector] = result;
     }
     return context;
 }

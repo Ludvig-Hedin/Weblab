@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test';
 
+import type { ElementContext, SnapshotKey } from '../src/classes';
 import {
     buildElementContext,
     editDeclaration,
     prepareElementContext,
     renameClass,
     resolveClassStylesheets,
+    stylesheetRevision,
 } from '../src/classes';
 
 const target = { selector: '.a', width: 768, direction: 'min' } as const;
@@ -182,26 +184,33 @@ test('builds serializable per-state evidence from structural matches on the sele
     const css =
         'input.field#different[required]::placeholder{color:gray!important} .wrap a.button#cta[href]:hover{color:green!important} .button{color:red}';
     const queried: string[] = [];
-    const context = buildElementContext(
-        prepareElementContext([css]),
-        (selector) => {
-            queried.push(selector);
-            return ['a.button#cta[href]', '.wrap a.button#cta[href]', '.button'].includes(selector);
-        },
-        1440,
-    );
-    const elementContext = JSON.parse(JSON.stringify(context)) as typeof context;
-    expect(
-        editDeclaration(css, { selector: '.button', elementContext }, 'color', 'blue').effect,
-    ).toBe('applies');
-    expect(
-        editDeclaration(
-            css,
-            { selector: '.button', state: 'hover', elementContext },
-            'color',
-            'blue',
-        ).effect,
-    ).toBe('loses');
+    for (const state of ['base', 'hover'] as const) {
+        const snapshotKey = keyFor(css, ['button'], state);
+        const context = buildElementContext(
+            prepareElementContext([css]),
+            (selector) => {
+                queried.push(selector);
+                return ['a.button#cta[href]', '.wrap a.button#cta[href]', '.button'].includes(
+                    selector,
+                );
+            },
+            snapshotKey,
+        );
+        const elementContext = JSON.parse(JSON.stringify(context)) as ElementContext;
+        expect(
+            editDeclaration(
+                css,
+                {
+                    selector: '.button',
+                    state: state === 'base' ? undefined : state,
+                    snapshotKey,
+                    elementContext,
+                },
+                'color',
+                'blue',
+            ).effect,
+        ).toBe(state === 'base' ? 'applies' : 'loses');
+    }
     expect(queried).not.toContain('.wrap a.button#cta[href]:hover');
     expect(queried).toContain('.wrap a.button#cta[href]');
 });
@@ -248,12 +257,128 @@ test('element evidence excludes other tags, classes, IDs and attributes while re
     const target = { selector: '.button' };
     expect(editDeclaration(css, target, 'color', 'blue').effect).toBe('unknown');
     for (const extra of [false, true]) {
+        const snapshotKey = keyFor(css, extra ? ['button', 'other'] : ['button']);
         const elementContext = buildElementContext(
             plan,
             (s) => s === '.button' || (s === '.other' && extra),
+            snapshotKey,
         );
-        expect(editDeclaration(css, { ...target, elementContext }, 'color', 'blue').effect).toBe(
-            extra ? 'loses' : 'applies',
-        );
+        expect(
+            editDeclaration(css, { ...target, snapshotKey, elementContext }, 'color', 'blue')
+                .effect,
+        ).toBe(extra ? 'loses' : 'applies');
     }
+});
+
+test('a context without independently matching selection evidence cannot prove an edit', () => {
+    const css = '.wrap .a{color:green!important}.a{color:red}';
+    const stale = { matches: { base: { '.wrap .a': false, '.a': true } }, viewportWidth: 1440 };
+    expect(
+        editDeclaration(
+            css,
+            { selector: '.a', elementContext: stale as unknown as ElementContext },
+            'color',
+            'blue',
+        ).effect,
+    ).toBe('unknown');
+});
+test('element-relative callbacks cannot exclude document scope or slot selectors', () => {
+    for (const selector of [
+        ':scope .a',
+        '::slotted(.a)',
+        ':host(.a)',
+        '.a:has(.child)',
+        '.a:nth-child(2)',
+    ]) {
+        const css = selector + '{color:green!important}.a{color:red}';
+        expect(
+            editDeclaration(css, { selector: '.a', matchesSelector: () => false }, 'color', 'blue')
+                .effect,
+        ).toBe('unknown');
+    }
+});
+
+function keyFor(css: string, classes: string[], state: SnapshotKey['state'] = 'base'): SnapshotKey {
+    return {
+        elementId: 'a',
+        documentId: 'frame/doc',
+        domRevision: '1',
+        treeScope: 'document',
+        viewportWidth: 1440,
+        classes,
+        state,
+        stylesheetRevision: stylesheetRevision([css]),
+    };
+}
+test('snapshot validation includes document, DOM revision, selection, classes, viewport, state and ordered sources', () => {
+    const css = '.a{color:red}';
+    const key = keyFor(css, ['a']);
+    const context = buildElementContext(prepareElementContext([css]), () => true, key);
+    for (const change of [
+        { elementId: 'b' },
+        { documentId: 'frame2' },
+        { classes: ['a', 'x'] },
+        { viewportWidth: 767 },
+        { state: 'hover' as const },
+        { domRevision: '2' },
+        { treeScope: 'shadow' as const },
+        { stylesheetRevision: stylesheetRevision(['.b{}']) },
+    ]) {
+        const edit = editDeclaration(
+            css,
+            { selector: '.a', elementContext: context, snapshotKey: { ...key, ...change } },
+            'color',
+            'blue',
+        );
+        expect(edit.effect).toBe('unknown');
+        expect(edit.patch).not.toBeNull();
+    }
+    expect(
+        editDeclaration(
+            css + ' ',
+            { selector: '.a', elementContext: context, snapshotKey: key },
+            'color',
+            'blue',
+        ).effect,
+    ).toBe('unknown');
+    expect(
+        editDeclaration(
+            css,
+            { selector: '.a', elementContext: context, snapshotKey: key, width: 767 },
+            'color',
+            'blue',
+        ).effect,
+    ).toBe('unknown');
+    expect(
+        stylesheetRevision([
+            { path: 'a', source: css },
+            { path: 'b', source: css },
+        ]),
+    ).not.toBe(
+        stylesheetRevision([
+            { path: 'b', source: css },
+            { path: 'a', source: css },
+        ]),
+    );
+});
+test('required subject classes exclude impossible scope competitors', () => {
+    const css = '.absent:has(.child){color:green!important}.a{color:red}';
+    expect(
+        editDeclaration(css, { selector: '.a', snapshotKey: keyFor(css, ['a']) }, 'color', 'blue')
+            .effect,
+    ).toBe('applies');
+});
+test('explicit document scope evidence can establish a competitor', () => {
+    const css = ':scope .a{color:green!important}.a{color:red}';
+    const snapshotKey = keyFor(css, ['a']);
+    const elementContext = buildElementContext(
+        prepareElementContext([css]),
+        () => true,
+        snapshotKey,
+        (_path, s) => s === ':scope .a',
+    );
+    expect(
+        editDeclaration(css, { selector: '.a', snapshotKey, elementContext }, 'color', 'blue')
+            .effect,
+    ).toBe('loses');
 });

@@ -3,7 +3,7 @@ import { ident, tokenTypes } from 'css-tree';
 import postcss from 'postcss';
 
 import type { DeclarationEffect } from './breakpoint-cascade';
-import type { ElementContext } from './element-context';
+import type { ElementContext, SnapshotKey } from './element-context';
 import { declarationEffect } from './breakpoint-cascade';
 import {
     decodeIdent,
@@ -17,7 +17,10 @@ import {
 } from './css-syntax';
 import { selectorInventory } from './selector-inventory';
 
-export type CascadeSheet = { path: string; source: string } | { path: string; edited: true };
+export type CascadeSheet = { path: string; tree?: 'document' | 'shadow' } & (
+    | { source: string }
+    | { edited: true }
+);
 export type ClassState = 'hover' | 'focus-visible' | 'active' | 'current';
 export interface ClassTarget {
     selector: string;
@@ -33,6 +36,7 @@ export interface ClassTarget {
     /** Document order, with exactly one marker for the sheet receiving the patch. */
     stylesheets?: readonly CascadeSheet[];
     elementContext?: ElementContext;
+    snapshotKey?: SnapshotKey;
     /** Viewport for base edits. width continues to select the authored breakpoint. */
     viewportWidth?: number;
     /** Resolve additional preview conditions, e.g. supports() or non-width media features. */
@@ -327,7 +331,7 @@ export function editDeclaration(
     };
     if (value === null) {
         const removed = existing.at(-1);
-        if (removed) outcome = declarationEffect(root, target, removed);
+        if (removed) outcome = declarationEffect(root, target, removed, source);
         for (const decl of existing) {
             if (hasComment(decl.toString())) throw Error('Declaration contains embedded comments');
             const owner = decl.parent as Rule | AtRule;
@@ -343,7 +347,7 @@ export function editDeclaration(
                     ? !!(parsed.important || decl.important)
                     : priority === 'important';
             if (decl.value === parsed.value && !!decl.important === important) {
-                return { patch: null, ...declarationEffect(root, target, decl) };
+                return { patch: null, ...declarationEffect(root, target, decl, source) };
             }
             const raw = decl.raws.value?.raw ?? decl.value;
             if (
@@ -358,7 +362,7 @@ export function editDeclaration(
             };
             decl.value = parsed.value;
             decl.important = important;
-            outcome = declarationEffect(root, target, decl);
+            outcome = declarationEffect(root, target, decl, source);
         } else {
             let rule = matching.at(-1)?.rule;
             if (!rule) {
@@ -384,7 +388,7 @@ export function editDeclaration(
                 important: priority === 'preserve' ? parsed.important : priority === 'important',
             });
             rule.append(added);
-            outcome = declarationEffect(root, target, added);
+            outcome = declarationEffect(root, target, added, source);
         }
     }
     const next = (root.source?.input.hasBOM ? source[0] : '') + root.toString();

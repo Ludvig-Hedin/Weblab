@@ -2,7 +2,7 @@ import type { AtRule, ChildNode, Declaration, Root } from 'postcss';
 import properties from 'mdn-data/css/properties.json';
 import selectorParser from 'postcss-selector-parser';
 
-import type { ContextState, ElementQuery } from './element-context';
+import type { ContextSheet, ContextState, ElementPlan, ElementQuery } from './element-context';
 import type { ClassTarget } from './stylesheet';
 import {
     decodeIdent,
@@ -14,6 +14,7 @@ import {
     parseSheet,
     selectorAst,
 } from './css-syntax';
+import { sameSnapshot, stylesheetRevision, validSnapshot } from './element-context';
 
 const metadata: Readonly<Record<string, { initial: string | string[] }>> = properties;
 const normalize = (p: string) => (p.startsWith('--') ? p : p.toLowerCase());
@@ -76,8 +77,41 @@ function stateKey(target: ClassTarget): ContextState {
         ? (('current:' + (target.currentConvention ?? 'aria')) as ContextState)
         : (target.state ?? 'base');
 }
-function selectorMatch(ast: selectorParser.Selector, target: ClassTarget): Match {
-    const evidence = target.elementContext?.matches[stateKey(target)];
+function scopeSensitive(ast: selectorParser.Selector) {
+    let scoped = false,
+        shadow = false;
+    ast.walkPseudos((n) => {
+        const name = keyword(n.value);
+        if (['::slotted', '::part', ':host', ':host-context'].includes(name)) shadow = true;
+        if (name === ':scope' || name === ':has' || name.startsWith(':nth-')) scoped = true;
+    });
+    return { scoped: scoped || shadow, shadow };
+}
+function selectorMatch(
+    ast: selectorParser.Selector,
+    target: ClassTarget,
+    path: string,
+    ruleStart: number | undefined,
+    scope: ReturnType<typeof scopeSensitive>,
+): Match {
+    const key = target.snapshotKey;
+    if (key && !scope.shadow) {
+        const subject = ast.nodes.slice(
+            ast.nodes.findLastIndex((n) => n.type === 'combinator') + 1,
+        );
+        if (
+            subject.some(
+                (n) => n.type === 'class' && !stateMarker(n) && !key.classes.includes(n.value),
+            )
+        )
+            return false;
+    }
+    if (scope.scoped || (key && key.treeScope !== 'document')) {
+        return target.elementContext?.scopedMatches[
+            JSON.stringify([path, ruleStart, ast.toString()])
+        ];
+    }
+    const evidence = target.elementContext?.matches;
     if (evidence && Object.hasOwn(evidence, ast.toString())) return evidence[ast.toString()];
     const test = selectorTest(ast, target);
     return typeof test === 'string' ? target.matchesSelector?.(test) : test;
@@ -104,7 +138,11 @@ function selectorTest(
                     return target.state === 'current' && target.currentConvention !== 'webflow'
                         ? undefined
                         : target.state === 'current';
-                return classes.has(n.value) ? true : undefined;
+                return target.snapshotKey
+                    ? target.snapshotKey.classes.includes(n.value)
+                    : classes.has(n.value)
+                      ? true
+                      : undefined;
             case 'tag':
                 return tag === undefined ? undefined : keyword(n.value) === tag;
             case 'attribute':
@@ -197,7 +235,7 @@ function nestedSelectors(parents: selectorParser.Selector[], children: selectorP
 
 /** Prepare state-specific structural queries once for an ordered set of CSS sources. */
 export function prepareElementContext(
-    sources: readonly string[],
+    sources: readonly ContextSheet[],
     states: readonly ContextState[] = [
         'base',
         'hover',
@@ -206,12 +244,15 @@ export function prepareElementContext(
         'current:aria',
         'current:webflow',
     ],
-): ElementQuery[] {
+): ElementPlan {
     const queries = new Map<string, ElementQuery>();
-    function visit(nodes: readonly ChildNode[], parents: selectorParser.Selector[]) {
+    const shadowPaths = new Set(
+        sources.flatMap((s) => (typeof s !== 'string' && s.tree === 'shadow' ? [s.path] : [])),
+    );
+    function visit(nodes: readonly ChildNode[], parents: selectorParser.Selector[], path: string) {
         for (const node of nodes) {
             if (node.type === 'atrule' && node.nodes) {
-                visit(node.nodes, parents);
+                visit(node.nodes, parents, path);
                 continue;
             }
             if (node.type !== 'rule') continue;
@@ -223,7 +264,9 @@ export function prepareElementContext(
             }
             for (const ast of expanded) {
                 const selector = ast.toString();
-                if (queries.has(selector)) continue;
+                const ruleStart = node.source!.start!.offset;
+                const id = JSON.stringify([path, ruleStart, selector]);
+                if (queries.has(id)) continue;
                 const subject = ast.nodes
                     .slice(ast.nodes.findLastIndex((n) => n.type === 'combinator') + 1)
                     .filter(
@@ -234,7 +277,14 @@ export function prepareElementContext(
                     )
                     .map((n) => n.toString().trim())
                     .join('');
-                const query: ElementQuery = { selector, subject: subject || undefined, states: {} };
+                const query: ElementQuery = {
+                    path,
+                    ruleStart,
+                    scoped: shadowPaths.has(path) || scopeSensitive(ast).scoped,
+                    selector,
+                    subject: subject || undefined,
+                    states: {},
+                };
                 for (const state of states) {
                     const current = state === 'current:aria' || state === 'current:webflow';
                     const test = selectorTest(
@@ -259,13 +309,18 @@ export function prepareElementContext(
                     )
                         query.needsAriaValue = { [state]: true };
                 }
-                queries.set(selector, query);
+                queries.set(id, query);
             }
-            visit(node.nodes, expanded);
+            visit(node.nodes, expanded, path);
         }
     }
-    for (const source of sources) visit(parseSheet(source).nodes, []);
-    return [...queries.values()];
+    for (const sheet of sources)
+        visit(
+            parseSheet(typeof sheet === 'string' ? sheet : sheet.source).nodes,
+            [],
+            typeof sheet === 'string' ? '' : sheet.path,
+        );
+    return { queries: [...queries.values()], stylesheetRevision: stylesheetRevision(sources) };
 }
 
 /** Evaluate author declarations in this sheet for the target at its requested width. */
@@ -273,7 +328,24 @@ export function declarationEffect(
     root: Root,
     target: ClassTarget,
     written: Declaration,
+    original: string,
 ): DeclarationEffect {
+    if (target.elementContext || target.snapshotKey) {
+        const key = target.snapshotKey;
+        const entries = target.stylesheets?.map((s) => ({
+            path: s.path,
+            source: 'edited' in s ? original : s.source,
+            tree: s.tree,
+        })) ?? [original];
+        if (
+            !validSnapshot(key) ||
+            (target.elementContext && !sameSnapshot(key, target.elementContext.key)) ||
+            (target.width !== undefined && target.width !== key.viewportWidth) ||
+            (target.viewportWidth !== undefined && target.viewportWidth !== key.viewportWidth) ||
+            key.stylesheetRevision !== stylesheetRevision(entries)
+        )
+            return { effect: 'unknown', reason: 'Selection snapshot is missing or stale' };
+    }
     const sheets = new Map<Root, string | undefined>();
     if (target.stylesheets) {
         if (target.stylesheets.filter((s) => 'edited' in s).length !== 1)
@@ -339,7 +411,7 @@ function conditionMatch(at: AtRule, target: ClassTarget): Match {
     const kind = keyword(at.name);
     if (kind !== 'media' && kind !== 'supports' && kind !== 'scope' && kind !== 'container')
         return undefined;
-    const width = target.width ?? target.viewportWidth ?? target.elementContext?.viewportWidth;
+    const width = target.width ?? target.viewportWidth ?? target.snapshotKey?.viewportWidth;
     return (
         (kind === 'media' ? mediaMatch(at, width) : undefined) ??
         (width === undefined ? undefined : target.matchesCondition?.(kind, at.params, width))
@@ -377,6 +449,8 @@ function evaluateOrder(
         }
         target = { ...target, currentConvention: webflow ? 'webflow' : 'aria' };
     }
+    if (target.snapshotKey && target.snapshotKey.state !== stateKey(target))
+        return { effect: 'unknown', reason: 'Selection snapshot state changed' };
     const property = normalize(decodeIdent(written.prop));
     const affected = longhands(property);
     type Winner = {
@@ -388,7 +462,11 @@ function evaluateOrder(
     };
     const possible = new Map<string, Winner>();
     const inspected = new Set(sheets.values());
+    const shadowPaths = new Set(
+        target.stylesheets?.filter((s) => s.tree === 'shadow').map((s) => s.path),
+    );
     let dependency = target.linkedStylesheets?.find((path) => !inspected.has(path));
+    let uncertainTree = false;
     let sheetIndex = 0;
     let orderInSheet = 0;
     const winners = new Map<string, Winner>();
@@ -491,14 +569,59 @@ function evaluateOrder(
             if (!writes.length) continue;
             for (const ast of selectors) {
                 const selector = ast.toString();
-                const matches = all([active, selectorMatch(ast, target)]);
+                const sensitivity = shadowPaths.has(sheets.get(node.root()) ?? '')
+                    ? { scoped: true, shadow: true }
+                    : scopeSensitive(ast);
+                let owner = node.parent;
+                while (owner?.type === 'atrule') owner = owner.parent;
+                const ruleStart = owner?.source?.start?.offset;
+                const matches = all([
+                    active,
+                    selectorMatch(
+                        ast,
+                        target,
+                        sheets.get(node.root()) ?? '',
+                        ruleStart,
+                        sensitivity,
+                    ),
+                ]);
                 if (matches === false) continue;
+                // Encapsulation order precedes layers. Membership alone cannot
+                // order equal-importance declarations across style trees.
+                if (
+                    node !== written &&
+                    (sensitivity.shadow ||
+                        (target.snapshotKey &&
+                            target.snapshotKey.treeScope !== 'document' &&
+                            node.root() !== written.root())) &&
+                    (node.important || !written.important)
+                )
+                    uncertainTree = true;
                 // A forgiving selector list discards invalid branches *before*
                 // taking maximum specificity. A structural matches() result
                 // alone cannot establish which branches the browser accepted.
                 let unverifiedSpecificity = false;
                 ast.walkPseudos((n) => {
                     const name = keyword(n.value);
+                    // A verified subject-level nth test with no selector list
+                    // contributes one pseudo-class to specificity.
+                    if (
+                        matches === true &&
+                        n.parent === ast &&
+                        [
+                            ':nth-child',
+                            ':nth-last-child',
+                            ':nth-of-type',
+                            ':nth-last-of-type',
+                        ].includes(name) &&
+                        !n.nodes.some((branch) =>
+                            branch.nodes.some(
+                                (term) => term.type === 'tag' && keyword(term.value) === 'of',
+                            ),
+                        )
+                    )
+                        return;
+                    if (name === ':scope' && !n.nodes.length) return;
                     if (
                         ![':where', ':is', ':not', ':has'].includes(name) &&
                         (!states.has(name) || n.nodes.length)
@@ -555,6 +678,11 @@ function evaluateOrder(
                 (error instanceof Error ? error.message : String(error)),
         };
     }
+    if (uncertainTree)
+        return {
+            effect: 'unknown',
+            reason: 'A competing declaration needs stylesheet tree-order evidence',
+        };
     function describe(candidate: Winner): CompetingRule {
         return {
             selector: candidate.selector,

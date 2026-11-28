@@ -582,6 +582,7 @@
       "dependencies": {
         "@babel/standalone": "^7.27.0",
         "@babel/types": "^7.27.0",
+        "@noble/hashes": "2.4.0",
         "@weblab/models": "*",
         "css-tree": "^3.1.0",
         "mdn-data": "2.27.1",
