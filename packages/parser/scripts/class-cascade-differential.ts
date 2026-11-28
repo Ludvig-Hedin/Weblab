@@ -8,6 +8,7 @@ import { prepareElementContext } from '../src/classes/breakpoint-cascade';
 import { applyPatch, editDeclaration } from '../src/classes/stylesheet';
 import { installElementContext } from './class-element-preview';
 import { checkRename } from './class-rename-browser';
+import { snapshotProbes } from './class-snapshot-browser';
 
 const count = Number(process.argv[2] ?? 2000);
 const seed = Number(process.argv[3] ?? 314159);
@@ -217,19 +218,39 @@ try {
         if (typeof supports === 'boolean') f.target.matchesCondition = () => supports;
         await page.setViewportSize({ width: f.target.width!, height: 600 });
         const queries = prepareElementContext([f.css]);
+        const stateKey =
+            f.target.state === 'current'
+                ? f.target.currentConvention === 'aria'
+                    ? 'current:aria'
+                    : 'current:webflow'
+                : (f.target.state ?? 'base');
         const elementContext = await page.evaluate(
-            ({ wrapped, classes, queries, aria }) => {
+            ({ wrapped, classes, queries, aria, stateKey }) => {
                 const el = document.querySelector('button')!;
                 el.className = classes;
                 if (aria === null) el.removeAttribute('aria-current');
                 else el.setAttribute('aria-current', aria);
                 el.parentElement!.className = wrapped ? 'wrap' : '';
                 el.parentElement!.id = wrapped ? 'outer' : '';
-                return window.classElementContext(queries, (s) => el.matches(s), window.innerWidth);
+                return window.classElementContext(
+                    queries,
+                    (s) => el.matches(s),
+                    window.classSnapshot(el, stateKey, queries.stylesheetRevision),
+                );
             },
-            { wrapped: f.wrapped, classes: f.classes, aria: f.aria, queries },
+            { wrapped: f.wrapped, classes: f.classes, aria: f.aria, queries, stateKey } as const,
         );
-        const result = editDeclaration(f.css, { ...f.target, elementContext }, 'color', 'blue');
+        const snapshotKey = await page.evaluate(
+            ({ stateKey, revision }) =>
+                window.classSnapshot(document.querySelector('button')!, stateKey, revision),
+            { stateKey, revision: queries.stylesheetRevision } as const,
+        );
+        const result = editDeclaration(
+            f.css,
+            { ...f.target, elementContext, snapshotKey },
+            'color',
+            'blue',
+        );
         const css = applyPatch(f.css, result.patch);
         const state = f.target.state;
         await cdp.send('CSS.forcePseudoState', {
@@ -270,6 +291,7 @@ try {
             }
         }
     }
+    const snapshots = await snapshotProbes(browser);
     const ownershipPage = await browser.newPage();
     let renameMismatches = 0;
     const aliasShapes: AliasShape[] = [
@@ -318,6 +340,7 @@ try {
             renameCases,
             renameMismatches,
             coverage,
+            snapshots,
         }),
     );
     if (mismatches || renameMismatches || !applies || !loses) process.exitCode = 1;

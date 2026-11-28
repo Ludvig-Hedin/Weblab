@@ -1,10 +1,15 @@
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
 
-import type { buildElementContext } from '../src/classes/element-context';
+import type {
+    buildElementContext,
+    ContextState,
+    SnapshotKey,
+} from '../src/classes/element-context';
 
 declare global {
     interface Window {
+        classSnapshot: (element: Element, state: ContextState, revision: string) => SnapshotKey;
         classElementContext: typeof buildElementContext;
     }
 }
@@ -22,5 +27,58 @@ export async function installElementContext(page: Page) {
     await page.evaluate(async (src) => {
         const mod = (await import(src)) as { buildElementContext: typeof buildElementContext };
         window.classElementContext = mod.buildElementContext;
+        const ids = new WeakMap<Node, string>();
+        let nextId = 0;
+        function id(node: Node) {
+            if (!ids.has(node)) ids.set(node, String(++nextId));
+            return ids.get(node)!;
+        }
+        const observers = new WeakMap<Node, { epoch: number; observer: MutationObserver }>();
+        function revision(root: Node) {
+            let record = observers.get(root);
+            if (!record) {
+                const entry = {
+                    epoch: 0,
+                    observer: new MutationObserver(() => {
+                        entry.epoch++;
+                    }),
+                };
+                entry.observer.observe(root, {
+                    attributes: true,
+                    childList: true,
+                    subtree: true,
+                    characterData: true,
+                });
+                observers.set(root, entry);
+                record = entry;
+            }
+            if (record.observer.takeRecords().length) record.epoch++;
+            return id(root) + '/' + record.epoch;
+        }
+        const navigation = performance.timeOrigin + '-' + Math.random();
+        window.classSnapshot = (el, state, stylesheetRevision) => {
+            const doc = el.ownerDocument;
+            const root = el.getRootNode();
+            const treeScope = el.assignedSlot
+                ? 'slotted'
+                : root !== doc
+                  ? 'shadow'
+                  : el.shadowRoot
+                    ? 'host'
+                    : 'document';
+            return {
+                documentId: navigation + '/' + id(doc),
+                elementId: id(el),
+                classes: [...el.classList],
+                viewportWidth: doc.defaultView!.innerWidth,
+                state,
+                stylesheetRevision,
+                treeScope,
+                domRevision: [doc, root, el.assignedSlot?.getRootNode(), el.shadowRoot]
+                    .filter((n): n is Node => !!n)
+                    .map(revision)
+                    .join(','),
+            };
+        };
     }, url);
 }

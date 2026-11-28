@@ -43,19 +43,30 @@ The Chrome script includes fixed controls for conditional layer registration and
 Pass all active author sheets in document order as `target.stylesheets`. Use `{path, edited: true}` for the sheet receiving the patch and `{path, source}` for each other sheet, including embedded style blocks. The evaluator shares layer and declaration order across those sheets. A known competing rule includes its path and sheet-local source offset. Keep missing dependencies in `linkedStylesheets`. An uninspected import still yields uncertainty.
 
 ```ts
-const queries = prepareElementContext([normalizeCss, webflowCss, authoredCss]);
-// In the preview, run this for the current element and viewport.
-const elementContext = buildElementContext(queries, s => element.matches(s), window.innerWidth);
-const result = editDeclaration(authoredCss, {
+const sources = [
+    { path: 'normalize.css', source: normalizeCss },
+    { path: 'webflow.css', source: webflowCss },
+    { path: 'authored.css', source: authoredCss },
+];
+const plan = prepareElementContext(sources, ['hover']);
+// readSelection is supplied by the bridge. Read the live selection twice:
+// once at capture, then independently when the edit is requested.
+const captureKey = readSelection('hover', plan.stylesheetRevision);
+const elementContext = buildElementContext(plan, s => element.matches(s), captureKey);
+const currentSources = readActiveSources(); // Live ordered sources from the editor.
+const result = editDeclaration(currentSources[2].source, {
     selector: '.button', state: 'hover', elementContext,
+    snapshotKey: readSelection('hover', stylesheetRevision(currentSources)),
     stylesheets: [
-        { path: 'normalize.css', source: normalizeCss },
-        { path: 'webflow.css', source: webflowCss },
-        { path: 'authored.css', edited: true },
+        currentSources[0], currentSources[1], {path: 'authored.css', edited: true},
     ],
 }, 'color', 'blue');
 ```
 
-The query plan and returned context are serializable. Prepare the plan again after selector changes. Refresh element evidence when selection, DOM structure, relevant attributes or the preview viewport change. Each state has its own structural matches. The helper filters the selector's subject by tag, classes, ID and attributes and evaluates the remaining ancestor or descendant relationship using the supplied callback. Target Hover works while the pointer is elsewhere. Pseudo-elements have separate styles. Missing evidence for a state on another element, an invalid selector branch, or an unspecified ARIA Current value can still yield unknown. For source-only calls, a class name alone cannot establish the selected element's tag or complete class list. For base edits, supply the current viewport width through the context or `target.viewportWidth`.
+The plan and context are serializable. Each capture represents one target state. A `SnapshotKey` identifies the frame's current document instance, the selected element (editor oid or unique source location), the DOM revision, tree scope, exact class list, viewport width, target state and stylesheet revision. Use the selected node's own document and window for frame identity and width. The DOM revision must advance when selector evidence can change, including ancestor or sibling mutations, shadow/slot changes and relevant live form or focus changes. Flush pending invalidations before reading the key. If the bridge cannot establish freshness or tree scope, omit the capture.
+
+Read the edit's current key independently from the live selection. Copying the key out of cached context cannot establish freshness. The evaluator checks key equality, edit width and state, and recomputes the SHA-256 digest of the ordered stylesheet paths and original source bytes. A missing or stale key on supplied context yields the proposed patch with an unknown effect. A validated class list can rule out a subject that requires an absent class even without cached selector booleans.
+
+Ordinary structural matches simulate target state. `:scope`, `:has()`, `:nth-*`, `:host`, `::slotted()`, `::part()` and selectors evaluated across shadow boundaries need stylesheet-scope evidence. The optional fourth argument to `buildElementContext` verifies membership for a specific sheet path, selector, state and rule offset. Leave it absent when only `element.matches()` is available. Pass `tree: 'shadow'` on sources owned by shadow roots in both the plan and the edit. Give each stylesheet instance a distinct path so the verifier can locate its root and rule. Document sources default to `tree: 'document'`. Unknown membership, unresolved specificity or competing declarations whose shadow-tree order is unverified can still produce an unknown effect. `input::placeholder` continues to style a separate pseudo-element.
 
 Run `bun scripts/class-client-first.ts` from the parser package to replay the 20 reviewer edits in the checked-in Client-First style guide. It reports warnings with and without context and compares definite full-document verdicts to computed styles. The generated Chrome comparison also builds its element context in the browser.

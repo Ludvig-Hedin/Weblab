@@ -61,7 +61,8 @@ try {
     const sheets: CascadeSheet[] = paths.map((path, i) =>
         i === edited ? { path, edited: true } : { path, source: css[i]! },
     );
-    const plan = prepareElementContext(css);
+    const plan = prepareElementContext(paths.map((path, i) => ({ path, source: css[i]! })));
+    const singlePlan = prepareElementContext([authored]);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
@@ -80,13 +81,27 @@ try {
     }[] = [];
     for (const [selector, property, value, state, width, subject = selector] of cases) {
         await page.setViewportSize({ width: width ?? 1440, height: 900 });
-        const context = await page.evaluate(
-            ({ plan, subject }) => {
+        const evidence = async (queries: typeof plan) => {
+            const args = { queries, subject, state: state ?? ('base' as const) };
+            const elementContext = await page.evaluate(({ queries, subject, state }) => {
                 const el = document.querySelector(subject)!;
-                return window.classElementContext(plan, (s) => el.matches(s), innerWidth);
-            },
-            { plan, subject },
-        );
+                return window.classElementContext(
+                    queries,
+                    (s) => el.matches(s),
+                    window.classSnapshot(el, state, queries.stylesheetRevision),
+                );
+            }, args);
+            const snapshotKey = await page.evaluate(
+                ({ queries, subject, state }) =>
+                    window.classSnapshot(
+                        document.querySelector(subject)!,
+                        state,
+                        queries.stylesheetRevision,
+                    ),
+                args,
+            );
+            return { elementContext, snapshotKey };
+        };
         const target: ClassTarget = {
             selector,
             width,
@@ -98,7 +113,7 @@ try {
         const single = editDeclaration(authored, target, property, value);
         const singleContext = editDeclaration(
             authored,
-            { ...target, elementContext: context },
+            { ...target, ...(await evidence(singlePlan)) },
             property,
             value,
         );
@@ -110,7 +125,7 @@ try {
         );
         const withContext = editDeclaration(
             authored,
-            { ...target, stylesheets: sheets, elementContext: context },
+            { ...target, stylesheets: sheets, ...(await evidence(plan)) },
             property,
             value,
         );
