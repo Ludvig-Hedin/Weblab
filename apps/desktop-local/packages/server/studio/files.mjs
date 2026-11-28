@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -7,12 +6,9 @@ import {
   fsyncSync,
   ftruncateSync,
   lstatSync,
-  mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   realpathSync,
-  rmSync,
   statSync,
   watch,
   writeFileSync,
@@ -20,6 +16,8 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+
+import { checkpoint, discard, markComplete } from "./checkpoints.mjs";
 
 const blocked = new Set(["node_modules", "dist", "build", "coverage"]);
 const extensions = /\.(?:jsx|tsx|css)$/i;
@@ -59,76 +57,6 @@ export function readSource(root, file) {
   return bytes.toString("utf8");
 }
 
-function git(root, args, input, env = process.env) {
-  return execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-    cwd: root,
-    encoding: "utf8",
-    env,
-    input,
-    maxBuffer: 1024 * 1024,
-    stdio: ["pipe", "pipe", "pipe"],
-    timeout: 5000,
-  }).trimEnd();
-}
-
-function backup(root, profile, file, before, after) {
-  if (realpathSync(git(root, ["rev-parse", "--show-toplevel"])) !== root) {
-    throw new Error("Open the Git project root for direct saves.");
-  }
-  const recovery = join(profile, "recovery");
-  mkdirSync(recovery, { mode: 0o700, recursive: true });
-  const dir = mkdtempSync(join(recovery, "edit-"));
-  writeFileSync(join(dir, "before"), before, { flush: true, mode: 0o600 });
-  if (revision(readFileSync(join(dir, "before"))) !== revision(before)) {
-    throw new Error("Recovery copy verification failed.");
-  }
-  writeFileSync(join(dir, "intended"), after, { mode: 0o600 });
-  writeFileSync(join(dir, "source.json"), JSON.stringify({ file, root }), {
-    mode: 0o600,
-  });
-  const env = {
-    ...process.env,
-    GIT_AUTHOR_EMAIL: "studio@localhost",
-    GIT_AUTHOR_NAME: "Weblab Studio",
-    GIT_COMMITTER_EMAIL: "studio@localhost",
-    GIT_COMMITTER_NAME: "Weblab Studio",
-    GIT_INDEX_FILE: join(dir, "index"),
-  };
-  const ref = `refs/weblab-studio/checkpoints/${randomUUID()}`;
-  try {
-    const head = git(root, ["rev-parse", "--verify", "HEAD"]);
-    git(root, ["read-tree", head], undefined, env);
-    const blob = git(root, ["hash-object", "-w", "--stdin"], before);
-    const mode =
-      // biome-ignore lint/suspicious/noBitwiseOperators: Preserve executable POSIX mode bits.
-      statSync(location(root, file)).mode & 0o111 ? "100755" : "100644";
-    git(
-      root,
-      ["update-index", "--add", "--cacheinfo", mode, blob, file],
-      undefined,
-      env
-    );
-    const tree = git(root, ["write-tree"], undefined, env);
-    const commit = git(
-      root,
-      [
-        "commit-tree",
-        tree,
-        "-p",
-        head,
-        "-m",
-        `Studio checkpoint before editing ${file}`,
-      ],
-      undefined,
-      env
-    );
-    git(root, ["update-ref", ref, commit, ""], undefined, env);
-    return { dir, ref };
-  } finally {
-    rmSync(env.GIT_INDEX_FILE, { force: true });
-  }
-}
-
 // Wait on the parent directory: editors regularly replace the target inode.
 // Always observe a full quiet window, including on a newly opened file.
 export async function quiet(root, file, signal) {
@@ -166,22 +94,43 @@ export async function quiet(root, file, signal) {
 // The pre-image and read-back cannot detect that accepted interval.
 export class RevisionChanged extends Error {}
 
-export function replace(root, profile, file, expected, after, verifyRoot) {
+export function replace(
+  root,
+  profile,
+  file,
+  expected,
+  after,
+  verifyRoot,
+  jobId
+) {
   verifyRoot();
   const abs = location(root, file);
   if (revision(readSource(root, file)) !== revision(expected)) {
     throw new RevisionChanged("Source changed before checkpoint.");
   }
-  const { ref, dir } = backup(root, profile, file, expected, after);
-  verifyRoot();
-  const fd = openSync(
-    location(root, file),
-    // biome-ignore lint/suspicious/noBitwiseOperators: Combine POSIX open flags.
-    constants.O_RDWR | constants.O_NOFOLLOW
+  const mode =
+    // biome-ignore lint/suspicious/noBitwiseOperators: Preserve executable POSIX mode bits.
+    statSync(abs).mode & 0o111 ? "100755" : "100644";
+  const snapshot = checkpoint(
+    root,
+    profile,
+    file,
+    expected,
+    after,
+    mode,
+    jobId
   );
+  const { ref, dir } = snapshot;
+  let fd;
   let started = false;
   let failure;
   try {
+    verifyRoot();
+    fd = openSync(
+      location(root, file),
+      // biome-ignore lint/suspicious/noBitwiseOperators: Combine POSIX open flags.
+      constants.O_RDWR | constants.O_NOFOLLOW
+    );
     const st = fstatSync(fd);
     const current = statSync(abs);
     if (
@@ -216,14 +165,22 @@ export function replace(root, profile, file, expected, after, verifyRoot) {
     failure = err;
   }
   try {
-    closeSync(fd);
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
   } catch (err) {
     failure ??= err;
   }
   if (!failure) {
+    try {
+      markComplete(dir);
+    } catch {
+      // A missing marker pins the recovery, including after a crash.
+    }
     return ref;
   }
   if (!started) {
+    discard(snapshot);
     throw failure;
   }
   // Never run an automatic fallback after any bytes may have changed.
