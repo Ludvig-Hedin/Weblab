@@ -116,6 +116,7 @@ export const SourceLocationSchema = z.object({
   context: z.string().optional(),
   file: z.string(),
   line: z.number().int().optional(),
+  studioPreview: z.string().uuid().optional(),
 });
 export type SourceLocation = z.infer<typeof SourceLocationSchema>;
 
@@ -208,6 +209,25 @@ export const StyleChangeSchema = z.object({
 });
 export type StyleChange = z.infer<typeof StyleChangeSchema>;
 
+const StudioSnapshotSchema = z.object({
+  classes: z.array(z.string()),
+  documentId: z.string().min(1),
+  domRevision: z.string().min(1),
+  runtimeId: z.string().min(1),
+  sourceId: z.string().nullable(),
+  state: z.literal("base"),
+  stylesheetRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  treeScope: z.literal("document"),
+  viewportWidth: z.number().positive(),
+});
+export type StudioSnapshot = z.infer<typeof StudioSnapshotSchema>;
+const StudioElementContextSchema = z.object({
+  key: StudioSnapshotSchema,
+  matches: z.record(z.string(), z.boolean()),
+  scopedMatches: z.record(z.string(), z.boolean()),
+});
+export type StudioElementContext = z.infer<typeof StudioElementContextSchema>;
+
 export const VisualEditTargetSchema = z.object({
   changes: z.array(StyleChangeSchema).min(1),
   element: ElementContextSchema,
@@ -221,6 +241,7 @@ export const VisualEditTargetSchema = z.object({
   source: SourceLocationSchema.nullable().default(null),
   /** The interaction state being edited. Absent means the default state. */
   state: PseudoStateSchema.optional(),
+  studioSnapshot: StudioSnapshotSchema.optional(),
 });
 export type VisualEditTarget = z.infer<typeof VisualEditTargetSchema>;
 
@@ -774,6 +795,7 @@ export interface JobDiffBundle extends JobHistorySummary {
   diffs: FileDiff[];
   followUps?: string[];
   prompt: string;
+  styleWarning?: string;
   summary?: string;
   /** The full activity log, in order. Optional: bundles written before the
    * timeline existed replay as an empty sequence and render as they always did.
@@ -813,7 +835,12 @@ export interface GitHealth {
 export type ServerEvent =
   /** `defaultAgent` is the daemon's `--agent` setting, so the composer's picker
    * can render the right backend on first paint instead of guessing. */
-  | { type: "hello"; jobs: JobSnapshot[]; defaultAgent: AgentKind }
+  | {
+      type: "hello";
+      studio?: boolean;
+      jobs: JobSnapshot[];
+      defaultAgent: AgentKind;
+    }
   /** Pushed on connect and again after every turn, since a repo can gain its
    * first commit — or lose its git — while the overlay is open. */
   | { type: "git:health"; health: GitHealth }
@@ -898,6 +925,19 @@ export type ServerEvent =
 // ---------------------------------------------------------------------------
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    element: ElementContextSchema,
+    elementContext: StudioElementContextSchema.optional(),
+    sheets: z
+      .array(
+        z.object({ css: z.string().max(256_000), path: z.string().optional() })
+      )
+      .max(12)
+      .optional(),
+    source: SourceLocationSchema,
+    type: z.literal("studio:preview"),
+    utility: z.string().optional(),
+  }),
   z.object({ request: CreateJobRequestSchema, type: z.literal("edit") }),
   z.object({ jobId: z.string(), type: z.literal("cancel") }),
   z.object({ jobId: z.string(), type: z.literal("undo") }),

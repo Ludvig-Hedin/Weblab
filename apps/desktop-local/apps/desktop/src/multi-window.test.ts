@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -17,7 +18,12 @@ interface MenuItem {
   submenu?: MenuItem[];
 }
 
-async function harness() {
+async function harness(
+  studio = false,
+  profile = "/isolated/app-data",
+  lockedProfiles = new Set<string>()
+) {
+  let userData = path.join(profile, "Weblab");
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const sites = new Map<string, { id: string; path: string; name: string }>();
   const runners: { site: string | null; stops: number }[] = [];
@@ -83,13 +89,27 @@ async function harness() {
 
   const app = Object.assign(new EventEmitter(), {
     dock: { setIcon() {} },
-    exit() {},
+    exit(code: number) {
+      throw new Error(`fixture exit ${code}`);
+    },
+    getPath: () => profile,
     isPackaged: false,
     isReady: () => ready,
     quit: vi.fn(),
+    requestSingleInstanceLock: () => {
+      if (lockedProfiles.has(userData)) {
+        return false;
+      }
+      lockedProfiles.add(userData);
+      return true;
+    },
     setAboutPanelOptions() {},
-    setName() {},
-    setPath() {},
+    setName: vi.fn(),
+    setPath: vi.fn((key: string, value: string) => {
+      if (key === "userData") {
+        userData = value;
+      }
+    }),
     whenReady: () =>
       Promise.resolve().then(() => {
         ready = true;
@@ -162,6 +182,9 @@ async function harness() {
     }
   }
   const mocks: Record<string, unknown> = {
+    "../package.json": studio
+      ? { productName: "Weblab Studio", weblabFlavor: "studio" }
+      : nodeRequire("../package.json"),
     "./auth": {
       cancelLogin() {},
       saveApiKey() {},
@@ -409,4 +432,56 @@ test("quit Keep editing preserves text and explicit discard clears pending befor
   await new Promise(setImmediate);
   expect(h.pending.has(h.session)).toBe(false);
   expect(h.app.quit).toHaveBeenCalledTimes(1);
+});
+
+test("Studio selects its own profile before opening a window", async () => {
+  const { app } = await harness(true);
+  expect(app.setName).toHaveBeenCalledWith("Weblab Studio");
+  for (const key of ["userData", "sessionData"]) {
+    expect(app.setPath).toHaveBeenCalledWith(
+      key,
+      "/isolated/app-data/Weblab Studio"
+    );
+  }
+});
+
+test("Save through agent is off by default and persists in the isolated Studio profile", async () => {
+  const profile = fs.mkdtempSync(path.join(tmpdir(), "studio-setting-"));
+  try {
+    const first = await harness(true, profile);
+    const set = first.handlers.get("studio:agent-save");
+    const sender = { sender: first.windows[0].webContents };
+    expect(set?.(sender)).toBe(false);
+    expect(set?.(sender, true)).toBe(true);
+    const reopened = await harness(true, profile);
+    const read = reopened.handlers.get("studio:agent-save");
+    const dashboard = { sender: reopened.windows[0].webContents };
+    expect(read?.(dashboard)).toBe(true);
+    expect(() => read?.({ sender: {} }, false)).toThrow();
+    expect(read?.(dashboard, false)).toBe(false);
+    const publicApp = await harness(false, profile);
+    expect(publicApp.handlers.has("studio:agent-save")).toBe(false);
+  } finally {
+    fs.rmSync(profile, { force: true, recursive: true });
+  }
+});
+
+test("public Weblab and Studio each have a single-instance lock on their own profile", async () => {
+  const profiles = new Set<string>();
+  const base = "/isolated/app-data";
+  const instances = await Promise.all([
+    harness(false, base, profiles),
+    harness(true, base, profiles),
+  ]);
+  expect(instances.map((app) => app.windows.length)).toEqual([1, 1]);
+  expect([...profiles].sort()).toEqual([
+    path.join(base, "Weblab"),
+    path.join(base, "Weblab Studio"),
+  ]);
+  for (const studio of [false, true]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each duplicate attempts a distinct lock.
+    await expect(harness(studio, base, profiles)).rejects.toThrow(
+      "fixture exit 0"
+    );
+  }
 });

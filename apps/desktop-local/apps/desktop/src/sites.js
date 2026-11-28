@@ -816,7 +816,10 @@ function reserveDir(rawName) {
   if (!name) {
     throw new Error("Give your website a name.");
   }
-  const root = join(app.getPath("documents"), "Weblab");
+  const root = join(
+    app.getPath("documents"),
+    require("../package.json").productName
+  );
   fs.mkdirSync(root, { recursive: true });
   let folderName = name;
   for (let n = 2; fs.existsSync(join(root, folderName)); n += 1) {

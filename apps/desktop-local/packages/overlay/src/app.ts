@@ -120,6 +120,12 @@ import {
   wrapPaletteRows,
 } from "./structure-palette";
 import { type StructureRecord, StructureSet } from "./structure-set";
+import {
+  loadStudioContext,
+  observeStudioSelection,
+  type StudioContextEngine,
+} from "./studio-context";
+import { studioStyles } from "./studio-preview";
 import { injectStyles } from "./styles";
 import { MIN_DOCK_H, MIN_DOCK_W } from "./styles/const";
 import { InlineResolver, type Surface, type SurfaceResolver } from "./surface";
@@ -816,6 +822,9 @@ export class AirshipApp {
   /** Jobs the daemon reports as running, told to the desktop top bar. */
   private runningJobs = new Set<string>();
 
+  private studio = false;
+  private studioContext?: StudioContextEngine;
+  private studioSelection?: ReturnType<typeof observeStudioSelection>;
   private selected: Selection | null = null;
   private images: ImageInput[] = [];
   /**
@@ -1682,6 +1691,8 @@ export class AirshipApp {
    */
   destroy(): void {
     this.inlineContent.dispose();
+    this.studio = false;
+    this.studioSelection?.stop();
     for (const off of this.disposers.splice(0)) {
       off();
     }
@@ -4319,8 +4330,37 @@ export class AirshipApp {
 
   // -- Selection / edit mode -------------------------------------------------
 
+  private captureStudioPreview(sel: Selection): void {
+    this.studioSelection?.stop();
+    this.studioSelection = undefined;
+    if (!(this.studio && sel.source)) {
+      return;
+    }
+    sel.source = { ...sel.source, studioPreview: crypto.randomUUID() };
+    const styles = studioStyles(sel.node);
+    if (styles.sheets && this.studioContext) {
+      try {
+        this.studioSelection = observeStudioSelection(
+          this.studioContext,
+          sel.node,
+          styles.sheets
+        );
+      } catch {
+        // Unsupported stylesheet syntax leaves the effect unknown.
+      }
+    }
+    this.socket.send({
+      element: sel.element,
+      elementContext: this.studioSelection?.context,
+      source: sel.source,
+      type: "studio:preview",
+      ...styles,
+    });
+  }
+
   private onSelected(sel: Selection): void {
     this.selected = sel;
+    this.captureStudioPreview(sel);
     // First: a selection outside the open component leaves it, and the panel
     // below must render for the level the selection is actually at.
     this.components.onSelected(sel);
@@ -5068,6 +5108,8 @@ export class AirshipApp {
   }
 
   private clearSelectionScope(): void {
+    this.studioSelection?.stop();
+    this.studioSelection = undefined;
     this.selected = null;
     // A pending edit is armed against a node that is no longer selected, and an
     // `extract` that resolves after a deselect is exactly the case the
@@ -5272,6 +5314,22 @@ export class AirshipApp {
     // a debounce, and looking at the prompt must not consume the flag.
     const fork = this.takeFork();
     const request = fork ? { ...built, fork } : built;
+
+    const target = request.visualChanges?.[0];
+    const picked = this.selected;
+    if (
+      this.studioSelection &&
+      picked &&
+      target &&
+      !target.state &&
+      target.source?.studioPreview &&
+      target.source.studioPreview === picked.source?.studioPreview
+    ) {
+      target.studioSnapshot = this.studioSelection.current(
+        picked.node,
+        target.changes[0]
+      );
+    }
 
     this.pushBubble(userBubble(this.turnLabel(request)));
     this.beginJob();
@@ -5579,6 +5637,13 @@ export class AirshipApp {
    * the same door the bar chip opens — see `showTranscript`.
    */
   private reportOffscreenTurn(bundle: JobDiffBundle): void {
+    if (this.studio && bundle.styleWarning) {
+      toast(bundle.styleWarning, {
+        action: { label: "Show", run: () => this.showTranscript() },
+        icon: "attention",
+      });
+      return;
+    }
     if (this.transcriptVisible()) {
       return;
     }
@@ -5592,9 +5657,35 @@ export class AirshipApp {
 
   // -- Socket events ---------------------------------------------------------
 
+  private connectStudio(enabled: boolean): void {
+    this.studio = enabled;
+    if (this.studio && !this.studioContext) {
+      loadStudioContext()
+        .then((engine) => {
+          if (!this.studio) {
+            return;
+          }
+          this.studioContext = engine;
+          if (
+            this.selected &&
+            !this.changeSet.nodes().includes(this.selected.node)
+          ) {
+            this.captureStudioPreview(this.selected);
+          }
+        })
+        .catch(() => {
+          /* Direct edits without fresh evidence report uncertainty. */
+        });
+    }
+    if (this.selected) {
+      this.captureStudioPreview(this.selected);
+    }
+  }
+
   private onEvent(ev: ServerEvent): void {
     switch (ev.type) {
       case "hello":
+        this.connectStudio(Boolean(ev.studio));
         // The daemon's `--agent` is the resting default, and it seeds the
         // picker only when nothing has been stored.
         //
@@ -5882,7 +5973,7 @@ export class AirshipApp {
     this.history.clear();
     this.clearSelectionScope();
     this.stage.afterApply?.();
-    if (bundle.status === "done") {
+    if (bundle.status === "done" && !(this.studio && bundle.styleWarning)) {
       toast("Saved to your site's code", { icon: "check" });
     }
   }

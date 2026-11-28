@@ -434,6 +434,7 @@ test("active runner keeps its identity monitor after becoming ready and stops on
   const { SiteRunner } = load("runner.js", {
     "./auth": { readApiKey: () => null },
     "./procs": {
+      ownsSitePort: () => Promise.resolve(true),
       snapshotTree: () => ({ groups: [] }),
       stopGroups: () => Promise.resolve(),
       stopTree,

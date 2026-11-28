@@ -154,7 +154,7 @@
       <!-- Checking Claude -->
       <section class="screen center" data-screen="boot">
         <div class="stack narrow" role="status">
-          <h1>Opening Weblab…</h1>
+          <h1 id="opening-title">Opening Weblab…</h1>
           <div class="progress"><span></span></div>
         </div>
       </section>
@@ -364,6 +364,17 @@
           <p class="muted" id="settings-intro">
             They stay on this Mac, in the site’s folder.
           </p>
+          <div hidden id="studio-save-setting">
+            <label
+              ><input id="studio-agent-save" type="checkbox">
+              Save through agent</label
+            >
+            <p class="muted">
+              This setting applies to all Studio sites. Direct saves wait for
+              agents started in Studio. If a terminal agent saves the same file
+              at the same instant, its change can be lost without a warning.
+            </p>
+          </div>
           <div class="fields" id="settings-fields"></div>
           <p class="error" hidden id="settings-error"></p>
           <div class="actions end">

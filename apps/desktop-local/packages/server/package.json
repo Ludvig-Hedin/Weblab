@@ -28,7 +28,14 @@
     "ws": "^8.21.3"
   },
   "devDependencies": {
+    "@babel/parser": "7.27.0",
+    "@noble/hashes": "2.4.0",
     "@types/node": "^26.2.0",
-    "@types/ws": "^8.5.0"
+    "@types/ws": "^8.5.0",
+    "css-tree": "3.2.1",
+    "diff": "9.0.0",
+    "mdn-data": "2.27.1",
+    "postcss": "8.5.15",
+    "postcss-selector-parser": "7.1.1"
   }
 }

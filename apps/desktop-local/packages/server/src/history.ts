@@ -16,9 +16,13 @@ import { join } from "node:path";
 import { pathKey } from "@airship/core";
 import type { JobDiffBundle, JobHistorySummary } from "@airship/protocol";
 
+const jobKey = /^[a-zA-Z0-9_-]{1,128}$/;
+
 function hashDir(key: string): string {
   const hash = createHash("sha1").update(key).digest("hex").slice(0, 12);
-  return join(homedir(), ".airship", "history", hash);
+  const root =
+    process.env.WEBLAB_STUDIO_HISTORY || join(homedir(), ".airship", "history");
+  return join(root, hash);
 }
 
 /**
@@ -36,7 +40,7 @@ function hashDir(key: string): string {
  * upgrade. Only read from: once anything is written under the canonical key,
  * that is the one directory in play.
  */
-function repoDir(cwd: string): string {
+export function repoDir(cwd: string): string {
   const canonical = hashDir(pathKey(cwd));
   if (existsSync(canonical)) {
     return canonical;
@@ -55,11 +59,7 @@ export function writeBundle(cwd: string, bundle: JobDiffBundle): void {
   );
 }
 
-export function readBundle(cwd: string, jobId: string): JobDiffBundle | null {
-  const file = join(repoDir(cwd), `${jobId}.json`);
-  if (!existsSync(file)) {
-    return null;
-  }
+function parseBundle(file: string): JobDiffBundle | null {
   try {
     return JSON.parse(readFileSync(file, "utf8")) as JobDiffBundle;
   } catch {
@@ -67,25 +67,67 @@ export function readBundle(cwd: string, jobId: string): JobDiffBundle | null {
   }
 }
 
-function readAll(cwd: string): JobDiffBundle[] {
-  const dir = repoDir(cwd);
-  if (!existsSync(dir)) {
+export function readBundle(
+  cwd: string,
+  jobId: string,
+  recoveryRoot?: string
+): JobDiffBundle | null {
+  if (!jobKey.test(jobId)) {
+    return null;
+  }
+  const file = join(repoDir(cwd), `${jobId}.json`);
+  return (
+    parseBundle(file) ??
+    recoveredBundles(recoveryRoot).find((bundle) => bundle.jobId === jobId) ??
+    null
+  );
+}
+
+// A failed history write places the finished receipt beside the pre-image.
+// The project recovery root is supplied only by the Studio flavor.
+function recoveredBundles(root?: string): JobDiffBundle[] {
+  if (!(root && existsSync(root))) {
     return [];
   }
   const bundles: JobDiffBundle[] = [];
-  for (const name of readdirSync(dir)) {
-    if (!name.endsWith(".json")) {
-      continue;
-    }
-    try {
-      bundles.push(
-        JSON.parse(readFileSync(join(dir, name), "utf8")) as JobDiffBundle
-      );
-    } catch {
-      // skip corrupt entry
+  for (const dir of readdirSync(root, { withFileTypes: true })) {
+    if (dir.isDirectory()) {
+      const receipt = join(root, dir.name, "undo-receipt.json");
+      if (existsSync(receipt)) {
+        const bundle = parseBundle(receipt);
+        if (bundle) {
+          bundles.push(bundle);
+        }
+      }
     }
   }
   return bundles;
+}
+
+function readAll(cwd: string, recoveryRoot?: string): JobDiffBundle[] {
+  const dir = repoDir(cwd);
+  const bundles = new Map(
+    recoveredBundles(recoveryRoot).map((bundle) => [bundle.jobId, bundle])
+  );
+  let names: string[] = [];
+  try {
+    if (existsSync(dir)) {
+      names = readdirSync(dir);
+    }
+  } catch (error) {
+    if (!recoveryRoot) {
+      throw error;
+    }
+  }
+  for (const name of names) {
+    if (name.endsWith(".json")) {
+      const bundle = parseBundle(join(dir, name));
+      if (bundle) {
+        bundles.set(bundle.jobId, bundle);
+      }
+    }
+  }
+  return [...bundles.values()];
 }
 
 /**
@@ -99,15 +141,22 @@ function toSummary(b: JobDiffBundle): JobHistorySummary {
   return rest;
 }
 
-export function listHistory(cwd: string): JobHistorySummary[] {
-  return readAll(cwd)
+export function listHistory(
+  cwd: string,
+  recoveryRoot?: string
+): JobHistorySummary[] {
+  return readAll(cwd, recoveryRoot)
     .sort((a, b) => b.createdAt - a.createdAt)
     .map(toSummary);
 }
 
 /** A job and the chain of refinements that descend from it, oldest first. */
-export function thread(cwd: string, rootJobId: string): JobDiffBundle[] {
-  const all = readAll(cwd);
+export function thread(
+  cwd: string,
+  rootJobId: string,
+  recoveryRoot?: string
+): JobDiffBundle[] {
+  const all = readAll(cwd, recoveryRoot);
   const byParent = new Map<string, JobDiffBundle[]>();
   for (const b of all) {
     if (b.parentJobId) {

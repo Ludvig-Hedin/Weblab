@@ -2,6 +2,13 @@ const api = window.weblab;
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+const productName = api.studio ? "Weblab Studio" : "Weblab";
+if (api.studio) {
+  document.title = productName;
+  $("#title").textContent = productName;
+  $("#opening-title").textContent = `Opening ${productName}…`;
+}
+
 let currentSite = null;
 let aiConnected = false;
 let connectReturnSite = null;
@@ -25,12 +32,12 @@ function show(name) {
   const inSite = ["loading", "editor", "error", "settings"].includes(name);
   $("#back").hidden = !inSite;
   const title = $("#title");
-  title.textContent = inSite && currentSite ? currentSite.name : "Weblab";
+  title.textContent = inSite && currentSite ? currentSite.name : productName;
   title.classList.toggle("quiet", !inSite);
   if (!inSite) {
     setStatus("");
   }
-  const canEditSettings = Boolean(currentSite?.hasSettings);
+  const canEditSettings = Boolean(currentSite?.hasSettings || api.studio);
   $("#topbar-settings").hidden = !(name === "editor" && canEditSettings);
   $("#mode").hidden = name !== "editor";
   $("#topbar-tools").hidden = name !== "editor";
@@ -1215,6 +1222,10 @@ async function showSettings(mode) {
   const all = await api.settings.get(currentSite.id);
   const fields = mode === "before-open" ? all.filter((f) => f.missing) : all;
   const first = mode === "before-open";
+  if (api.studio) {
+    $("#studio-save-setting").hidden = first;
+    $("#studio-agent-save").checked = await api.settings.agentSave();
+  }
   $("#settings-title").textContent = first
     ? "This site needs a few settings"
     : "Site settings";
@@ -1275,7 +1286,20 @@ $("#settings-form").addEventListener("submit", async (event) => {
   for (const input of $$("#settings-fields input")) {
     answers[input.name] = input.value;
   }
-  const result = await api.settings.save(currentSite.id, answers);
+  if (api.studio && settingsMode !== "before-open") {
+    try {
+      await api.settings.agentSave($("#studio-agent-save").checked);
+    } catch {
+      $("#settings-error").textContent =
+        "Could not save your Studio preference.";
+      $("#settings-error").hidden = false;
+      return;
+    }
+  }
+  const result =
+    Object.keys(answers).length || !api.studio
+      ? await api.settings.save(currentSite.id, answers)
+      : { ok: true };
   if (!result.ok) {
     $("#settings-error").textContent = result.message || "";
     $("#settings-error").hidden = false;

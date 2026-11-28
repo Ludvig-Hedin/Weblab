@@ -14,9 +14,16 @@ if (
   env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
 }
 const bin = join(__dirname, "../node_modules/.bin/electron-builder");
+const args = process.argv.slice(2);
+if (args[0] === "--studio") {
+  args.splice(0, 1, "--config", "studio.config.cjs");
+  env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+  env.CSC_LINK = "";
+  env.CSC_NAME = "";
+}
 const result = spawnSync(
   bin,
-  ["--mac", "--arm64", "--publish", "never", ...process.argv.slice(2)],
+  ["--mac", "--arm64", "--publish", "never", ...args],
   {
     cwd: join(__dirname, ".."),
     env,

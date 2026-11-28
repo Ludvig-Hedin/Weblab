@@ -27,10 +27,24 @@ const TOP_BAR = 40;
 const WEB_LINK = /^https?:/;
 const BG = "#1E1E1E";
 
-app.setName("Weblab");
+const { productName, weblabFlavor } = require("../package.json");
+const studio = weblabFlavor === "studio";
+app.setName(productName);
+if (studio) {
+  const profile =
+    process.env.WEBLAB_STUDIO_USER_DATA ||
+    join(app.getPath("appData"), productName);
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+}
 // Lets a test run keep its own site list.
-if (process.env.WEBLAB_USER_DATA) {
+if (!studio && process.env.WEBLAB_USER_DATA) {
   app.setPath("userData", process.env.WEBLAB_USER_DATA);
+}
+
+// Electron scopes this lock to the selected userData directory.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
 }
 
 const windows = new Map();
@@ -92,6 +106,9 @@ async function downloadUpdate() {
 }
 
 async function checkForUpdates(manual = false) {
+  if (studio) {
+    return;
+  }
   updateCheck ||= updates
     .findUpdate(app.getVersion())
     .then((result) => {
@@ -313,10 +330,11 @@ function createWindow(siteId = null) {
     minHeight: 560,
     minWidth: 820,
     show: false,
-    title: "Weblab",
+    title: productName,
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 14, y: 13 },
     webPreferences: {
+      additionalArguments: studio ? ["--weblab-studio"] : [],
       contextIsolation: true,
       nodeIntegration: false,
       preload: join(__dirname, "preload.js"),
@@ -445,14 +463,15 @@ async function flushFiles() {
 function buildMenu() {
   const template = [
     {
-      label: "Weblab",
+      label: productName,
       submenu: [
-        { label: "About Weblab", role: "about" },
+        { label: `About ${productName}`, role: "about" },
         {
           click: () => {
             checkForUpdates(true);
           },
           label: "Check for Updates…",
+          visible: !studio,
         },
         { type: "separator" },
         {
@@ -469,7 +488,7 @@ function buildMenu() {
         { role: "hideOthers" },
         { role: "unhide" },
         { type: "separator" },
-        { label: "Quit Weblab", role: "quit" },
+        { label: `Quit ${productName}`, role: "quit" },
       ],
     },
     {
@@ -1006,6 +1025,22 @@ function registerIpc() {
   });
 
   // Every settings operation uses the same checked source as opening/publishing.
+  if (studio) {
+    const fs = require("node:fs");
+    const pref = join(app.getPath("userData"), "save-through-agent");
+    ipcMain.handle("studio:agent-save", (event, enabled) => {
+      if (!fromDashboard(event)) {
+        throw new Error("Open Settings in Studio.");
+      }
+      if (enabled === true) {
+        fs.writeFileSync(pref, "", { mode: 0o600 });
+      }
+      if (enabled === false) {
+        fs.rmSync(pref, { force: true });
+      }
+      return fs.existsSync(pref);
+    });
+  }
   ipcMain.handle("settings:get", async (event, id) => {
     if (!fromDashboard(event)) {
       return [];
@@ -1112,7 +1147,7 @@ app.whenReady().then(() => {
     );
   }
   app.setAboutPanelOptions({
-    applicationName: "Weblab",
+    applicationName: productName,
     copyright: "Made by Ludvig Hedin",
   });
   buildMenu();
@@ -1124,6 +1159,15 @@ app.whenReady().then(() => {
   if (app.isPackaged) {
     checkForUpdates();
   }
+});
+
+app.on("second-instance", () => {
+  const win = focusedSession()?.win;
+  if (win?.isMinimized()) {
+    win.restore();
+  }
+  win?.show();
+  win?.focus();
 });
 
 app.on("activate", () => {

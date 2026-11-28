@@ -38,6 +38,13 @@ later without re-discovering the context.
 
 ## Open
 
+### Studio direct-save coverage and installed acceptance
+
+- **Discovered:** 2026-11-28, F-841, desktop-local.
+- **State:** Direct Save and Undo cover a static display utility or one declaration in a single linked base stylesheet. Studio serializes its own turns. Ludvig accepted the external-write window demonstrated in the macOS fixture. Mixed batches, compiled sheets without verified source provenance, token bindings and ambiguous targets use the agent.
+- **Next step:** Verify installed side-by-side use and settings in disposable profiles. Extend supported source mappings with cascade evidence before adding state and breakpoint editing.
+- **Tags:** `#desktop` `#test-gap`
+
 ### Webflow import editor integration and fidelity checks
 
 - **Discovered:** 2026-11-27, Webflow parity slice 6.

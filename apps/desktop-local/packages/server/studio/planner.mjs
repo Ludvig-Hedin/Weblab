@@ -1,0 +1,313 @@
+import { createHash } from "node:crypto";
+import { declarationEffect } from "studio:cascade";
+import { sameSnapshot, stylesheetRevision } from "studio:context";
+import {
+  applyPatch,
+  editDeclaration,
+  indexStylesheet,
+} from "studio:stylesheet";
+import { parse } from "@babel/parser";
+import postcss from "postcss";
+
+const plainClass = /^\.[a-zA-Z_][\w-]*$/;
+
+function plan(source, patch) {
+  return {
+    after: applyPatch(source, patch),
+    patch,
+    revision: createHash("sha256").update(source).digest("hex"),
+  };
+}
+
+// The caller supplies the complete, ordered set of active sheets. A missing
+// linked sheet or an uncertain winning declaration belongs with the agent.
+export function planClass(source, target, property, value) {
+  if (
+    !plainClass.test(target.selector) ||
+    target.state ||
+    target.width !== undefined
+  ) {
+    throw new Error("Select a base class rule");
+  }
+  if (target.stylesheets?.filter((s) => s.edited).length !== 1) {
+    throw new Error("The active stylesheets are unknown");
+  }
+  const rows = indexStylesheet(source).filter(
+    (row) =>
+      row.selector === target.selector && !row.state && row.width === undefined
+  );
+  if (
+    rows.length !== 1 ||
+    !rows[0].declarations.some((d) => d.property === property)
+  ) {
+    throw new Error("The declaration needs one existing base rule");
+  }
+  const edit = editDeclaration(source, target, property, value);
+  return { ...plan(source, edit.patch), ...edit };
+}
+
+// Match the root parser's Babel TSX literal/range approach. The initial
+// utility family is deliberately narrow: exactly one plain display utility.
+const display = new Map([
+  ["block", "block"],
+  ["inline", "inline"],
+  ["inline-block", "inline-block"],
+  ["flex", "flex"],
+  ["grid", "grid"],
+  ["none", "hidden"],
+]);
+function program(source) {
+  return parse(source, {
+    plugins: ["jsx", "typescript"],
+    sourceType: "module",
+  }).program;
+}
+
+function componentName(statement) {
+  const declared = statement.declaration ?? statement;
+  if (
+    declared.type === "VariableDeclaration" &&
+    declared.declarations.length === 1
+  ) {
+    return declared.declarations[0].id.name;
+  }
+  return (
+    declared.id?.name ??
+    (statement.type === "ExportDefaultDeclaration"
+      ? "default export"
+      : undefined)
+  );
+}
+
+// Match an unchanged, uniquely named top-level declaration and the same JSX
+// offset within it. Identical markup moved across components is a different
+// target. Changes within the declaration require a fresh selection.
+export function rebasedLine(source, current, line, element) {
+  if (source === current) {
+    return line;
+  }
+  const previous = program(source).body;
+  const original = staticClasses(source, { ...element, line }).literal;
+  const owner = previous.find(
+    (s) => s.start <= original.start && s.end >= original.end
+  );
+  const name = owner && componentName(owner);
+  const reason = new Error(
+    `Could not verify the original <${element.tagName}> in ${name ? `component ${name}` : "its original component"}. Re-select the element if it moved.`
+  );
+  reason.targetMoved = true;
+  if (!name || previous.filter((s) => componentName(s) === name).length !== 1) {
+    throw reason;
+  }
+  try {
+    const candidates = program(current).body.filter(
+      (s) => componentName(s) === name
+    );
+    if (candidates.length === 1) {
+      const [candidate] = candidates;
+      if (
+        current.slice(candidate.start, candidate.end) ===
+        source.slice(owner.start, owner.end)
+      ) {
+        const freshLine =
+          candidate.loc.start.line + (line - owner.loc.start.line);
+        const fresh = staticClasses(current, {
+          ...element,
+          line: freshLine,
+        }).literal;
+        if (fresh.start - candidate.start === original.start - owner.start) {
+          return freshLine;
+        }
+      }
+    }
+  } catch {
+    // Invalid or ambiguous fresh source takes the same guarded agent path.
+  }
+  throw reason;
+}
+
+export function staticClasses(source, { line, tagName, classes }) {
+  const pending = [program(source)];
+  const matches = [];
+  while (pending.length) {
+    const node = pending.pop();
+    if (
+      node.type === "JSXOpeningElement" &&
+      node.name.name === tagName &&
+      node.loc.start.line === line
+    ) {
+      matches.push(node);
+    }
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) {
+        pending.push(...child.filter((n) => n?.type));
+      } else if (child?.type) {
+        pending.push(child);
+      }
+    }
+  }
+  if (matches.length !== 1) {
+    throw new Error("The source element is ambiguous");
+  }
+  const attrs = matches[0].attributes;
+  const names = attrs.filter((a) => a.name?.name === "className");
+  if (
+    names.length !== 1 ||
+    names[0].value?.type !== "StringLiteral" ||
+    attrs.some(
+      (a) => a.type === "JSXSpreadAttribute" || a.name?.name === "style"
+    )
+  ) {
+    throw new Error("The element has dynamic classes or styles");
+  }
+  const literal = names[0].value;
+  const raw = source.slice(literal.start + 1, literal.end - 1);
+  const words = [...raw.matchAll(/\S+/g)];
+  if (
+    raw !== literal.value ||
+    words.length !== classes.length ||
+    words.some(([name], index) => classes[index] !== name)
+  ) {
+    throw new Error("The static classes differ from the selection.");
+  }
+  return { literal, words };
+}
+export function planDisplay(
+  source,
+  { line, tagName, classes, from, to, property, state, scope }
+) {
+  if (
+    property !== "display" ||
+    state ||
+    scope ||
+    !display.has(from) ||
+    !display.has(to)
+  ) {
+    throw new Error("Only base display utilities are supported");
+  }
+  const { words, literal } = staticClasses(source, { classes, line, tagName });
+  const displayWords = words.filter(([name]) =>
+    [...display.values()].includes(name)
+  );
+  if (displayWords.length !== 1 || displayWords[0][0] !== display.get(from)) {
+    throw new Error("The selected utility is ambiguous or has changed");
+  }
+  const start = literal.start + 1 + displayWords[0].index;
+  return plan(source, {
+    end: start + displayWords[0][0].length,
+    start,
+    text: display.get(to),
+  });
+}
+
+// Model only selectors whose answer follows from the captured static literal.
+// Structural selectors and ancestors are left unknown for the engine to flag.
+const classSequence = /^(?:\.[a-zA-Z_][\w-]*)+$/;
+const tagSelector = /^[a-zA-Z][\w-]*$/;
+export function elementTarget(element) {
+  return {
+    matchesSelector(query) {
+      if (classSequence.test(query)) {
+        return query
+          .slice(1)
+          .split(".")
+          .every((name) => element.classes.includes(name));
+      }
+      if (tagSelector.test(query)) {
+        return query === element.tagName;
+      }
+    },
+  };
+}
+
+export function runtimeSelection(preview, snapshotKey) {
+  const sources = (preview.sheets ?? []).map((sheet, index) => ({
+    path: sheet.path ?? `stylesheet ${index + 1}`,
+    source: sheet.css,
+  }));
+  const { elementContext } = preview;
+  const fresh =
+    sameSnapshot(snapshotKey, elementContext?.key) &&
+    snapshotKey.state === "base" &&
+    snapshotKey.treeScope === "document" &&
+    snapshotKey.stylesheetRevision === stylesheetRevision(sources) &&
+    snapshotKey.classes.length === preview.element.classes.length &&
+    snapshotKey.classes.every((c, i) => c === preview.element.classes[i]);
+  return {
+    evidence: fresh ? { elementContext, snapshotKey } : undefined,
+    sources,
+  };
+}
+
+export function withFreshness(effect, fresh) {
+  return fresh
+    ? effect
+    : {
+        competingRule: effect.competingRule,
+        effect: "unknown",
+        reason:
+          "The selection or its stylesheets changed, or fresh preview evidence is unavailable.",
+      };
+}
+
+export function displayEffect(selection, element, utility, to) {
+  const replacement = display.get(to);
+  const selector = `.${replacement}`;
+  const classes = element.classes.map((cls) =>
+    cls === utility ? replacement : cls
+  );
+  const { sources, evidence } = selection;
+  let expected;
+  let competingRule;
+  try {
+    for (const [index, sheet] of sources.entries()) {
+      const root = postcss.parse(sheet.source);
+      root.walkRules(selector, (rule) => {
+        rule.walkDecls("display", (decl) => {
+          if (decl.parent !== rule) {
+            return;
+          }
+          if (decl.value === to && !expected) {
+            expected = { decl, index, root };
+          } else if (decl.value !== to) {
+            competingRule = {
+              path: sheet.path,
+              property: "display",
+              selector,
+              value: decl.value,
+            };
+          }
+        });
+      });
+    }
+    if (expected) {
+      const target = {
+        // The verified key describes the old class list. Only its viewport
+        // can be reused for a hypothetical replacement. Match its static
+        // classes directly and leave structural questions to the engine.
+        ...elementTarget({ ...element, classes }),
+        selector,
+        stylesheets: sources.map((s, i) =>
+          i === expected.index ? { edited: true, path: s.path } : s
+        ),
+        viewportWidth: evidence?.snapshotKey.viewportWidth,
+      };
+      return withFreshness(
+        declarationEffect(
+          expected.root,
+          target,
+          expected.decl,
+          sources[expected.index].source
+        ),
+        evidence
+      );
+    }
+  } catch {
+    // CSSOM snapshots can contain syntax newer than the bundled parser.
+  }
+  return {
+    competingRule,
+    effect: "unknown",
+    reason: `Could not verify the display rule for ${selector} after replacing .${utility}.`,
+  };
+}

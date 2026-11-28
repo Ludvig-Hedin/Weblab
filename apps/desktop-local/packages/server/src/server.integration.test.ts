@@ -161,6 +161,13 @@ describe("the editor server, over raw sockets", () => {
     upstream.server.close();
   });
 
+  it("serves the Studio context module only in the Studio flavor", async () => {
+    const module = await fetch(
+      new URL("/__airship/studio-context.mjs", server.url)
+    );
+    expect(module.status).toBe(404);
+  });
+
   describe("the control socket", () => {
     it("refuses a cross-origin upgrade before it upgrades — the #15 repro", async () => {
       const reply = await exchange(
