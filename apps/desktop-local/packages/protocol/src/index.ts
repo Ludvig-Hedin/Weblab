@@ -116,6 +116,7 @@ export const SourceLocationSchema = z.object({
   context: z.string().optional(),
   file: z.string(),
   line: z.number().int().optional(),
+  studioPreview: z.string().uuid().optional(),
 });
 export type SourceLocation = z.infer<typeof SourceLocationSchema>;
 
@@ -813,7 +814,12 @@ export interface GitHealth {
 export type ServerEvent =
   /** `defaultAgent` is the daemon's `--agent` setting, so the composer's picker
    * can render the right backend on first paint instead of guessing. */
-  | { type: "hello"; jobs: JobSnapshot[]; defaultAgent: AgentKind }
+  | {
+      type: "hello";
+      studio?: boolean;
+      jobs: JobSnapshot[];
+      defaultAgent: AgentKind;
+    }
   /** Pushed on connect and again after every turn, since a repo can gain its
    * first commit — or lose its git — while the overlay is open. */
   | { type: "git:health"; health: GitHealth }
@@ -898,6 +904,18 @@ export type ServerEvent =
 // ---------------------------------------------------------------------------
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
+  z.object({
+    element: ElementContextSchema,
+    sheets: z
+      .array(
+        z.object({ css: z.string().max(256_000), path: z.string().optional() })
+      )
+      .max(12)
+      .optional(),
+    source: SourceLocationSchema,
+    type: z.literal("studio:preview"),
+    utility: z.string().optional(),
+  }),
   z.object({ request: CreateJobRequestSchema, type: z.literal("edit") }),
   z.object({ jobId: z.string(), type: z.literal("cancel") }),
   z.object({ jobId: z.string(), type: z.literal("undo") }),

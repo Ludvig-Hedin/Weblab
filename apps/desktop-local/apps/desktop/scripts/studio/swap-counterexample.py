@@ -1,4 +1,4 @@
-"""Exercise the proposed save/rollback swap loop on a disposable macOS folder."""
+"""Rejected APFS swap design and accepted in-place race, on disposable files."""
 import ctypes
 import os
 import tempfile
@@ -61,4 +61,4 @@ with tempfile.TemporaryDirectory() as directory:
             os.fsync(studio.fileno())
         assert target.read_bytes() == intended
         assert recovery.read_bytes() == expected
-        print(f"In-place {operation} verifies successfully while a completed external save disappears.")
+        print(f"Known accepted terminal-writer window: in-place {operation} verifies successfully while a completed external save disappears.")

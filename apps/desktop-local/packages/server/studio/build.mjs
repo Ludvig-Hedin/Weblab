@@ -32,7 +32,7 @@ try {
     writeFileSync(path.join(stage, file), source);
   }
   const result = await bundle({
-    entrypoints: [path.join(here, "planner.mjs")],
+    entrypoints: [path.join(here, "editor.mjs")],
     naming: "planner.mjs",
     outdir: output,
     plugins: [

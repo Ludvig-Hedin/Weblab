@@ -64,6 +64,7 @@ import { openInEditor } from "./open-editor";
 import { preparePromptInput } from "./prompt-input";
 import { createProxyServer } from "./proxy";
 import { captureProjectRoot, MOVED_PROJECT_MESSAGE } from "./root-identity";
+import { loadStudio } from "./studio";
 
 export type {
   CodexConfigValue,
@@ -155,6 +156,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const host = opts.host ?? "127.0.0.1";
   const { cwd } = opts;
   const assertProjectRoot = captureProjectRoot(cwd);
+  const studio = await loadStudio(cwd, assertProjectRoot);
+  const shutdown = new AbortController();
   const activeEdits = new Set<AbortController>();
   const jobs = new JobStore();
   const clients = new Set<WebSocket>();
@@ -163,6 +166,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   // Serialize edits: concurrent edits against the same working tree would
   // cross-contaminate diff capture and undo baselines.
   let editChain: Promise<void> = Promise.resolve();
+  function enqueue(action: () => void | Promise<void>) {
+    return editChain.then(() =>
+      studio ? studio.exclusive(action, shutdown.signal) : action()
+    );
+  }
 
   /**
    * The model catalogue, probed once and kept.
@@ -239,6 +247,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     send(ws, {
       defaultAgent: opts.agent ?? "claude",
       jobs: jobs.snapshots(),
+      ...(studio ? { studio: true } : {}),
       type: "hello",
     });
     // Beside the handshake rather than deferred: the transcript can paint a
@@ -286,6 +295,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       }
     }
     switch (parsed.type) {
+      case "studio:preview":
+        studio?.capture(ws, parsed);
+        break;
       case "edit": {
         const { request } = parsed;
         // Refused here rather than inside `startEdit`, so a model opencode
@@ -295,14 +307,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
           send(ws, { message: refusal, type: "error" });
           break;
         }
-        editChain = editChain
-          .then(() => startEdit(request))
-          .catch((err) => {
-            broadcast({
-              message: `edit failed: ${err instanceof Error ? err.message : String(err)}`,
-              type: "error",
-            });
+        editChain = enqueue(() => startEdit(ws, request)).catch((err) => {
+          broadcast({
+            message: `edit failed: ${err instanceof Error ? err.message : String(err)}`,
+            type: "error",
           });
+        });
         break;
       }
       case "cancel":
@@ -310,16 +320,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         break;
       case "undo": {
         const { jobId } = parsed;
-        editChain = editChain
-          .then(() => undo(ws, jobId))
-          .catch((err) => {
-            send(ws, {
-              error: `undo failed: ${err instanceof Error ? err.message : String(err)}`,
-              jobId,
-              ok: false,
-              type: "undo:result",
-            });
+        editChain = enqueue(() => undo(ws, jobId)).catch((err) => {
+          send(ws, {
+            error: `undo failed: ${err instanceof Error ? err.message : String(err)}`,
+            jobId,
+            ok: false,
+            type: "undo:result",
           });
+        });
         break;
       }
       case "history":
@@ -339,32 +347,30 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       // the same stylesheet.
       case "token:write": {
         const write = parsed;
-        editChain = editChain
-          .then(() => {
-            assertProjectRoot();
-            const result = applyTokenWrite(cwd, write);
-            send(ws, {
-              error: result.ok ? undefined : result.error,
-              file: result.ok ? result.file : undefined,
-              name: write.name,
-              ok: result.ok,
-              type: "token:write:result",
-            });
-            if (result.ok) {
-              broadcast({
-                scan: scanProjectTokens(cwd, { refresh: true }),
-                type: "tokens:result",
-              });
-            }
-          })
-          .catch((err) => {
-            send(ws, {
-              error: err instanceof Error ? err.message : String(err),
-              name: write.name,
-              ok: false,
-              type: "token:write:result",
-            });
+        editChain = enqueue(() => {
+          assertProjectRoot();
+          const result = applyTokenWrite(cwd, write);
+          send(ws, {
+            error: result.ok ? undefined : result.error,
+            file: result.ok ? result.file : undefined,
+            name: write.name,
+            ok: result.ok,
+            type: "token:write:result",
           });
+          if (result.ok) {
+            broadcast({
+              scan: scanProjectTokens(cwd, { refresh: true }),
+              type: "tokens:result",
+            });
+          }
+        }).catch((err) => {
+          send(ws, {
+            error: err instanceof Error ? err.message : String(err),
+            name: write.name,
+            ok: false,
+            type: "token:write:result",
+          });
+        });
         break;
       }
       // Off `editChain` like `tokens`, and for a stronger reason: the probe
@@ -416,7 +422,54 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
   }
 
-  async function startEdit(request: CreateJobRequest): Promise<void> {
+  function failedSave(reason: string): RunEditResult {
+    return {
+      checkpointId: null,
+      diffs: [],
+      error: reason,
+      followUps: [],
+      ok: false,
+      sessionId: null,
+      summary: reason,
+      timeline: [],
+    };
+  }
+
+  async function selectSave(
+    ws: WebSocket,
+    request: CreateJobRequest,
+    jobId: string,
+    signal: AbortSignal,
+    agentRun: () => Promise<RunEditResult>
+  ): Promise<RunEditResult> {
+    if (!(studio && request.visualChanges?.length)) {
+      return agentRun();
+    }
+    try {
+      return await studio.save(ws, request, signal);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      if (
+        signal.aborted ||
+        (err && typeof err === "object" && "conflict" in err)
+      ) {
+        return failedSave(reason);
+      }
+      const notice = `Saving through your agent. ${reason}`;
+      broadcast({ jobId, step: notice, type: "job:step" });
+      assertProjectRoot();
+      const result = await agentRun();
+      return {
+        ...result,
+        summary: [notice, result.summary].filter(Boolean).join("\n\n"),
+      };
+    }
+  }
+
+  async function startEdit(
+    ws: WebSocket,
+    request: CreateJobRequest
+  ): Promise<void> {
     assertProjectRoot();
     const displayPrompt = request.prompt.trim() || synthesizeLabel(request);
     const rec = jobs.create(displayPrompt);
@@ -430,15 +483,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       type: "job:created",
     });
 
-    const studioStyleSave =
-      Boolean(process.env.WEBLAB_STUDIO_HISTORY) &&
-      Boolean(request.visualChanges?.length);
-    const saveNotice =
-      "Saving through your agent. Direct style writes cannot protect a simultaneous save from another editor.";
-    if (studioStyleSave) {
-      broadcast({ jobId: rec.jobId, step: saveNotice, type: "job:step" });
-    }
-
     // The same resolution the `prompt` preview runs, from the same function —
     // the two must render the identical string.
     const promptInput = preparePromptInput(cwd, request);
@@ -450,49 +494,61 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     rec.abort = abort;
     activeEdits.add(abort);
 
-    const result = await runEdit(
-      {
-        // Spread first, and restate none of its fields below: every
-        // prompt-relevant input has to come from `preparePromptInput` or the
-        // preview stops matching what the agent is sent.
-        ...promptInput,
-        abortController: abort,
-        agent,
-        codex: opts.codex,
-        cwd,
-        effort: opts.effort,
-        fork: request.fork,
-        images: request.images,
-        maxBudgetUsd: opts.maxBudgetUsd,
-        maxTurns: opts.maxTurns,
-        model,
-        opencode: opts.opencode,
-        resumeSessionId,
-        safe: opts.safe,
-      },
-      {
-        onSessionId: (id) => {
-          rec.sessionId = id;
+    const agentRun = () =>
+      runEdit(
+        {
+          // Spread first, and restate none of its fields below: every
+          // prompt-relevant input has to come from `preparePromptInput` or the
+          // preview stops matching what the agent is sent.
+          ...promptInput,
+          abortController: abort,
+          agent,
+          codex: opts.codex,
+          cwd,
+          effort: opts.effort,
+          fork: request.fork,
+          images: request.images,
+          maxBudgetUsd: opts.maxBudgetUsd,
+          maxTurns: opts.maxTurns,
+          model,
+          opencode: opts.opencode,
+          resumeSessionId,
+          safe: opts.safe,
         },
-        onStep: (step) => {
-          rec.step = step;
-          broadcast({ jobId: rec.jobId, step, type: "job:step" });
-        },
-        onText: (delta) =>
-          broadcast({ delta, jobId: rec.jobId, type: "job:text" }),
-        onTimeline: (item) =>
-          broadcast({ item, jobId: rec.jobId, type: "job:timeline" }),
-        onTimelinePatch: (id, patch) =>
-          broadcast({
-            id,
-            jobId: rec.jobId,
-            patch,
-            type: "job:timeline:patch",
-          }),
-        onTodos: (todos) =>
-          broadcast({ jobId: rec.jobId, todos, type: "job:todos" }),
-      }
-    ).finally(() => activeEdits.delete(abort));
+        {
+          onSessionId: (id) => {
+            rec.sessionId = id;
+          },
+          onStep: (step) => {
+            rec.step = step;
+            broadcast({ jobId: rec.jobId, step, type: "job:step" });
+          },
+          onText: (delta) =>
+            broadcast({ delta, jobId: rec.jobId, type: "job:text" }),
+          onTimeline: (item) =>
+            broadcast({ item, jobId: rec.jobId, type: "job:timeline" }),
+          onTimelinePatch: (id, patch) =>
+            broadcast({
+              id,
+              jobId: rec.jobId,
+              patch,
+              type: "job:timeline:patch",
+            }),
+          onTodos: (todos) =>
+            broadcast({ jobId: rec.jobId, todos, type: "job:todos" }),
+        }
+      );
+    const result = await selectSave(
+      ws,
+      request,
+      rec.jobId,
+      abort.signal,
+      agentRun
+    )
+      .catch((err) =>
+        failedSave(err instanceof Error ? err.message : String(err))
+      )
+      .finally(() => activeEdits.delete(abort));
     try {
       assertProjectRoot();
     } catch (cause) {
@@ -519,11 +575,6 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       status,
     });
 
-    if (studioStyleSave) {
-      bundle.summary = [saveNotice, bundle.summary]
-        .filter(Boolean)
-        .join("\n\n");
-    }
     writeBundle(cwd, bundle);
     jobs.finish(rec.jobId, status, result.error);
 
@@ -575,7 +626,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
   }
 
-  function undo(ws: WebSocket, jobId: string): void {
+  async function undo(ws: WebSocket, jobId: string): Promise<void> {
     // The root may have moved while this request waited behind an edit.
     assertProjectRoot();
     const bundle = readBundle(cwd, jobId);
@@ -590,6 +641,18 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
     // Content-restore from the before-state captured by the SDK PreToolUse
     // hooks — instant and reliable. (SDK `rewindEdit` is the alternative.)
+    if (
+      studio &&
+      bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
+    ) {
+      const [diff] = bundle.diffs;
+      if (!diff || bundle.diffs.length !== 1) {
+        throw new Error("Invalid Studio undo receipt.");
+      }
+      await studio.undo(diff, shutdown.signal);
+      broadcast({ jobId, ok: true, type: "undo:result" });
+      return;
+    }
     const { restored, skipped } = restoreFiles(cwd, bundle.diffs);
     const ok = skipped.length === 0;
     broadcast({
@@ -820,6 +883,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         // The OpenCode backend spawns an `opencode serve` child that outlives
         // the run and holds the event loop open. It is a no-op on the other
         // backends and when no opencode edit ever happened.
+        shutdown.abort();
         clearInterval(locationMonitor);
         for (const abort of activeEdits) {
           abort.abort();

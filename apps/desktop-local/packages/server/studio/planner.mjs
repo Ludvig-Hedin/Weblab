@@ -56,19 +56,7 @@ const display = new Map([
   ["grid", "grid"],
   ["none", "hidden"],
 ]);
-export function planDisplay(
-  source,
-  { line, tagName, classes, from, to, property, state, scope }
-) {
-  if (
-    property !== "display" ||
-    state ||
-    scope ||
-    !display.has(from) ||
-    !display.has(to)
-  ) {
-    throw new Error("Only base display utilities are supported");
-  }
+export function staticClasses(source, { line, tagName, classes }) {
   const ast = parse(source, {
     plugins: ["jsx", "typescript"],
     sourceType: "module",
@@ -111,16 +99,36 @@ export function planDisplay(
   const words = [...raw.matchAll(/\S+/g)];
   if (
     raw !== literal.value ||
-    words.length !== 1 ||
-    classes.length !== 1 ||
-    classes[0] !== words[0][0] ||
-    words[0][0] !== display.get(from)
+    words.length !== classes.length ||
+    words.some(([name], index) => classes[index] !== name)
   ) {
+    throw new Error("The static classes differ from the selection.");
+  }
+  return { literal, words };
+}
+export function planDisplay(
+  source,
+  { line, tagName, classes, from, to, property, state, scope }
+) {
+  if (
+    property !== "display" ||
+    state ||
+    scope ||
+    !display.has(from) ||
+    !display.has(to)
+  ) {
+    throw new Error("Only base display utilities are supported");
+  }
+  const { words, literal } = staticClasses(source, { classes, line, tagName });
+  const displayWords = words.filter(([name]) =>
+    [...display.values()].includes(name)
+  );
+  if (displayWords.length !== 1 || displayWords[0][0] !== display.get(from)) {
     throw new Error("The selected utility is ambiguous or has changed");
   }
-  const start = literal.start + 1 + words[0].index;
+  const start = literal.start + 1 + displayWords[0].index;
   return plan(source, {
-    end: start + words[0][0].length,
+    end: start + displayWords[0][0].length,
     start,
     text: display.get(to),
   });

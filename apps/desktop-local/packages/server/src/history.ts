@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { pathKey } from "@airship/core";
 import type { JobDiffBundle, JobHistorySummary } from "@airship/protocol";
 
+const jobKey = /^[a-zA-Z0-9_-]{1,128}$/;
+
 function hashDir(key: string): string {
   const hash = createHash("sha1").update(key).digest("hex").slice(0, 12);
   const root =
@@ -58,6 +60,9 @@ export function writeBundle(cwd: string, bundle: JobDiffBundle): void {
 }
 
 export function readBundle(cwd: string, jobId: string): JobDiffBundle | null {
+  if (!jobKey.test(jobId)) {
+    return null;
+  }
   const file = join(repoDir(cwd), `${jobId}.json`);
   if (!existsSync(file)) {
     return null;

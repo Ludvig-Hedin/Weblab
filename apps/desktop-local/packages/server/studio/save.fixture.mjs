@@ -1,0 +1,173 @@
+// Test the packaged daemon and real WebSocket/history path without an AI
+// account. The dispatched turn is held in the queue by the isolated integration
+// test in src/undo.integration.test.ts.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { WebSocket } from "ws";
+import { startServer } from "../dist/index.js";
+
+const checkpointRef = /^refs\/weblab-studio\/checkpoints\//;
+test("Studio Save, checkpoint and exact Undo across daemon restart", {
+  timeout: 45_000,
+}, async () => {
+  const fixture = realpathSync(mkdtempSync(join(tmpdir(), "studio-save-")));
+  const cwd = join(fixture, "next");
+  const profile = join(fixture, "studio");
+  const file = "app/page.tsx";
+  const cssFile = "public/site.css";
+  process.env.WEBLAB_STUDIO_HISTORY = join(profile, "history");
+  process.env.WEBLAB_STUDIO_ENGINE = fileURLToPath(
+    new URL(
+      "../../../apps/desktop/.runtime/studio/planner.mjs",
+      import.meta.url
+    )
+  );
+  mkdirSync(join(cwd, "app"), { recursive: true });
+  mkdirSync(join(cwd, "public"));
+  const git = (args) =>
+    execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+      cwd,
+      encoding: "utf8",
+    });
+  let server, ws;
+  let events = [];
+  const send = (message) => ws.send(JSON.stringify(message));
+  async function next(type) {
+    const until = Date.now() + 10_000;
+    while (Date.now() < until) {
+      const at = events.findIndex((e) => e.type === type);
+      if (at >= 0) {
+        return events.splice(at, 1)[0];
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Read ordered events until this response arrives.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error(
+      `Missing event ${type}: ${JSON.stringify(events).slice(-1000)}`
+    );
+  }
+  async function open() {
+    events = [];
+    server = await startServer({ cwd, port: 0, targetPort: 1 });
+    ws = new WebSocket(`${server.url.replace("http:", "ws:")}/__airship/ws`, {
+      origin: server.url,
+    });
+    ws.on("message", (raw) => events.push(JSON.parse(String(raw))));
+    assert.equal((await next("hello")).studio, true);
+  }
+  const src =
+    'export default function Page(){ return <main className="flex"/> }\r\n';
+  const css = ".flex { color: red; }\r\n";
+  function select(sheets) {
+    const source = { file, line: 1, studioPreview: randomUUID() };
+    const element = { classes: ["flex"], tagName: "main" };
+    send({ element, sheets, source, type: "studio:preview", utility: "flex" });
+    return { element, source };
+  }
+  try {
+    writeFileSync(join(cwd, file), src);
+    writeFileSync(join(cwd, cssFile), css);
+    writeFileSync(
+      join(cwd, "package.json"),
+      '{"scripts":{"dev":"next dev"},"devDependencies":{"tailwindcss":"4"}}'
+    );
+    git(["init", "-q"]);
+    git(["add", "--", file, cssFile, "package.json"]);
+    git([
+      "-c",
+      "user.email=fixture@localhost",
+      "-c",
+      "user.name=Fixture",
+      "commit",
+      "-qm",
+      "Fixture",
+    ]);
+    const head = git(["rev-parse", "HEAD"]);
+    await open();
+    const target = select([]);
+    send({ type: "history" });
+    await next("history");
+    const external = `// terminal edit\r\n${src}`;
+    send({
+      request: {
+        visualChanges: [
+          {
+            ...target,
+            changes: [{ from: "flex", property: "display", to: "grid" }],
+          },
+        ],
+      },
+      type: "edit",
+    });
+    await next("job:created");
+    // The terminal saves during the observation window. Studio must restart
+    // the timer, re-read the bytes and include them in the checkpoint.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    writeFileSync(join(cwd, file), external);
+    const terminalSave = performance.now();
+    const { bundle } = await next("job:done");
+    assert.ok(performance.now() - terminalSave >= 1950);
+    assert.match(bundle.checkpointId, checkpointRef);
+    assert.equal(git(["show", `${bundle.checkpointId}:${file}`]), external);
+    assert.equal(
+      readFileSync(join(cwd, file), "utf8"),
+      external.replace('"flex"', '"grid"')
+    );
+    assert.equal(git(["rev-parse", "HEAD"]), head);
+    assert.equal(git(["diff", "--cached"]), "");
+    ws.terminate();
+    await server.close();
+    await open();
+    send({ jobId: bundle.jobId, type: "undo" });
+    assert.equal((await next("undo:result")).ok, true);
+    assert.equal(readFileSync(join(cwd, file), "utf8"), external);
+    // The next selection resolves at its current line.
+    writeFileSync(join(cwd, file), src);
+    const cssTarget = select([
+      { css: ".flex { color: red; }", path: "/site.css" },
+    ]);
+    send({
+      request: {
+        visualChanges: [
+          {
+            ...cssTarget,
+            changes: [
+              { from: "rgb(255, 0, 0)", property: "color", to: "blue" },
+            ],
+            scope: ".flex",
+          },
+        ],
+      },
+      type: "edit",
+    });
+    const cssDone = await next("job:done");
+    assert.equal(
+      readFileSync(join(cwd, cssFile), "utf8"),
+      css.replace("red", "blue")
+    );
+    const newer = css.replace("red", "green");
+    writeFileSync(join(cwd, cssFile), newer);
+    send({ jobId: cssDone.bundle.jobId, type: "undo" });
+    assert.equal((await next("undo:result")).ok, false);
+    assert.equal(readFileSync(join(cwd, cssFile), "utf8"), newer);
+    assert.equal(readdirSync(join(profile, "recovery")).length, 3);
+  } finally {
+    ws?.terminate();
+    await server?.close();
+    rmSync(fixture, { force: true, recursive: true });
+  }
+});
