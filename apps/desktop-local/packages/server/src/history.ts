@@ -18,7 +18,9 @@ import type { JobDiffBundle, JobHistorySummary } from "@airship/protocol";
 
 function hashDir(key: string): string {
   const hash = createHash("sha1").update(key).digest("hex").slice(0, 12);
-  return join(homedir(), ".airship", "history", hash);
+  const root =
+    process.env.WEBLAB_STUDIO_HISTORY || join(homedir(), ".airship", "history");
+  return join(root, hash);
 }
 
 /**

@@ -17,7 +17,7 @@ interface MenuItem {
   submenu?: MenuItem[];
 }
 
-async function harness() {
+async function harness(studio = false) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const sites = new Map<string, { id: string; path: string; name: string }>();
   const runners: { site: string | null; stops: number }[] = [];
@@ -84,12 +84,13 @@ async function harness() {
   const app = Object.assign(new EventEmitter(), {
     dock: { setIcon() {} },
     exit() {},
+    getPath: () => "/isolated/app-data",
     isPackaged: false,
     isReady: () => ready,
     quit: vi.fn(),
     setAboutPanelOptions() {},
-    setName() {},
-    setPath() {},
+    setName: vi.fn(),
+    setPath: vi.fn(),
     whenReady: () =>
       Promise.resolve().then(() => {
         ready = true;
@@ -162,6 +163,9 @@ async function harness() {
     }
   }
   const mocks: Record<string, unknown> = {
+    "../package.json": studio
+      ? { productName: "Weblab Studio", weblabFlavor: "studio" }
+      : nodeRequire("../package.json"),
     "./auth": {
       cancelLogin() {},
       saveApiKey() {},
@@ -409,4 +413,15 @@ test("quit Keep editing preserves text and explicit discard clears pending befor
   await new Promise(setImmediate);
   expect(h.pending.has(h.session)).toBe(false);
   expect(h.app.quit).toHaveBeenCalledTimes(1);
+});
+
+test("Studio selects its own profile before opening a window", async () => {
+  const { app } = await harness(true);
+  expect(app.setName).toHaveBeenCalledWith("Weblab Studio");
+  for (const key of ["userData", "sessionData"]) {
+    expect(app.setPath).toHaveBeenCalledWith(
+      key,
+      "/isolated/app-data/Weblab Studio"
+    );
+  }
 });

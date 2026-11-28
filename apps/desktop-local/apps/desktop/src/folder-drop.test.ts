@@ -29,6 +29,7 @@ for (const preload of ["preload.js", "editor-preload.js"]) {
         addEventListener: (name: string, listener: (event: unknown) => void) =>
           listeners.set(name, listener),
       },
+      process: { argv: [] },
       require: (name: string) => {
         if (name !== "electron") {
           throw new Error(`Sandboxed preload cannot load ${name}`);

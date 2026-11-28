@@ -167,6 +167,7 @@ contextBridge.exposeInMainWorld("weblab", {
     pickFolder: () => ipcRenderer.invoke("sites:pickFolder"),
     reveal: (id) => ipcRenderer.invoke("sites:reveal", id),
   },
+  studio: process.argv.includes("--weblab-studio"),
   updates: {
     download: () => ipcRenderer.invoke("updates:download"),
     onAvailable: on("updates:available"),

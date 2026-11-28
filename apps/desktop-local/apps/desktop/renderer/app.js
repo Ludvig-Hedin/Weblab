@@ -2,6 +2,13 @@ const api = window.weblab;
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
+const productName = api.studio ? "Weblab Studio" : "Weblab";
+if (api.studio) {
+  document.title = productName;
+  $("#title").textContent = productName;
+  $("#opening-title").textContent = `Opening ${productName}…`;
+}
+
 let currentSite = null;
 let aiConnected = false;
 let connectReturnSite = null;
@@ -25,7 +32,7 @@ function show(name) {
   const inSite = ["loading", "editor", "error", "settings"].includes(name);
   $("#back").hidden = !inSite;
   const title = $("#title");
-  title.textContent = inSite && currentSite ? currentSite.name : "Weblab";
+  title.textContent = inSite && currentSite ? currentSite.name : productName;
   title.classList.toggle("quiet", !inSite);
   if (!inSite) {
     setStatus("");

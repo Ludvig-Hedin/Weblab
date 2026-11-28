@@ -10,7 +10,8 @@
     "build:mac": "node scripts/stage.mjs && node scripts/build-mac.cjs",
     "dev": "node scripts/ensure-electron.cjs && electron .",
     "stage": "node scripts/stage.mjs",
-    "test": "vitest run src renderer scripts"
+    "test": "vitest run src renderer scripts",
+    "build:studio": "bun ../../packages/server/studio/build.mjs && node scripts/stage.mjs && node scripts/build-mac.cjs --studio"
   },
   "devDependencies": {
     "@electron/notarize": "^3.1.0",
@@ -20,7 +21,7 @@
   "build": {
     "appId": "com.ludvighedin.weblab",
     "productName": "Weblab",
-    "copyright": "Copyright © 2026 Ludvig Hedin",
+    "copyright": "Copyright \u00a9 2026 Ludvig Hedin",
     "directories": {
       "output": "dist",
       "buildResources": "build"

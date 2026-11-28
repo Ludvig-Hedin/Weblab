@@ -241,6 +241,14 @@ class SiteRunner {
     this.siteUrl = `http://localhost:${port}/`;
     const env = childEnv({
       ELECTRON_RUN_AS_NODE: "1",
+      ...(require("../package.json").weblabFlavor === "studio"
+        ? {
+            WEBLAB_STUDIO_HISTORY: join(
+              require("electron").app.getPath("userData"),
+              "history"
+            ),
+          }
+        : {}),
       PORT: String(port),
       ...(fs.existsSync(join(cwd, ".weblab/content/manifest.json"))
         ? { WEBLAB_LOCAL_EDITING: "1" }
