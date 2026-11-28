@@ -3,16 +3,22 @@ import { join } from "node:path";
 import { indexStylesheet } from "studio:stylesheet";
 import { createPatch } from "diff";
 import postcss from "postcss";
+import { quiet, RevisionChanged, readSource, replace } from "./files.mjs";
 import {
-  quiet,
-  RevisionChanged,
-  readSource,
-  replace,
-  revision,
-} from "./files.mjs";
-import { planClass, planDisplay, staticClasses } from "./planner.mjs";
+  displayEffect,
+  elementTarget,
+  planClass,
+  planDisplay,
+  rebasedLine,
+  staticClasses,
+} from "./planner.mjs";
 
-// biome-ignore lint/performance/noBarrelFile: The two planner exports are part of the standalone bundle API.
+// biome-ignore lint/performance/noBarrelFile: These exports are the packaged server API.
+export {
+  findRecoveryDirectory,
+  projectRecoveryDirectory,
+  recoveryDirectory,
+} from "./checkpoints.mjs";
 export { planClass, planDisplay } from "./planner.mjs";
 
 const jsxFile = /\.(?:jsx|tsx)$/;
@@ -83,6 +89,7 @@ export function capture(project, file, line, msg) {
     file,
     line,
     sheet,
+    sheets: msg.sheets,
     source,
     utility: msg.utility,
   };
@@ -119,16 +126,15 @@ function prepare(root, preview, target) {
     throw new Error("Token bindings require an agent.");
   }
   const current = readSource(root, file);
+  const line = rebasedLine(source, current, preview.line, element);
   if (target.scope) {
-    if (current !== source) {
-      throw changedTarget();
-    }
     if (!(sheet && element.classes.includes(target.scope.slice(1)))) {
       throw new Error("The active class rule is uncertain.");
     }
-    staticClasses(current, { ...element, line: preview.line });
+    staticClasses(current, { ...element, line });
     const before = readSource(root, sheet.file);
     const sel = {
+      ...elementTarget(element),
       selector: target.scope,
       stylesheets: [{ edited: true, path: sheet.file }],
     };
@@ -139,13 +145,13 @@ function prepare(root, preview, target) {
       throw changedTarget();
     }
     const plan = planClass(before, sel, change.property, change.to);
-    return { after: plan.after, before, file: sheet.file };
+    return { after: plan.after, before, effect: plan, file: sheet.file };
   }
-  return displayEdit(root, preview, change, current);
+  return displayEdit(root, preview, change, current, line);
 }
 
-function displayEdit(root, preview, change, current) {
-  const { element, source, file, line } = preview;
+function displayEdit(root, preview, change, current, line) {
+  const { element, file } = preview;
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   if (
     !(
@@ -162,27 +168,23 @@ function displayEdit(root, preview, change, current) {
     throw new Error("The winning display utility is uncertain.");
   }
   const input = { ...element, ...change, line };
-  const original = planDisplay(source, input);
-  if (revision(current) !== original.revision) {
-    // Re-identify the original source line only when it is still unique.
-    const oldLine = source.split("\n")[line - 1];
-    const lines = current.split("\n");
-    if (
-      source.split("\n").filter((l) => l === oldLine).length !== 1 ||
-      lines.filter((l) => l === oldLine).length !== 1
-    ) {
-      throw changedTarget();
-    }
-    input.line = lines.indexOf(oldLine) + 1;
+  return {
+    after: planDisplay(current, input).after,
+    before: current,
+    effect: displayEffect(preview.sheets, element, preview.utility, change.to),
+    file,
+  };
+}
+
+function cascadeNotice(outcome) {
+  if (outcome.effect === "applies") {
+    return;
   }
-  try {
-    return { after: planDisplay(current, input).after, before: current, file };
-  } catch (err) {
-    if (current !== source) {
-      throw changedTarget();
-    }
-    throw err;
-  }
+  const rule = outcome.competingRule;
+  const detail = rule
+    ? `${rule.selector} { ${rule.property}: ${rule.value} } in ${rule.path}`
+    : outcome.reason;
+  return `May be overridden here. ${detail}`;
 }
 
 export async function save(
@@ -191,7 +193,8 @@ export async function save(
   preview,
   request,
   verifyRoot,
-  signal
+  signal,
+  jobId
 ) {
   if (existsSync(join(profile, "save-through-agent"))) {
     throw new Error("Save through agent is on.");
@@ -220,14 +223,14 @@ export async function save(
     // biome-ignore lint/performance/noAwaitInLoops: A retry must observe a new quiet window.
     await quiet(root, first.file, signal);
     verifyRoot();
-    const { file, before, after } = prepare(root, preview, target);
+    const { file, before, after, effect } = prepare(root, preview, target);
     if (existsSync(join(profile, "save-through-agent"))) {
       throw new Error("Save through agent is on.");
     }
     const patch = createPatch(file, before, after);
     let ref;
     try {
-      ref = replace(root, profile, file, before, after, verifyRoot);
+      ref = replace(root, profile, file, before, after, verifyRoot, jobId);
     } catch (err) {
       if (err instanceof RevisionChanged && attempt === 0) {
         continue;
@@ -235,6 +238,7 @@ export async function save(
       throw err;
     }
     const lines = patch.split("\n").slice(4);
+    const styleWarning = cascadeNotice(effect);
     return {
       checkpointId: ref,
       diffs: [
@@ -252,7 +256,10 @@ export async function save(
       followUps: [],
       ok: true,
       sessionId: null,
-      summary: `Saved ${file} directly.`,
+      styleWarning,
+      summary: [`Saved ${file} directly.`, styleWarning]
+        .filter(Boolean)
+        .join(" "),
       timeline: [],
     };
   }

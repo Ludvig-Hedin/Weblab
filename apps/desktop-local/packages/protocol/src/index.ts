@@ -775,6 +775,7 @@ export interface JobDiffBundle extends JobHistorySummary {
   diffs: FileDiff[];
   followUps?: string[];
   prompt: string;
+  styleWarning?: string;
   summary?: string;
   /** The full activity log, in order. Optional: bundles written before the
    * timeline existed replay as an empty sequence and render as they always did.

@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as bundle } from "bun";
 
+const cascadeEntry = /^studio:cascade$/;
 const cssEntry = /^css-tree$/;
 const parserEntry = /^studio:stylesheet$/;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -42,6 +43,9 @@ try {
           // The CommonJS entry exposes static JSON imports for bundlers.
           build.onResolve({ filter: cssEntry }, () => ({
             path: createRequire(import.meta.url).resolve("css-tree"),
+          }));
+          build.onResolve({ filter: cascadeEntry }, () => ({
+            path: path.join(stage, "breakpoint-cascade.ts"),
           }));
           build.onResolve({ filter: parserEntry }, () => ({
             path: path.join(stage, "stylesheet.ts"),

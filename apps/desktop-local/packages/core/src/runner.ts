@@ -105,6 +105,7 @@ export interface RunEditResult {
   ok: boolean;
   sessionId: string | null;
   structured?: EditStructuredOutput | null;
+  styleWarning?: string;
   summary: string;
   /** The ordered activity log, persisted into the job bundle for replay. */
   timeline: TimelineItem[];

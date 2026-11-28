@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
+import { declarationEffect } from "studio:cascade";
 import {
   applyPatch,
   editDeclaration,
   indexStylesheet,
 } from "studio:stylesheet";
 import { parse } from "@babel/parser";
+import postcss from "postcss";
 
 const plainClass = /^\.[a-zA-Z_][\w-]*$/;
 
@@ -40,10 +42,7 @@ export function planClass(source, target, property, value) {
     throw new Error("The declaration needs one existing base rule");
   }
   const edit = editDeclaration(source, target, property, value);
-  if (edit.effect !== "applies") {
-    throw new Error("The winning declaration is uncertain");
-  }
-  return plan(source, edit.patch);
+  return { ...plan(source, edit.patch), ...edit };
 }
 
 // Match the root parser's Babel TSX literal/range approach. The initial
@@ -56,12 +55,78 @@ const display = new Map([
   ["grid", "grid"],
   ["none", "hidden"],
 ]);
-export function staticClasses(source, { line, tagName, classes }) {
-  const ast = parse(source, {
+function program(source) {
+  return parse(source, {
     plugins: ["jsx", "typescript"],
     sourceType: "module",
-  });
-  const pending = [ast.program];
+  }).program;
+}
+
+function componentName(statement) {
+  const declared = statement.declaration ?? statement;
+  if (
+    declared.type === "VariableDeclaration" &&
+    declared.declarations.length === 1
+  ) {
+    return declared.declarations[0].id.name;
+  }
+  return (
+    declared.id?.name ??
+    (statement.type === "ExportDefaultDeclaration"
+      ? "default export"
+      : undefined)
+  );
+}
+
+// Match an unchanged, uniquely named top-level declaration and the same JSX
+// offset within it. Identical markup moved across components is a different
+// target. Changes within the declaration require a fresh selection.
+export function rebasedLine(source, current, line, element) {
+  if (source === current) {
+    return line;
+  }
+  const previous = program(source).body;
+  const original = staticClasses(source, { ...element, line }).literal;
+  const owner = previous.find(
+    (s) => s.start <= original.start && s.end >= original.end
+  );
+  const name = owner && componentName(owner);
+  const reason = new Error(
+    `Could not verify the original <${element.tagName}> in ${name ? `component ${name}` : "its original component"}. Re-select the element if it moved.`
+  );
+  reason.targetMoved = true;
+  if (!name || previous.filter((s) => componentName(s) === name).length !== 1) {
+    throw reason;
+  }
+  try {
+    const candidates = program(current).body.filter(
+      (s) => componentName(s) === name
+    );
+    if (candidates.length === 1) {
+      const [candidate] = candidates;
+      if (
+        current.slice(candidate.start, candidate.end) ===
+        source.slice(owner.start, owner.end)
+      ) {
+        const freshLine =
+          candidate.loc.start.line + (line - owner.loc.start.line);
+        const fresh = staticClasses(current, {
+          ...element,
+          line: freshLine,
+        }).literal;
+        if (fresh.start - candidate.start === original.start - owner.start) {
+          return freshLine;
+        }
+      }
+    }
+  } catch {
+    // Invalid or ambiguous fresh source takes the same guarded agent path.
+  }
+  throw reason;
+}
+
+export function staticClasses(source, { line, tagName, classes }) {
+  const pending = [program(source)];
   const matches = [];
   while (pending.length) {
     const node = pending.pop();
@@ -132,4 +197,77 @@ export function planDisplay(
     start,
     text: display.get(to),
   });
+}
+
+// Model only selectors whose answer follows from the captured static literal.
+// Structural selectors and ancestors are left unknown for the engine to flag.
+const classSequence = /^(?:\.[a-zA-Z_][\w-]*)+$/;
+const tagSelector = /^[a-zA-Z][\w-]*$/;
+export function elementTarget(element) {
+  return {
+    matchesSelector(query) {
+      if (classSequence.test(query)) {
+        return query
+          .slice(1)
+          .split(".")
+          .every((name) => element.classes.includes(name));
+      }
+      if (tagSelector.test(query)) {
+        return query === element.tagName;
+      }
+    },
+  };
+}
+
+export function displayEffect(sheets, element, utility, to) {
+  const replacement = display.get(to);
+  const selector = `.${replacement}`;
+  const classes = element.classes.map((cls) =>
+    cls === utility ? replacement : cls
+  );
+  const sources = (sheets ?? []).map((sheet, index) => ({
+    path: sheet.path ?? `stylesheet ${index + 1}`,
+    source: sheet.css,
+  }));
+  let expected;
+  let competingRule;
+  try {
+    for (const [index, sheet] of sources.entries()) {
+      const root = postcss.parse(sheet.source);
+      root.walkRules(selector, (rule) => {
+        rule.walkDecls("display", (decl) => {
+          if (decl.parent !== rule) {
+            return;
+          }
+          if (decl.value === to && !expected) {
+            expected = { decl, index, root };
+          } else if (decl.value !== to) {
+            competingRule = {
+              path: sheet.path,
+              property: "display",
+              selector,
+              value: decl.value,
+            };
+          }
+        });
+      });
+    }
+    if (expected) {
+      const target = {
+        ...elementTarget({ ...element, classes }),
+        selector,
+        stylesheets: sources.map((s, i) =>
+          i === expected.index ? { edited: true, path: s.path } : s
+        ),
+      };
+      return declarationEffect(expected.root, target, expected.decl);
+    }
+  } catch {
+    // CSSOM snapshots can contain syntax newer than the bundled parser.
+  }
+  return {
+    competingRule,
+    effect: "unknown",
+    reason: `Could not verify the display rule for ${selector} after replacing .${utility}.`,
+  };
 }

@@ -5595,6 +5595,13 @@ export class AirshipApp {
    * the same door the bar chip opens — see `showTranscript`.
    */
   private reportOffscreenTurn(bundle: JobDiffBundle): void {
+    if (this.studio && bundle.styleWarning) {
+      toast(bundle.styleWarning, {
+        action: { label: "Show", run: () => this.showTranscript() },
+        icon: "attention",
+      });
+      return;
+    }
     if (this.transcriptVisible()) {
       return;
     }
@@ -5902,7 +5909,7 @@ export class AirshipApp {
     this.history.clear();
     this.clearSelectionScope();
     this.stage.afterApply?.();
-    if (bundle.status === "done") {
+    if (bundle.status === "done" && !(this.studio && bundle.styleWarning)) {
       toast("Saved to your site's code", { icon: "check" });
     }
   }

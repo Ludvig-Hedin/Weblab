@@ -158,6 +158,69 @@ test("queued direct Save preserves an in-flight Studio agent edit; opt-out goes 
       events.filter((e) => e.type === "job:done")[2].bundle.summary
     ).toContain("dynamic");
     expect(readFileSync(path, "utf8")).toBe(dynamic);
+
+    // A Studio-dispatched turn can move the selected JSX to a different
+    // component while this visual save is queued on another daemon.
+    const before = [
+      "function A() {",
+      '  return <main className="flex"/>;',
+      "}",
+      "function B() {",
+      '  return <main className="block"/>;',
+      "}",
+    ].join("\n");
+    const moved = before
+      .replace('"flex"', '"block"')
+      .replace(
+        'function B() {\n  return <main className="block"',
+        'function B() {\n  return <main className="flex"'
+      );
+    writeFileSync(path, before);
+    const selected = { ...source, line: 2, studioPreview: randomUUID() };
+    send({
+      element,
+      source: selected,
+      type: "studio:preview",
+      utility: "flex",
+    });
+    const histories = events.filter((e) => e.type === "history").length;
+    send({ type: "history" });
+    await wait(() =>
+      expect(events.filter((e) => e.type === "history")).toHaveLength(
+        histories + 1
+      )
+    );
+    release = undefined;
+    run.mockImplementationOnce(async () => {
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      writeFileSync(path, moved);
+      return result;
+    });
+    agentSocket.send(
+      JSON.stringify({ request: { prompt: "move the markup" }, type: "edit" })
+    );
+    await wait(() => expect(release).toBeTypeOf("function"));
+    send({
+      ...edit,
+      request: {
+        visualChanges: [{ ...edit.request.visualChanges[0], source: selected }],
+      },
+    });
+    release();
+    await wait(() =>
+      expect(events.filter((e) => e.type === "job:done")).toHaveLength(4)
+    );
+    expect(
+      events.filter((e) => e.type === "job:done")[3].bundle.summary
+    ).toContain("component A");
+    expect(run).toHaveBeenCalledTimes(5);
+    const [fallback] = run.mock.lastCall;
+    expect(fallback.prompt).toContain("component A");
+    expect(fallback.source).toBeNull();
+    expect(fallback.visualChanges).toBeUndefined();
+    expect(readFileSync(path, "utf8")).toBe(moved);
   } finally {
     release?.();
     agentSocket?.terminate();
