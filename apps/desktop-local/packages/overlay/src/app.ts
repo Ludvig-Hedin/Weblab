@@ -15,6 +15,8 @@ import {
   type ModelCatalogue,
   modeToSurface,
   type ServerEvent,
+  type StudioBreakpoint,
+  type StudioClassAction,
 } from "@airship/protocol";
 import { SEED_MODELS } from "@airship/protocol/models";
 import { isImageFile } from "./assets/client";
@@ -120,6 +122,26 @@ import {
   wrapPaletteRows,
 } from "./structure-palette";
 import { type StructureRecord, StructureSet } from "./structure-set";
+import type { StudioCanvas } from "./studio/canvas-api";
+import {
+  breakpointWord,
+  type ClassInfo,
+  ownClasses,
+  renderStudioHead,
+  studioClassMenu,
+  studioTargetExtras,
+  validClassName,
+} from "./studio/classes";
+import {
+  PATH_H,
+  RAIL_W,
+  LEFT_W as STUDIO_LEFT_W,
+  RIGHT_W as STUDIO_RIGHT_W,
+  StudioFrame,
+  type StudioLeftTab,
+  type StudioRightTab,
+  TOP_H,
+} from "./studio/frame";
 import {
   loadStudioContext,
   observeStudioSelection,
@@ -196,6 +218,17 @@ const DOCKS_KEY = `${PREFIX}-dock-layout-v2`;
 const LEFT_TAB_KEY = `${PREFIX}-left-tab`;
 
 type LeftTab = "pages" | "layers" | "assets" | "variables";
+
+/** Studio's toolbar fill: the text-colour swatch in the Text section. */
+const TEXT_COLOUR_LABEL = /text|colour/i;
+
+/** The left panel's header icon per tab in Studio, named as the rail names it. */
+const STUDIO_LEFT_ICONS: Record<LeftTab, IconName> = {
+  assets: "image",
+  layers: "layer-group",
+  pages: "page",
+  variables: "var-color",
+};
 
 function readLeftTab(): LeftTab {
   try {
@@ -455,6 +488,8 @@ export interface Stage {
    * with the app and has nothing to lift, so it omits this.
    */
   setTextOwner?: (node: Element | null) => void;
+  /** The canvas as Weblab Studio's frame sees it (canvas stage only). */
+  readonly studio?: StudioCanvas;
   /** Whether the guard must intercept presses — see `EditGuardOptions`. */
   readonly swallowPresses: boolean;
 }
@@ -824,6 +859,21 @@ export class AirshipApp {
   private runningJobs = new Set<string>();
 
   private studio = false;
+  /** Weblab Studio's approved editor frame, built when the daemon says Studio. */
+  private studioFrame?: StudioFrame;
+  /** Studio: "All N with this class" (class) or "Only this one". */
+  private studioScope: "class" | "only" = "class";
+  /** Studio: class usage across the project, from `studio:classes`. */
+  private studioClasses = new Map<string, number>();
+  /** Studio: which way the project's breakpoints cascade. */
+  private studioDirection: "max" | "min" | null = null;
+  /** Studio: breakpoint target per frame width, from `studio:settings`. */
+  private readonly studioBreakpoints = new Map<
+    number,
+    StudioBreakpoint | null
+  >();
+  /** Studio: one class action waiting to ride the next request. */
+  private pendingStudioClass: StudioClassAction | null = null;
   private studioContext?: StudioContextEngine;
   private studioSelection?: ReturnType<typeof observeStudioSelection>;
   private studioSaveCheck?: () =>
@@ -1740,6 +1790,7 @@ export class AirshipApp {
    * panning changes which element is under the cursor.
    */
   private syncChrome(): void {
+    this.studioFrame?.schedule();
     this.components.scope.draw();
     this.controller.drawOutline();
     this.controller.syncHover();
@@ -2196,6 +2247,23 @@ export class AirshipApp {
       this.isVisible(side) && this.placement[side].mode === "docked"
         ? clampWidth(this.size[side].w) + gutter
         : 0;
+    if (this.studioFrame) {
+      // Studio's frame: fixed bars and fixed-width panels, never floating.
+      const left = RAIL_W + (this.isVisible("left") ? STUDIO_LEFT_W : 0);
+      const right = this.isVisible("right") ? STUDIO_RIGHT_W : 0;
+      this.stage.setSafeInset?.({
+        bottom: PATH_H,
+        gutter,
+        left: left + gutter,
+        right: right + (right ? gutter : 0),
+        top: TOP_H,
+      });
+      root.style.setProperty(`--${PREFIX}-inset-l`, `${left}px`);
+      root.style.setProperty(`--${PREFIX}-inset-r`, `${right}px`);
+      this.stage.relayout?.();
+      this.studioFrame.schedule();
+      return;
+    }
     this.stage.setSafeInset?.({
       gutter,
       left: covers("left"),
@@ -2728,7 +2796,7 @@ export class AirshipApp {
       : null;
     this.editOnlyBar = [
       undoGroup,
-      sep(),
+      el("div", { class: `${cls("bar-sep")} ${cls("bar-sep-undo")}` }),
       // The Hand leads the tools: it answers the same question they do, what
       // a press does. Absent on a stage with nothing to pan.
       ...(this.stage.setHandTool ? [this.buildHandGroup()] : []),
@@ -3036,10 +3104,13 @@ export class AirshipApp {
     this.redoBtn = make("Redo", "history.redo", "bar-redo", () =>
       this.redoEdit()
     );
-    return el("div", { class: cls("tool-group") }, [
-      this.undoBtn,
-      this.redoBtn,
-    ]);
+    // `bar-undo-group`: Weblab Studio moves Undo and Redo to its top bar and
+    // hides this pair, so there is one of each on screen.
+    return el(
+      "div",
+      { class: `${cls("tool-group")} ${cls("bar-undo-group")}` },
+      [this.undoBtn, this.redoBtn]
+    );
   }
 
   /**
@@ -3051,6 +3122,7 @@ export class AirshipApp {
    * disabled button costs no new CSS.
    */
   private syncUndoButtons(): void {
+    this.studioFrame?.schedule();
     if (!this.undoBtn) {
       return;
     }
@@ -4277,13 +4349,31 @@ export class AirshipApp {
     // With tabs, the head names the dock ("Site", as the right one says
     // "Design") and the tabs name what is in it; repeating the tab's word in
     // the head would say it twice, one row apart.
-    const name = this.leftTabs ? "Site" : "Layers";
+    const { name, glyph } = this.leftDockTitle();
     this.layersBrand.replaceChildren(
-      icon(this.leftTabs ? "globe" : "layer-group", "sm"),
+      icon(glyph, "sm"),
       el("span", { class: cls("brand-name"), text: name })
     );
     this.leftBrand.textContent = frames ? "Frames" : name;
     this.leftPill.dataset.tip = `Show ${(frames ? "Frames" : name).toLowerCase()}`;
+    this.studioFrame?.schedule();
+  }
+
+  /**
+   * The left dock's title. With tabs, the head names the dock ("Site", as the
+   * right one says "Design") and the tabs name what is in it. Studio has no
+   * tab row (its rail picks the panel), so its head names the panel itself.
+   */
+  private leftDockTitle(): { glyph: IconName; name: string } {
+    if (this.studioFrame) {
+      return {
+        glyph: STUDIO_LEFT_ICONS[this.leftTab],
+        name: StudioFrame.leftLabel(this.leftTab),
+      };
+    }
+    return this.leftTabs
+      ? { glyph: "globe", name: "Site" }
+      : { glyph: "layer-group", name: "Layers" };
   }
 
   /** Switch the left dock between the page list and the layer tree. */
@@ -4364,6 +4454,8 @@ export class AirshipApp {
 
   private onSelected(sel: Selection): void {
     this.selected = sel;
+    this.studioFrame?.schedule();
+    this.requestStudioBreakpoint(sel.node);
     this.captureStudioPreview(sel);
     // First: a selection outside the open component leaves it, and the panel
     // below must render for the level the selection is actually at.
@@ -4805,6 +4897,7 @@ export class AirshipApp {
   private onVisualChanged(): void {
     this.renderComposerChips();
     this.syncApplyGroup();
+    this.studioFrame?.schedule();
   }
 
   /** The composer's context chips: the selected element (scopes the next edit)
@@ -5112,6 +5205,7 @@ export class AirshipApp {
   }
 
   private clearSelectionScope(): void {
+    this.studioFrame?.schedule();
     this.studioSelection?.stop();
     this.studioSelection = undefined;
     this.selected = null;
@@ -5370,6 +5464,32 @@ export class AirshipApp {
 
   /** This turn's composer state, as the request Send and the preview share. */
   private buildRequest(): CreateJobRequest | null {
+    const built = this.buildBaseRequest();
+    if (!this.studioFrame) {
+      return built;
+    }
+    const studioClass = this.pendingStudioClass;
+    if (studioClass) {
+      return {
+        ...(built ?? {
+          agent: this.agent,
+          model: this.models[this.agent],
+          prompt: "",
+          source: this.selected?.source ?? null,
+        }),
+        studioClass,
+      } as CreateJobRequest;
+    }
+    return built
+      ? studioTargetExtras(built, {
+          breakpointFor: (node) => this.studioBreakpointFor(node),
+          nodeFor: () => this.selected?.node ?? null,
+          scope: this.studioScope,
+        })
+      : null;
+  }
+
+  private buildBaseRequest(): CreateJobRequest | null {
     return buildEditRequest({
       ...this.components.requestParts(),
       agent: this.agent,
@@ -5673,10 +5793,310 @@ export class AirshipApp {
     });
   }
 
+  // -- Weblab Studio frame ----------------------------------------------------
+
+  /** Frame widths waiting for their `studio:settings` answer, oldest first. */
+  private readonly studioSettingsQueue: number[] = [];
+
+  /**
+   * Build or tear down Studio's frame to match the daemon. Only the canvas
+   * stage has one; the public flavor never gets past the first check.
+   */
+  private syncStudioFrame(): void {
+    const canvas = this.stage.studio;
+    if (!(this.studio && canvas && this.root)) {
+      if (this.studioFrame) {
+        this.studioFrame.destroy();
+        this.studioFrame = undefined;
+        this.panel.setStudio(false);
+        this.applyWidths();
+        this.syncDocks();
+      }
+      return;
+    }
+    if (this.studioFrame) {
+      return;
+    }
+    this.studioFrame = new StudioFrame(this.studioHost(canvas));
+    this.panel.setStudio(true, (node) => this.studioHead(node));
+    // Both panels docked at the approved widths; the frame owns placement.
+    this.leftOpen = true;
+    this.rightOpen = true;
+    this.syncDocks();
+    this.applyWidths();
+    this.socket.send({ type: "studio:classes" });
+    for (const f of canvas.frames()) {
+      this.queueStudioSettings(f.width);
+    }
+    canvas.zoomToFit();
+  }
+
+  private studioHost(
+    canvas: StudioCanvas
+  ): ConstructorParameters<typeof StudioFrame>[0] {
+    return {
+      addElement: () => this.openAddPalette(),
+      canRedo: () => this.history.canRedo,
+      canUndo: () => this.history.canUndo,
+      canvas,
+      cascade: () => this.studioDirection,
+      classMenu: (anchor) => this.openStudioClassMenu(anchor),
+      contextMenu: (anchor) => {
+        const node = this.selected?.node;
+        if (!node) {
+          return;
+        }
+        const r = anchor.getBoundingClientRect();
+        this.requestContextMenu({ x: r.left, y: r.bottom + 4 }, node);
+      },
+      editing: () => this.editing,
+      editText: () => this.editTextOrExplain(),
+      hosted: Boolean(desktopHost()),
+      isGesturing: () => this.stage.isGesturing?.() ?? false,
+      leftOpen: () => this.isVisible("left"),
+      leftTab: () => this.leftTab,
+      onLayout: () => this.applyWidths(),
+      openFill: (anchor, property) => this.openStudioFill(anchor, property),
+      openLink: () => this.openStudioLink(),
+      openPalette: () => openPalette(),
+      openShortcuts: () => openShortcuts(),
+      pendingCount: () => this.pendingCount(),
+      redo: () => this.redoEdit(),
+      redraw: () => {
+        this.stage.relayout?.();
+        this.syncChrome();
+      },
+      rightTab: () => this.panel.activeTab as StudioRightTab,
+      root: this.root,
+      screenRect: (node) => {
+        const surface = this.stage.resolver.of(node);
+        if (!surface?.isLive) {
+          return null;
+        }
+        const r = node.getBoundingClientRect();
+        return surface.toScreen({
+          height: r.height,
+          left: r.left,
+          top: r.top,
+          width: r.width,
+        });
+      },
+      select: (node) => this.controller.select(node),
+      selection: () => this.selected?.node ?? null,
+      selectRightTab: (tab) => this.panel.selectTab(tab),
+      setEditing: (on) => this.setEditing(on),
+      setState: (state) => this.panel.setEditState(state),
+      showLeft: (tab: StudioLeftTab | null) => {
+        if (tab) {
+          if (tab !== this.leftTab) {
+            this.selectLeftTab(tab);
+          }
+          this.setLeft(true);
+        } else {
+          this.setLeft(false);
+        }
+      },
+      state: () => this.panel.editState,
+      undo: () => this.undoEdit(),
+    };
+  }
+
+  /** Ask the daemon which breakpoint a frame width edits, once per width. */
+  private queueStudioSettings(width: number): void {
+    if (
+      this.studioBreakpoints.has(width) ||
+      this.studioSettingsQueue.includes(width)
+    ) {
+      return;
+    }
+    this.studioSettingsQueue.push(width);
+    this.socket.send({ frameWidth: width, type: "studio:settings" });
+  }
+
+  private frameWidthOf(node: Element | null): number | null {
+    if (!node) {
+      return null;
+    }
+    const surface = this.stage.resolver.of(node) as
+      | (Surface & { frame?: { width: number } })
+      | null;
+    return surface?.frame?.width ?? null;
+  }
+
+  private requestStudioBreakpoint(node: Element): void {
+    const width = this.frameWidthOf(node);
+    if (this.studioFrame && width) {
+      this.queueStudioSettings(Math.round(width));
+    }
+  }
+
+  private studioBreakpointFor(node: Element | null): StudioBreakpoint | null {
+    const width = this.frameWidthOf(node);
+    return width
+      ? (this.studioBreakpoints.get(Math.round(width)) ?? null)
+      : null;
+  }
+
+  private studioClassInfo(node: Element): ClassInfo[] {
+    return ownClasses(node).map((name) => ({
+      name,
+      usage: this.studioClasses.get(name) ?? null,
+    }));
+  }
+
+  /** The approved block above the Style sections. */
+  private studioHead(node: Element): HTMLElement | null {
+    const width = this.frameWidthOf(node);
+    return renderStudioHead({
+      breakpointLabel: breakpointWord(width),
+      classes: this.studioClassInfo(node),
+      onClassMenu: (anchor) => this.openStudioClassMenu(anchor),
+      onScope: (scope) => {
+        this.studioScope = scope;
+        this.panel.refresh();
+      },
+      onState: (state) => {
+        this.panel.setEditState(state);
+        this.studioFrame?.schedule();
+      },
+      scope: this.studioScope,
+      state: this.panel.editState,
+    });
+  }
+
+  private openStudioClassMenu(anchor: HTMLElement): void {
+    const sel = this.selected;
+    if (!sel) {
+      return;
+    }
+    createMenu(
+      studioClassMenu({
+        ask: (title, initial, done) =>
+          this.askStudioName(anchor, title, initial, done),
+        classes: this.studioClassInfo(sel.node),
+        known: this.studioClasses,
+        run: (action) => this.runStudioClass(action),
+        source: sel.source,
+      })
+    ).open(anchor, "below");
+  }
+
+  /** A one-field menu for a class name. Enter saves, Escape cancels. */
+  private askStudioName(
+    anchor: HTMLElement,
+    title: string,
+    initial: string,
+    done: (value: string) => void
+  ): void {
+    const input = el("input", {
+      "aria-label": title,
+      class: cls("ctl-input"),
+      placeholder: "class-name",
+      spellcheck: "false",
+      value: initial,
+    }) as HTMLInputElement;
+    const error = el("div", { class: cls("sh-error") });
+    let menu: ReturnType<typeof createMenu> | null = null;
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") {
+        return;
+      }
+      e.preventDefault();
+      const value = input.value.trim();
+      if (!validClassName(value)) {
+        error.textContent =
+          "Use letters, numbers, - and _, starting with a letter.";
+        return;
+      }
+      if (value === initial) {
+        menu?.close();
+        return;
+      }
+      menu?.close();
+      done(value);
+    });
+    menu = createMenu([
+      { header: title },
+      {
+        node: el("div", { class: cls("sh-ask") }, [input, error]),
+      },
+    ]);
+    menu.open(anchor, "below");
+    requestAnimationFrame(() => {
+      input.focus();
+      input.select();
+    });
+  }
+
+  /** Send one class action through the normal save path. */
+  private runStudioClass(action: StudioClassAction): void {
+    if (this.awaiting) {
+      toast("Wait for the current save to finish", { icon: "attention" });
+      return;
+    }
+    this.pendingStudioClass = action;
+    try {
+      this.submit();
+    } finally {
+      this.pendingStudioClass = null;
+    }
+  }
+
+  /** Toolbar fill: open the colour picker of the matching Style control. */
+  private openStudioFill(
+    anchor: HTMLElement,
+    property: "background-color" | "color"
+  ): void {
+    const sectionId = property === "color" ? "text" : "fill";
+    const sect = this.panel.revealSection(sectionId);
+    if (!sect) {
+      toast("This element has no fill to edit", { icon: "attention" });
+      return;
+    }
+    const swatches = Array.from(
+      sect.querySelectorAll<HTMLElement>(`.${cls("ctl-swatch")}`)
+    );
+    const swatch =
+      property === "color"
+        ? (swatches.find((b) => TEXT_COLOUR_LABEL.test(b.ariaLabel ?? "")) ??
+          swatches[0])
+        : swatches[0];
+    if (swatch) {
+      swatch.click();
+      return;
+    }
+    // No fill yet: the section's + adds the first one, then open it.
+    const add = sect.querySelector<HTMLElement>(
+      `.${cls("sect-actions")} button`
+    );
+    if (add) {
+      add.click();
+      requestAnimationFrame(() =>
+        this.panel
+          .revealSection(sectionId)
+          ?.querySelector<HTMLElement>(`.${cls("ctl-swatch")}`)
+          ?.click()
+      );
+      return;
+    }
+    anchor.blur();
+  }
+
+  /** Toolbar link: the Link section, scrolled to and focused. */
+  private openStudioLink(): void {
+    const sect = this.panel.revealSection("link");
+    if (!sect) {
+      toast("Select a link to edit where it goes", { icon: "attention" });
+      return;
+    }
+    sect.querySelector<HTMLElement>("input, button, select")?.focus();
+  }
+
   // -- Socket events ---------------------------------------------------------
 
   private connectStudio(enabled: boolean): void {
     this.studio = enabled;
+    this.syncStudioFrame();
     if (this.studio && !this.studioContext) {
       loadStudioContext()
         .then((engine) => {
@@ -5700,7 +6120,35 @@ export class AirshipApp {
     }
   }
 
+  /** Studio's own answers: class usage and the breakpoint for a width. */
+  private onStudioEvent(ev: ServerEvent): boolean {
+    switch (ev.type) {
+      case "studio:classes:result":
+        if (ev.classes) {
+          this.studioClasses = new Map(
+            ev.classes.map((c) => [c.name, c.usageCount])
+          );
+          this.panel.refresh();
+        }
+        return true;
+      case "studio:settings:result": {
+        this.studioDirection = ev.direction;
+        this.studioFrame?.schedule();
+        const width = this.studioSettingsQueue.shift();
+        if (width !== undefined) {
+          this.studioBreakpoints.set(width, ev.breakpoint ?? null);
+        }
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
   private onEvent(ev: ServerEvent): void {
+    if (this.onStudioEvent(ev)) {
+      return;
+    }
     switch (ev.type) {
       case "hello":
         this.connectStudio(Boolean(ev.studio));
@@ -5766,6 +6214,10 @@ export class AirshipApp {
         break;
       case "job:done":
         this.runningJobs.delete(ev.jobId);
+        if (this.studioFrame) {
+          // A class write can change usage counts; ask again.
+          this.socket.send({ type: "studio:classes" });
+        }
         desktopHost()?.jobState?.(this.runningJobs.size > 0);
         if (ev.jobId === this.activeJobId) {
           this.onDone(ev.bundle);
