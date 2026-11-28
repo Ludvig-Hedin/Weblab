@@ -180,7 +180,9 @@ export function emitAttributes(
                 (name === 'for' && !forTags.has(element.tagName)))
         ) {
             // Webflow can use these attributes as script hooks on arbitrary elements.
-            attributes.push(`{...{${literal(property)}: ${literal(value)}} as Record<string, string>}`);
+            attributes.push(
+                `{...{${literal(property)}: ${literal(value)}} as Record<string, string>}`,
+            );
         } else if (!/^[-\w]+$/.test(property)) {
             attributes.push(`{...{${literal(property)}: ${literal(value)}}}`);
         } else if (info.boolean || (info.overloadedBoolean && !value)) {

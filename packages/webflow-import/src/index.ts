@@ -173,9 +173,10 @@ export function convertWebflowExport(
         const routeKey = segments.join('/').normalize('NFC').toLowerCase();
         const prior = routeSources.get(routeKey);
         if (prior) {
-            const reason = prior.route === route
-                ? `Both ${prior.source} and ${path} map to ${route}.`
-                : `The page names ${prior.source} and ${path} differ only by capitalization or Unicode spelling. Rename one and export again.`;
+            const reason =
+                prior.route === route
+                    ? `Both ${prior.source} and ${path} map to ${route}.`
+                    : `The page names ${prior.source} and ${path} differ only by capitalization or Unicode spelling. Rename one and export again.`;
             refuse('invalid-export', path, reason);
         }
         if (entries.has(segments.join('/'))) {
@@ -199,7 +200,8 @@ export function convertWebflowExport(
         const source = entry.path;
         const route = routes.get(source);
         if (route === undefined) continue;
-        const html = (entry === home && homeHtml) || childElements(parse(readText(entry)))[0]!;
+        const html =
+            (entry === home ? homeHtml : undefined) ?? childElements(parse(readText(entry)))[0]!;
         const [head, body] = childElements(html);
         if (!head || !body) {
             refuse('invalid-export', source, 'This document has no importable head and body.');
