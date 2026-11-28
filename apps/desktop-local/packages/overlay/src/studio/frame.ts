@@ -951,8 +951,8 @@ export class StudioFrame {
       return;
     }
     const avoid: Box[] = [];
-    for (const sib of [node.previousElementSibling, node.nextElementSibling]) {
-      const r = sib ? this.host.screenRect(sib) : null;
+    for (const near of this.neighbours(node)) {
+      const r = this.host.screenRect(near);
       if (r) {
         avoid.push(r);
       }
@@ -969,6 +969,26 @@ export class StudioFrame {
     this.toolbar.style.left = `${Math.round(spot.left)}px`;
     this.toolbar.style.top = `${Math.round(spot.top)}px`;
     this.toolbar.dataset.side = spot.side;
+  }
+
+  /**
+   * What the toolbar must not cover: the selection's siblings and its
+   * parent's siblings, so text near the selection stays readable.
+   */
+  private neighbours(node: Element): Element[] {
+    const out: Element[] = [];
+    for (const level of [node, node.parentElement]) {
+      const parent = level?.parentElement;
+      if (!(level && parent) || parent === node.ownerDocument.body) {
+        continue;
+      }
+      for (const sib of Array.from(parent.children)) {
+        if (sib !== level && out.length < 24) {
+          out.push(sib);
+        }
+      }
+    }
+    return out;
   }
 
   /** The canvas between the bars and panels, in screen px. */

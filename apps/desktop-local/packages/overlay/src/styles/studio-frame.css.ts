@@ -85,6 +85,9 @@ ${S} .${P}-sf-rail .${P}-sf-icon, ${S} .${P}-sf-rail-btn {
 }
 ${S} .${P}-sf-rail-btn:hover { background: var(--ap-surface-hover); color: var(--ap-icon-primary); }
 ${S} .${P}-sf-rail-btn[aria-pressed="true"] { background: var(--ap-surface-active); color: var(--ap-icon-primary); }
+/* Not built yet: present and explained, quieter than what works. */
+${S} .${P}-sf-rail-btn.${P}-sf-later { opacity: 0.5; }
+${S} .${P}-sf-rail-btn.${P}-sf-later:hover { opacity: 0.8; }
 ${S} .${P}-sf-rail-div { width: 24px; height: 1px; background: var(--ap-border-default); margin: 2px 0; }
 ${S} .${P}-sf-rail-gap { flex: 1; }
 ${S} .${P}-sf-zoom {
@@ -152,8 +155,8 @@ ${S} .${P}-sf-tb .${P}-sf-sep { height: 20px; margin: 0 2px; }
 ${S} .${P}-sf-tb-class .${P}-ic:first-child { color: var(--ap-icon-muted); }
 ${S} .${P}-sf-tb-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 ${S} .${P}-sf-tb-state .${P}-ic:first-child { color: var(--ap-icon-muted); }
-${S} .${P}-sf-tb-state.${P}-sf-on { color: var(--ap-primary); }
-${S} .${P}-sf-tb-state.${P}-sf-on .${P}-ic { color: var(--ap-primary); }
+${S} .${P}-sf-tb-state.${P}-sf-on { color: var(--ap-studio-mark); }
+${S} .${P}-sf-tb-state.${P}-sf-on .${P}-ic { color: var(--ap-studio-mark); }
 ${S} .${P}-sf-swatch { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ap-border-strong); display: block; }
 
 /* Side by side: the cascade line above the frames */

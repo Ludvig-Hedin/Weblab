@@ -5828,7 +5828,12 @@ export class AirshipApp {
     for (const f of canvas.frames()) {
       this.queueStudioSettings(f.width);
     }
-    canvas.zoomToFit();
+    // Open on the frame you work in at a working zoom, as approved; the
+    // other breakpoints are one click away in the top bar.
+    const first = canvas.activeId();
+    if (first) {
+      canvas.focus(first);
+    }
   }
 
   private studioHost(
@@ -5953,7 +5958,7 @@ export class AirshipApp {
       onClassMenu: (anchor) => this.openStudioClassMenu(anchor),
       onScope: (scope) => {
         this.studioScope = scope;
-        this.panel.refresh();
+        this.panel.rebuild();
       },
       onState: (state) => {
         this.panel.setEditState(state);
@@ -6128,7 +6133,7 @@ export class AirshipApp {
           this.studioClasses = new Map(
             ev.classes.map((c) => [c.name, c.usageCount])
           );
-          this.panel.refresh();
+          this.panel.rebuild();
         }
         return true;
       case "studio:settings:result": {

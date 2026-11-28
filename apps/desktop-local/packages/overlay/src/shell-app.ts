@@ -45,7 +45,17 @@ import { keys } from "./keys/registry";
 import type { Mods, Selection } from "./picker";
 import { isElement } from "./realm";
 import type { StudioCanvas } from "./studio/canvas-api";
-import { type FrameLike, sideBySide } from "./studio/layout";
+import { breakpointOfWidth, type FrameLike, sideBySide } from "./studio/layout";
+
+const BREAKPOINT_WORDS = {
+  desktop: "Desktop",
+  phone: "Phone",
+  tablet: "Tablet",
+};
+function breakpointWord(width: number): string {
+  return BREAKPOINT_WORDS[breakpointOfWidth(width)];
+}
+
 import { injectStyles } from "./styles";
 import { CanvasResolver, type SurfaceResolver } from "./surface";
 
@@ -477,7 +487,13 @@ class CanvasStage implements Stage {
         if (!(on && id)) {
           this.studioSide = null;
           frames.arrange(new Map());
-          this.canvas.zoomToFit();
+          const working = id ? frames.byId(id) : null;
+          if (working) {
+            this.studioFocus = working.id;
+            this.canvas.fitToRect(frames.worldRect(working), 48, 1);
+          } else {
+            this.canvas.zoomToFit();
+          }
           return;
         }
         this.studioSide = { activeId: id };
@@ -641,8 +657,13 @@ class CanvasStage implements Stage {
     const hadViewport = this.canvas.restore();
     if (!this.frames.restore()) {
       if (this.defaultFrameWidths?.length) {
-        for (const width of this.defaultFrameWidths) {
-          this.frames.add({ name: `${width} px`, width });
+        // Named for the breakpoint each one stands for, as Studio's frame
+        // names them; the width joins the name only when two share one.
+        const words = this.defaultFrameWidths.map(breakpointWord);
+        for (const [i, width] of this.defaultFrameWidths.entries()) {
+          const word = words[i];
+          const shared = words.filter((w) => w === word).length > 1;
+          this.frames.add({ name: shared ? `${word} ${width}` : word, width });
         }
       } else {
         this.frames.add({ presetId: "desktop" });
