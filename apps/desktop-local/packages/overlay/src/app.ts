@@ -124,6 +124,7 @@ import {
   loadStudioContext,
   observeStudioSelection,
   type StudioContextEngine,
+  studioContextState,
 } from "./studio-context";
 import { studioStyles } from "./studio-preview";
 import { injectStyles } from "./styles";
@@ -825,6 +826,9 @@ export class AirshipApp {
   private studio = false;
   private studioContext?: StudioContextEngine;
   private studioSelection?: ReturnType<typeof observeStudioSelection>;
+  private studioSaveCheck?: () =>
+    | Promise<"changed" | "unchanged" | undefined>
+    | undefined;
   private selected: Selection | null = null;
   private images: ImageInput[] = [];
   /**
@@ -5317,18 +5321,9 @@ export class AirshipApp {
 
     const target = request.visualChanges?.[0];
     const picked = this.selected;
-    if (
-      this.studioSelection &&
-      picked &&
-      target &&
-      !target.state &&
-      target.source?.studioPreview &&
-      target.source.studioPreview === picked.source?.studioPreview
-    ) {
-      target.studioSnapshot = this.studioSelection.current(
-        picked.node,
-        target.changes[0]
-      );
+    this.studioSaveCheck = undefined;
+    if (picked && target) {
+      this.prepareStudioSave(picked, target);
     }
 
     this.pushBubble(userBubble(this.turnLabel(request)));
@@ -5348,6 +5343,29 @@ export class AirshipApp {
     this.autoGrow();
     // Don't clear changeSet/moveSet here — reconcileVisual() clears them on
     // job:done, so the inline previews stay live until HMR lands the real code.
+  }
+
+  private prepareStudioSave(
+    picked: Selection,
+    target: NonNullable<CreateJobRequest["visualChanges"]>[number]
+  ): void {
+    const selection = this.studioSelection;
+    const state = studioContextState(target.state, picked.node);
+    const [change] = target.changes;
+    if (
+      !(selection && state && change && target.source?.studioPreview) ||
+      target.source.studioPreview !== picked.source?.studioPreview
+    ) {
+      return;
+    }
+    target.studioSnapshot = selection.current(picked.node, change, state);
+    if (target.studioSnapshot) {
+      target.studioElementContext = selection.contexts.find(
+        ({ key }) => key.state === state
+      );
+      this.studioSaveCheck = () =>
+        selection.checkApplied(picked.node, change, state);
+    }
   }
 
   /** This turn's composer state, as the request Send and the preview share. */
@@ -5848,6 +5866,8 @@ export class AirshipApp {
   }
 
   private onDone(bundle: JobDiffBundle): void {
+    const check = this.studioSaveCheck;
+    this.studioSaveCheck = undefined;
     this.awaiting = false;
     this.sendBtn.disabled = false;
     this.syncApplyGroup();
@@ -5879,6 +5899,23 @@ export class AirshipApp {
        */
       if (bundle.status === "done") {
         this.reconcileVisual(bundle);
+        if (
+          bundle.studioEffect === "applies" &&
+          bundle.diffs.some(({ file }) => file.endsWith(".css"))
+        ) {
+          check?.()
+            ?.then((result) => {
+              if (result === "unchanged") {
+                toast(
+                  "May be overridden here. The saved style did not change the displayed value.",
+                  { icon: "attention" }
+                );
+              }
+            })
+            .catch(() => {
+              // A disappearing preview cannot establish a computed result.
+            });
+        }
       } else {
         this.keepVisual(bundle.status);
       }

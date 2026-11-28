@@ -85,6 +85,15 @@ test("Save reads pending mutations, the current classes and ordered sheets", () 
   expect(key?.domRevision).not.toBe(original.context.key.domRevision);
 });
 
+test("post-save inspection reads the same live frame after the stylesheet changes", async () => {
+  const [node, sibling] = fixtureNodes();
+  const selection = capture(node);
+  const change = { from: "flex", property: "display", to: "grid" };
+  addStyle(".outer .card { display: grid; }");
+  expect(await selection.checkApplied(node, change)).toBe("changed");
+  expect(await selection.checkApplied(sibling, change)).toBeUndefined();
+});
+
 test("Save reads stylesheet bytes through the inspector's inline preview and refuses unrelated inline edits", () => {
   const [a] = fixtureNodes();
   const original = capture(a);

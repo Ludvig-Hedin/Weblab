@@ -8,6 +8,7 @@ import {
 } from "studio:stylesheet";
 import { parse } from "@babel/parser";
 import postcss from "postcss";
+import { utilityFor, utilityMatches, variantPrefix } from "./utility.mjs";
 
 const plainClass = /^\.[a-zA-Z_][\w-]*$/;
 
@@ -21,11 +22,22 @@ function plan(source, patch) {
 
 // The caller supplies the complete, ordered set of active sheets. A missing
 // linked sheet or an uncertain winning declaration belongs with the agent.
-export function planClass(source, target, property, value) {
+export function planClass(
+  source,
+  requested,
+  property,
+  value,
+  studioTarget = false
+) {
+  const target =
+    studioTarget &&
+    requested.state === "current" &&
+    !requested.currentConvention
+      ? { ...requested, currentConvention: "aria-page" }
+      : requested;
   if (
-    !plainClass.test(target.selector) ||
-    target.state ||
-    target.width !== undefined
+    !(studioTarget ? classSequence : plainClass).test(target.selector) ||
+    (!studioTarget && (target.state || target.width !== undefined))
   ) {
     throw new Error("Select a base class rule");
   }
@@ -37,8 +49,9 @@ export function planClass(source, target, property, value) {
       row.selector === target.selector && !row.state && row.width === undefined
   );
   if (
-    rows.length !== 1 ||
-    !rows[0].declarations.some((d) => d.property === property)
+    !studioTarget &&
+    (rows.length !== 1 ||
+      !rows[0].declarations.some((d) => d.property === property))
   ) {
     throw new Error("The declaration needs one existing base rule");
   }
@@ -126,7 +139,7 @@ export function rebasedLine(source, current, line, element) {
   throw reason;
 }
 
-export function staticClasses(source, { line, tagName, classes }) {
+function openingElement(source, line, tagName) {
   const pending = [program(source)];
   const matches = [];
   while (pending.length) {
@@ -149,16 +162,28 @@ export function staticClasses(source, { line, tagName, classes }) {
   if (matches.length !== 1) {
     throw new Error("The source element is ambiguous");
   }
-  const attrs = matches[0].attributes;
+  return matches[0];
+}
+
+export function staticClasses(source, { line, tagName, classes }) {
+  const opening = openingElement(source, line, tagName);
+  const attrs = opening.attributes;
   const names = attrs.filter((a) => a.name?.name === "className");
   if (
-    names.length !== 1 ||
-    names[0].value?.type !== "StringLiteral" ||
+    names.length > 1 ||
+    (names.length === 1 && names[0].value?.type !== "StringLiteral") ||
     attrs.some(
       (a) => a.type === "JSXSpreadAttribute" || a.name?.name === "style"
     )
   ) {
     throw new Error("The element has dynamic classes or styles");
+  }
+  if (!(names.length || classes.length)) {
+    const start = opening.name.end;
+    return { literal: { end: start, start }, missing: true, words: [] };
+  }
+  if (!names.length) {
+    throw new Error("The static classes differ from the selection.");
   }
   const literal = names[0].value;
   const raw = source.slice(literal.start + 1, literal.end - 1);
@@ -171,6 +196,57 @@ export function staticClasses(source, { line, tagName, classes }) {
     throw new Error("The static classes differ from the selection.");
   }
   return { literal, words };
+}
+
+const leadingColon = /^:/;
+export function changeClasses(source, element, remove, append = []) {
+  const { literal, missing, words } = staticClasses(source, element);
+  const names = new Set(words.map(([word]) => word));
+  if (
+    !words.some(([word]) => remove(word)) &&
+    append.every((word) => names.has(word))
+  ) {
+    return plan(source, null);
+  }
+  if (missing) {
+    return plan(source, {
+      end: literal.end,
+      start: literal.start,
+      text: ` className="${append.join(" ")}"`,
+    });
+  }
+  const raw = source.slice(literal.start + 1, literal.end - 1);
+  let next = raw;
+  for (const match of words.toReversed()) {
+    const [word] = match;
+    if (remove(word)) {
+      const start = match.index;
+      next = next.slice(0, start) + next.slice(start + word.length);
+      names.delete(word);
+    }
+  }
+  const additions = append.filter((word) => !names.has(word));
+  return plan(source, {
+    end: literal.end - 1,
+    start: literal.start + 1,
+    text: [next.trim(), ...additions].filter(Boolean).join(" "),
+  });
+}
+
+export function planUtility(source, target, rules, screens, protectedNames) {
+  const state = target.state?.replace(leadingColon, "");
+  const prefix = variantPrefix(
+    target.breakpoint,
+    state,
+    screens,
+    target.webflowCurrent
+  );
+  const utility = prefix + utilityFor(target.property, target.to);
+  const remove = (word) =>
+    word !== utility &&
+    !protectedNames?.has(word) &&
+    utilityMatches(word, prefix, target.property, rules);
+  return changeClasses(source, target, remove, [utility]);
 }
 export function planDisplay(
   source,
@@ -220,15 +296,15 @@ export function elementTarget(element) {
   };
 }
 
-export function runtimeSelection(preview, snapshotKey) {
+export function runtimeSelection(preview, snapshotKey, state, context) {
   const sources = (preview.sheets ?? []).map((sheet, index) => ({
     path: sheet.path ?? `stylesheet ${index + 1}`,
     source: sheet.css,
   }));
-  const { elementContext } = preview;
+  const elementContext = context ?? preview.elementContext;
   const fresh =
     sameSnapshot(snapshotKey, elementContext?.key) &&
-    snapshotKey.state === "base" &&
+    snapshotKey.state === state &&
     snapshotKey.treeScope === "document" &&
     snapshotKey.stylesheetRevision === stylesheetRevision(sources) &&
     snapshotKey.classes.length === preview.element.classes.length &&

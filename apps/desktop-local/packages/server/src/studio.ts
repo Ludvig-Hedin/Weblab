@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, open, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,6 +10,8 @@ import type {
   CreateJobRequest,
   FileDiff,
   JobDiffBundle,
+  StudioBreakpoint,
+  StudioDirection,
 } from "@airship/protocol";
 import { resolveServerSource } from "@airship/source/server";
 
@@ -28,7 +30,9 @@ interface Engine {
     profile: string,
     id: string
   ) => string | undefined;
+  listClasses: (root: string) => { counts: Record<string, number> };
   projectRecoveryDirectory: (root: string, profile: string) => string;
+  recoveryDiffs: (dir: string) => Pick<FileDiff, "after" | "before" | "file">[];
   recoveryDirectory: (root: string, profile: string, ref: string) => string;
   save: (
     root: string,
@@ -38,16 +42,44 @@ interface Engine {
     verify: () => void,
     signal: AbortSignal,
     jobId: string,
-    historyDir: string
+    historyDir: string,
+    direction: StudioDirection
   ) => Promise<RunEditResult>;
   undo: (
     root: string,
     profile: string,
-    diff: FileDiff,
+    diffs: Pick<FileDiff, "after" | "before" | "file">[],
     verify: () => void,
     signal: AbortSignal,
     historyDir: string
   ) => Promise<void>;
+}
+
+const presets = {
+  max: [
+    ["phone", 479],
+    ["phone-landscape", 767],
+    ["tablet", 991],
+  ],
+  min: [
+    ["desktop", 1024],
+    ["tablet", 768],
+    ["phone-landscape", 640],
+  ],
+} as const;
+
+export function studioBreakpoint(
+  direction: StudioDirection,
+  frameWidth: number
+): StudioBreakpoint {
+  const threshold = presets[direction].find(([, width]) =>
+    direction === "max" ? frameWidth <= width : frameWidth >= width
+  );
+  return {
+    direction,
+    id: threshold?.[0] ?? "base",
+    width: threshold?.[1] ?? 0,
+  };
 }
 
 export async function loadStudio(root: string, verify: () => void) {
@@ -56,6 +88,8 @@ export async function loadStudio(root: string, verify: () => void) {
     return;
   }
   const profile = dirname(history);
+  const direction: StudioDirection =
+    process.env.WEBLAB_STUDIO_BREAKPOINT_DIRECTION === "max" ? "max" : "min";
   const path = process.env.WEBLAB_STUDIO_ENGINE;
   let engine: Engine | undefined;
   if (path) {
@@ -92,6 +126,7 @@ export async function loadStudio(root: string, verify: () => void) {
     },
     contextModule:
       engine && path ? join(dirname(path), "context.mjs") : undefined,
+    direction,
     async exclusive(action: () => void | Promise<void>, signal: AbortSignal) {
       signal.throwIfAborted();
       verify();
@@ -121,6 +156,14 @@ export async function loadStudio(root: string, verify: () => void) {
         await handle.close();
       }
     },
+    listClasses() {
+      if (!engine) {
+        throw new Error("Studio's local class engine is unavailable.");
+      }
+      return Object.entries(engine.listClasses(root).counts)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, usageCount]) => ({ name, usageCount }));
+    },
     recoverHistory(bundle: JobDiffBundle, ref: string) {
       if (!engine) {
         throw new Error("Studio recovery is unavailable.");
@@ -147,7 +190,10 @@ export async function loadStudio(root: string, verify: () => void) {
       if (!engine) {
         throw new Error("Studio's local style engine is unavailable.");
       }
-      const key = request.visualChanges?.[0]?.source?.studioPreview;
+      const key =
+        request.studioClass && "source" in request.studioClass
+          ? request.studioClass.source.studioPreview
+          : request.visualChanges?.[0]?.source?.studioPreview;
       const receipt = key && cache.get(client)?.get(key);
       return engine.save(
         root,
@@ -157,34 +203,34 @@ export async function loadStudio(root: string, verify: () => void) {
         verify,
         signal,
         jobId,
-        repoDir(root)
+        repoDir(root),
+        direction
       );
     },
-    async undo(diff: FileDiff, signal: AbortSignal) {
+    async undo(diffs: FileDiff[], signal: AbortSignal) {
       if (!engine) {
         throw new Error("Studio's local style engine is unavailable.");
       }
-      await engine.undo(root, profile, diff, verify, signal, repoDir(root));
+      await engine.undo(root, profile, diffs, verify, signal, repoDir(root));
     },
     async undoRecovered(jobId: string, signal: AbortSignal) {
       const dir = engine?.findRecoveryDirectory(root, profile, jobId);
       if (!(dir && engine)) {
         return false;
       }
-      const { file } = JSON.parse(
-        readFileSync(join(dir, "source.json"), "utf8")
+      if (!existsSync(join(dir, "complete"))) {
+        throw new Error(
+          `The Studio save did not finish. Recovery copies are in ${dir}`
+        );
+      }
+      await engine.undo(
+        root,
+        profile,
+        engine.recoveryDiffs(dir),
+        verify,
+        signal,
+        repoDir(root)
       );
-      const diff = {
-        additions: 0,
-        after: readFileSync(join(dir, "intended"), "utf8"),
-        before: readFileSync(join(dir, "before"), "utf8"),
-        deletions: 0,
-        file,
-        isDeleted: false,
-        isNew: false,
-        patch: "",
-      };
-      await engine.undo(root, profile, diff, verify, signal, repoDir(root));
       return true;
     },
   };

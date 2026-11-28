@@ -324,6 +324,38 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     send({ jobId: cssDone.bundle.jobId, type: "undo" });
     assert.equal((await next("undo:result")).ok, true);
     assert.equal(readFileSync(join(cwd, cssFile), "utf8"), css);
+
+    writeFileSync(
+      join(cwd, "app/layout.tsx"),
+      'export default function Layout(){return <link rel="stylesheet" href="/site.css" />;}'
+    );
+    send({ frameWidth: 810, type: "studio:settings" });
+    assert.deepEqual((await next("studio:settings:result")).breakpoint, {
+      direction: "min",
+      id: "tablet",
+      width: 768,
+    });
+    send({ type: "studio:classes" });
+    assert.deepEqual((await next("studio:classes:result")).classes, [
+      { name: "flex", usageCount: 1 },
+      { name: "shell", usageCount: 0 },
+    ]);
+    send({
+      request: {
+        studioClass: { action: "rename", name: "flex", to: "renamed" },
+      },
+      type: "edit",
+    });
+    const rename = (await next("job:done")).bundle;
+    assert.equal(rename.status, "done");
+    assert.equal(rename.diffs.length, 2);
+    assert.ok(
+      readFileSync(join(cwd, file), "utf8").includes('className="renamed"')
+    );
+    send({ jobId: rename.jobId, type: "undo" });
+    assert.equal((await next("undo:result")).ok, true);
+    assert.equal(readFileSync(join(cwd, file), "utf8"), src);
+    assert.equal(readFileSync(join(cwd, cssFile), "utf8"), css);
   } finally {
     ws?.terminate();
     await server?.close();

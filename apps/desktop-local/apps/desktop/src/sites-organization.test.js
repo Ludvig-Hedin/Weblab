@@ -61,6 +61,7 @@ beforeEach(async () => {
     resolve: vi.fn(() => Promise.reject(new Error("No bookmark"))),
   };
   sites = load("sites.js", {
+    "../package.json": { productName: "Weblab Studio", weblabFlavor: "studio" },
     "./import-html": {
       copyLinkedFiles: (file, target) => {
         fs.copyFileSync(file, path.join(target, "index.html"));
@@ -109,6 +110,44 @@ test("folders only organize metadata, and site writes preserve folders and membe
     "<h1>Saved work</h1>"
   );
   expect(fs.existsSync(root)).toBe(true);
+});
+
+test("opening an existing mobile-first project keeps its original breakpoint direction", async () => {
+  fs.writeFileSync(
+    path.join(root, "page.tsx"),
+    '<main className="p-8 md:p-16" />'
+  );
+  fs.writeFileSync(
+    path.join(root, "style.css"),
+    "@media (min-width: 768px) { main { padding: 4rem; } }"
+  );
+  const site = await sites.add(root);
+  expect(site.studioBreakpointDirection).toBe("min");
+  expect((await sites.details(site.id)).site.studioBreakpointDirection).toBe(
+    "min"
+  );
+});
+
+test("creating a Studio project keeps desktop as the base", async () => {
+  const template = path.join(fixture, "template");
+  makeProject(template);
+  fs.writeFileSync(path.join(template, "gitignore"), "");
+  const studio = load("sites.js", {
+    "../package.json": { productName: "Weblab Studio", weblabFlavor: "studio" },
+    "./runtime": { canUseGit: () => false, templateDir: () => template },
+    "./source-location": {
+      createSourceLocations: (options) =>
+        createSourceLocations({ ...options, bookmark }),
+    },
+    electron: {
+      app: {
+        getPath: (name) =>
+          name === "userData" ? userData : path.join(fixture, "documents"),
+      },
+    },
+  });
+  const site = await studio.create("Studio project");
+  expect(site.studioBreakpointDirection).toBe("max");
 });
 
 test("legacy cards remain visible and require confirmation instead of path-based enrollment", async () => {

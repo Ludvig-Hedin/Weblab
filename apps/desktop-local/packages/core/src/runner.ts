@@ -105,6 +105,8 @@ export interface RunEditResult {
   ok: boolean;
   sessionId: string | null;
   structured?: EditStructuredOutput | null;
+  studioEffect?: import("@airship/protocol").StudioEffect;
+  studioUnsafe?: import("@airship/protocol").StudioUnsafeSite[];
   styleWarning?: string;
   summary: string;
   /** The ordered activity log, persisted into the job bundle for replay. */

@@ -14,6 +14,7 @@ const { AsyncLocalStorage } = require("node:async_hooks");
 const sourceContext = new AsyncLocalStorage();
 const { constants } = fs;
 const { isAbsolute, resolve } = require("node:path");
+const studio = require("../package.json").weblabFlavor === "studio";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ENTRY_SEPARATOR = /[/\\]/;
 const GIT_POINTER = /^gitdir: (.+)\r?\n?$/;
@@ -590,7 +591,7 @@ function serialAdd(operation) {
   addQueue = next;
   return next;
 }
-async function addRoot(candidateRoot, name) {
+async function addRoot(candidateRoot, name, created = false) {
   const root = resolve(candidateRoot);
   rootIdentity(root);
   const data = readStore();
@@ -629,6 +630,7 @@ async function addRoot(candidateRoot, name) {
     lastOpened: null,
     name: name || basename(root),
     path: root,
+    ...(studio && { studioBreakpointDirection: created ? "max" : "min" }),
   };
   const location = await locationStore().capture(newSite.id, root);
   const current = readStore();
@@ -837,7 +839,7 @@ function create(rawName) {
   pkg.name = slug(folderName);
   fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
   initGit(dir, "New website");
-  return add(dir, folderName);
+  return serialAdd(() => addRoot(dir, folderName, true));
 }
 
 /** Remembers which settings the user chose to skip, so we ask only about new ones. */

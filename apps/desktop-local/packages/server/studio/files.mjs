@@ -17,18 +17,18 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { checkpoint, discard, markComplete } from "./checkpoints.mjs";
+import { checkpointBatch, discard, markComplete } from "./checkpoints.mjs";
 
 const blocked = new Set(["node_modules", "dist", "build", "coverage"]);
-const extensions = /\.(?:jsx|tsx|css)$/i;
+const extensions = /\.(?:[cm]?[jt]sx?|css)$/i;
 const limit = 256 * 1024;
 export const revision = (text) =>
   createHash("sha256").update(text).digest("hex");
 
-function location(root, file) {
+function location(root, file, inventory = false) {
   if (
     isAbsolute(file) ||
-    !extensions.test(file) ||
+    !(extensions.test(file) || (inventory && file.endsWith(".json"))) ||
     file.includes("\\") ||
     file.split("/").some((p) => !p || p.startsWith(".") || blocked.has(p))
   ) {
@@ -45,8 +45,8 @@ function location(root, file) {
   return abs;
 }
 
-export function readSource(root, file) {
-  const bytes = readFileSync(location(root, file));
+export function readSource(root, file, inventory = false) {
+  const bytes = readFileSync(location(root, file, inventory));
   if (
     bytes.includes(0) ||
     bytes.length > limit ||
@@ -104,48 +104,38 @@ export function replace(
   jobId,
   historyDir
 ) {
-  verifyRoot();
-  const abs = location(root, file);
-  if (revision(readSource(root, file)) !== revision(expected)) {
-    throw new RevisionChanged("Source changed before checkpoint.");
-  }
-  const mode =
-    // biome-ignore lint/suspicious/noBitwiseOperators: Preserve executable POSIX mode bits.
-    statSync(abs).mode & 0o111 ? "100755" : "100644";
-  const snapshot = checkpoint(
+  return replaceBatch(
     root,
     profile,
-    file,
-    expected,
-    after,
-    mode,
+    [{ after, before: expected, file }],
+    verifyRoot,
     jobId,
     historyDir
   );
-  const { ref, dir } = snapshot;
-  let fd;
-  let started = false;
-  let failure;
+}
+
+function writeSource(root, { file, before, after }, verifyRoot, onWrite) {
+  verifyRoot();
+  const abs = location(root, file);
+  const fd = openSync(
+    abs,
+    // biome-ignore lint/suspicious/noBitwiseOperators: Combine POSIX open flags.
+    constants.O_RDWR | constants.O_NOFOLLOW
+  );
   try {
-    verifyRoot();
-    fd = openSync(
-      location(root, file),
-      // biome-ignore lint/suspicious/noBitwiseOperators: Combine POSIX open flags.
-      constants.O_RDWR | constants.O_NOFOLLOW
-    );
     const st = fstatSync(fd);
     const current = statSync(abs);
     if (
       st.ino !== current.ino ||
       st.dev !== current.dev ||
       st.nlink !== 1 ||
-      revision(readFileSync(fd)) !== revision(expected)
+      revision(readFileSync(fd)) !== revision(before)
     ) {
       throw new RevisionChanged("Source changed before writing.");
     }
     // readFileSync(fd) moved the descriptor offset. Positional writes retain the inode.
     ftruncateSync(fd, 0);
-    started = true;
+    onWrite?.();
     const bytes = Buffer.from(after);
     let offset = 0;
     while (offset < bytes.length) {
@@ -160,35 +150,115 @@ export function replace(
     const actual = readSource(root, file);
     const live = statSync(abs);
     if (live.ino !== st.ino || live.dev !== st.dev || actual !== after) {
-      writeFileSync(join(dir, "observed"), actual, { mode: 0o600 });
-      throw new Error("Another editor changed the file during verification.");
+      const error = new Error(
+        "Another editor changed the file during verification."
+      );
+      error.observed = actual;
+      throw error;
     }
-  } catch (err) {
-    failure = err;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function prepareChange(root, change) {
+  const { file, before, after } = change;
+  if (readSource(root, file) !== before) {
+    throw new RevisionChanged("Source changed before checkpoint.");
+  }
+  if (Buffer.byteLength(after) > limit || after.includes("\0")) {
+    throw new Error("Unsupported intended source.");
+  }
+  const executable =
+    // biome-ignore lint/suspicious/noBitwiseOperators: Preserve executable POSIX mode bits.
+    statSync(location(root, file)).mode & 0o111;
+  return { ...change, mode: executable ? "100755" : "100644" };
+}
+
+function verifyBatch(root, changes, field, message, ErrorType = Error) {
+  for (const change of changes) {
+    if (readSource(root, change.file) !== change[field]) {
+      throw new ErrorType(`${message} ${change.file}`);
+    }
+  }
+}
+
+export function replaceBatch(
+  root,
+  profile,
+  changes,
+  verifyRoot,
+  jobId,
+  historyDir,
+  verifyPlan
+) {
+  if (
+    !changes.length ||
+    new Set(changes.map((c) => c.file)).size !== changes.length
+  ) {
+    throw new Error("Invalid Studio write batch.");
+  }
+  verifyRoot();
+  const prepared = changes.map((change) => prepareChange(root, change));
+  const snapshot = checkpointBatch(root, profile, prepared, jobId, historyDir);
+  const { ref, dir } = snapshot;
+  const completed = [];
+  let started = false;
+  let writing;
+  try {
+    verifyRoot();
+    verifyPlan?.();
+    verifyBatch(
+      root,
+      changes,
+      "before",
+      "Source changed before writing",
+      RevisionChanged
+    );
+    for (const change of changes) {
+      writing = change.file;
+      writeSource(root, change, verifyRoot, () => {
+        started = true;
+      });
+      completed.push(change);
+    }
+    verifyBatch(
+      root,
+      changes,
+      "after",
+      "Another editor changed a file during the batch"
+    );
+  } catch (failure) {
+    if (!started) {
+      discard(snapshot);
+      throw failure;
+    }
+    // Roll back only members that were written and still match our output.
+    // Never overwrite a competing writer or hide an incomplete batch.
+    for (const { file, after, before } of completed.reverse()) {
+      try {
+        writeSource(root, { after: before, before: after, file }, verifyRoot);
+      } catch {
+        // The durable batch receipt keeps both byte images for recovery.
+      }
+    }
+    if (failure.observed !== undefined) {
+      try {
+        writeFileSync(join(dir, "observed"), failure.observed, { mode: 0o600 });
+      } catch {
+        // Evidence is best effort after a competing write.
+      }
+    }
+    const conflict = new Error(
+      `Check ${writing} before saving again. Recovery copies: ${dir}. ${failure.message}`
+    );
+    conflict.conflict = true;
+    throw conflict;
   }
   try {
-    if (fd !== undefined) {
-      closeSync(fd);
-    }
-  } catch (err) {
-    failure ??= err;
+    markComplete(dir);
+  } catch {
+    // A missing marker pins the recovery, including after a crash.
   }
-  if (!failure) {
-    try {
-      markComplete(dir);
-    } catch {
-      // A missing marker pins the recovery, including after a crash.
-    }
-    return ref;
-  }
-  if (!started) {
-    discard(snapshot);
-    throw failure;
-  }
-  // Never run an automatic fallback after any bytes may have changed.
-  const conflict = new Error(
-    `Check ${file} before saving again. Recovery copies: ${dir}. ${failure.message}`
-  );
-  conflict.conflict = true;
-  throw conflict;
+  return ref;
 }

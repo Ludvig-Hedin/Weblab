@@ -45,7 +45,7 @@ export interface ClassTarget {
         params: string,
         width: number,
     ) => boolean | undefined;
-    currentConvention?: 'webflow' | 'aria';
+    currentConvention?: 'webflow' | 'aria' | 'aria-page';
 }
 export const WEBFLOW_WIDTHS = [991, 767, 479] as const;
 export interface TextPatch {
@@ -89,7 +89,7 @@ function selectorParts(raw: string) {
     const nodes = list.first.nodes.filter((n) => n.type !== 'comment');
     const last = nodes.at(-1);
     let state: ClassState | undefined;
-    let currentConvention: 'webflow' | 'aria' | undefined;
+    let currentConvention: ClassTarget['currentConvention'];
     if (last?.type === 'class' && last.value === 'w--current') {
         currentConvention = 'webflow';
         state = 'current';
@@ -97,9 +97,9 @@ function selectorParts(raw: string) {
         last?.type === 'attribute' &&
         last.namespace === undefined &&
         keyword(last.attribute) === 'aria-current' &&
-        !last.operator
+        (!last.operator || (last.operator === '=' && last.value === 'page' && !last.insensitive))
     ) {
-        currentConvention = 'aria';
+        currentConvention = last.operator ? 'aria-page' : 'aria';
         state = 'current';
     } else if (last?.type === 'pseudo' && !last.nodes.length) {
         const name = keyword(last.value).slice(1);
@@ -370,7 +370,9 @@ export function editDeclaration(
                     target.state === 'current'
                         ? target.currentConvention === 'webflow'
                             ? '.w--current'
-                            : '[aria-current]'
+                            : target.currentConvention === 'aria-page'
+                              ? '[aria-current="page"]'
+                              : '[aria-current]'
                         : target.state
                           ? ':' + target.state
                           : '';

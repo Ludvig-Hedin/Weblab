@@ -246,6 +246,8 @@ class SiteRunner {
       ELECTRON_RUN_AS_NODE: "1",
       ...(studio
         ? {
+            WEBLAB_STUDIO_BREAKPOINT_DIRECTION:
+              site?.studioBreakpointDirection === "max" ? "max" : "min",
             WEBLAB_STUDIO_ENGINE: join(
               process.resourcesPath,
               "studio",
