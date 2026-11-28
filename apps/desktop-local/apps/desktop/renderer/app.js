@@ -12,6 +12,8 @@ if (api.studio) {
 let currentSite = null;
 let aiConnected = false;
 let connectReturnSite = null;
+let importingWebflow = false;
+const webflowFormAction = /^https?:\/\/(?:www\.)?webflow\.com\//i;
 
 function showAvailableUpdate(version) {
   const button = $("#update-available");
@@ -535,9 +537,11 @@ window.addEventListener("focus", () => {
 
 // Keep keyboard focus inside these dialogs and restore it when they close.
 document.addEventListener("keydown", (event) => {
-  const id = ["#folder-dialog", "#site-details-dialog"].find(
-    (selector) => !$(selector).hidden
-  );
+  const id = [
+    "#folder-dialog",
+    "#site-details-dialog",
+    "#webflow-report-dialog",
+  ].find((selector) => !$(selector).hidden);
   if (!id) {
     return;
   }
@@ -545,6 +549,8 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (id === "#folder-dialog") {
       closeFolderDialog();
+    } else if (id === "#webflow-report-dialog") {
+      $("#webflow-report-open").click();
     } else {
       closeSiteDetails();
     }
@@ -922,6 +928,118 @@ for (const button of $$('[data-action="clone"]')) {
 }
 for (const button of $$('[data-action="open-folder"]')) {
   button.addEventListener("click", openFolder);
+}
+
+function showWebflowReport(report) {
+  const list = $("#webflow-report-list");
+  list.replaceChildren();
+  const group = (heading, items) => {
+    if (!items.length) {
+      return;
+    }
+    const row = document.createElement("li");
+    const label = document.createElement("strong");
+    row.className = "webflow-report-row";
+    label.textContent = `${heading} (${items.length})`;
+    row.append(label);
+    for (const item of items) {
+      const detail = document.createElement("span");
+      detail.textContent = item;
+      row.append(detail);
+    }
+    list.append(row);
+  };
+  group(
+    "Pages imported",
+    report.pages.map(({ route }) => route)
+  );
+  group(
+    "Forms needing a destination",
+    report.forms
+      .filter(({ action }) => {
+        const target = action?.trim();
+        return (
+          !target || target.startsWith("#") || webflowFormAction.test(target)
+        );
+      })
+      .map(({ page, name, id }) => `${name || id || "Form"} on ${page}`)
+  );
+  group(
+    "CMS pages needing data",
+    report.pages
+      .filter(({ kind }) => kind === "cms-template")
+      .map(({ route }) => route)
+  );
+  const featureLabels = {
+    ecommerce: "E-commerce",
+    localization: "Localization",
+    memberships: "Memberships",
+  };
+  group(
+    "Refused features",
+    report.refused.map(
+      ({ feature, reason }) =>
+        `${featureLabels[feature] || "Export"}: ${reason}`
+    )
+  );
+  group(
+    "Missing assets",
+    report.missingAssets.map(({ path, source }) => `${path} in ${source}`)
+  );
+  group("Warnings", report.warnings);
+  openDialog("#webflow-report-dialog", "#webflow-report-open");
+}
+
+async function importWebflow() {
+  if (importingWebflow || $('[data-screen="dashboard"]').hidden) {
+    return;
+  }
+  importingWebflow = true;
+  dashError("");
+  $("[data-screen=loading] h1").textContent = "Importing from Webflow…";
+  $("#loading-step").textContent = "Choose a Webflow code export.";
+  show("loading");
+  $("#back").hidden = true;
+  let message;
+  try {
+    const result = await api.sites.importWebflow();
+    if (result.ok) {
+      currentSite = result.site;
+      showWebflowReport(result.report);
+      return;
+    }
+    ({ message } = result);
+  } catch {
+    message = "Studio couldn’t import this site.";
+  } finally {
+    importingWebflow = false;
+  }
+  await goDashboard();
+  dashError(message);
+}
+
+if (api.studio) {
+  for (const button of $$('[data-action="import-webflow"]')) {
+    button.hidden = false;
+    button.addEventListener("click", importWebflow);
+  }
+  $("#webflow-report-open").addEventListener("click", async () => {
+    const button = $("#webflow-report-open");
+    button.disabled = true;
+    try {
+      const result = await api.sites.finishWebflowImport();
+      if (result.ok) {
+        closeDialog("#webflow-report-dialog");
+        return;
+      }
+    } catch {
+      // The ready server can stop while the report is open.
+    } finally {
+      button.disabled = false;
+    }
+    closeDialog("#webflow-report-dialog");
+    startSite();
+  });
 }
 
 // Opening a site
@@ -1328,7 +1446,7 @@ $("#error-settings").addEventListener("click", () =>
 );
 
 api.site.onEvent((event) => {
-  if (!currentSite) {
+  if (!(currentSite || importingWebflow)) {
     return;
   }
   if (event.type === "progress") {
@@ -1339,6 +1457,9 @@ api.site.onEvent((event) => {
     setStatus("");
   }
   if (event.type === "error") {
+    if (!$("#webflow-report-dialog").hidden) {
+      closeDialog("#webflow-report-dialog");
+    }
     $("#error-message").textContent = event.message;
     $("#error-details").textContent = event.details || "";
     $(".details").open = false;

@@ -715,6 +715,27 @@ input::placeholder {
   margin-top: 6px;
 }
 
+#webflow-report-dialog .dialog {
+  width: min(480px, 90vw);
+  max-height: 85%;
+}
+#webflow-report-list {
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+#webflow-report-list > .webflow-report-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.webflow-report-row span {
+  color: var(--text-2);
+}
+
 /* Error details */
 .details {
   width: 100%;

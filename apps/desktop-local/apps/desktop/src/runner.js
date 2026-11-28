@@ -64,7 +64,7 @@ class SiteRunner {
   }
 
   /** `fresh` clears the site's build cache first, which a crashed start can leave broken. */
-  async open(requestedSite, { fresh = false } = {}) {
+  async open(requestedSite, { beforeReady, fresh = false } = {}) {
     await this.stop();
     this.token += 1;
     const { token } = this;
@@ -105,6 +105,12 @@ class SiteRunner {
       const url = await this.startCli(site.path, current, site.entry, site);
       if (!current()) {
         return;
+      }
+      if (beforeReady) {
+        await beforeReady(current);
+        if (!current()) {
+          return;
+        }
       }
       this.onEvent({ step: "Opening the editor…", type: "progress" });
       this.onEvent({ siteUrl: this.siteUrl, type: "ready", url });
@@ -184,9 +190,11 @@ class SiteRunner {
       });
       this.install = child;
       let packages = 0;
+      let diskFull = false;
       const onData = (chunk) => {
         const text = chunk.toString();
         this.appendLog(text);
+        diskFull ||= studio && installDiskError.test(text);
         const added = text.match(/^\s*\+ /gm);
         if (added) {
           packages += added.length;
@@ -207,7 +215,13 @@ class SiteRunner {
         if (code === 0) {
           resolve();
         } else {
-          reject(new Friendly("Weblab couldn’t install what your site needs."));
+          reject(
+            new Friendly(
+              diskFull
+                ? "The disk is full. Free up space and try again."
+                : "Weblab couldn’t install what your site needs."
+            )
+          );
         }
       });
     });
@@ -253,6 +267,10 @@ class SiteRunner {
               "studio",
               "planner.mjs"
             ),
+            WEBLAB_STUDIO_FRAME_PROJECT: site?.studioFrameWidths ? site.id : "",
+            WEBLAB_STUDIO_FRAME_WIDTHS: Array.isArray(site?.studioFrameWidths)
+              ? site.studioFrameWidths.join(",")
+              : "",
             WEBLAB_STUDIO_HISTORY: join(
               require("electron").app.getPath("userData"),
               "history"
@@ -524,8 +542,12 @@ function reservePort() {
 }
 
 class Friendly extends Error {}
+const installDiskError = /ENOSPC|EDQUOT|no space left on device/i;
 
 function startupMessage(error) {
+  if (studio && (error.code === "ENOSPC" || error.code === "EDQUOT")) {
+    return "The disk is full. Free up space and try again.";
+  }
   return error instanceof Friendly || error.code === "source-unavailable"
     ? error.message
     : "Something went wrong while starting your site.";

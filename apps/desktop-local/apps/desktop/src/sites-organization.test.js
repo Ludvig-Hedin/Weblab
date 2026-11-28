@@ -128,6 +128,42 @@ test("opening an existing mobile-first project keeps its original breakpoint dir
   );
 });
 
+test("a Webflow project is registered only after its first startup", async () => {
+  const pending = sites.beginWebflowImport({
+    name: "Agency",
+    path: root,
+    widths: [1440, 991, 767, 479],
+  });
+  expect(await sites.list()).toEqual([]);
+  expect(await sites.verified(pending.site.id)).toMatchObject({
+    studioBreakpointDirection: "max",
+    studioFrameWidths: [1440, 991, 767, 479],
+  });
+  await pending.commit(() => true);
+  pending.dispose();
+  expect(store().sites).toEqual([pending.site]);
+  expect(await sites.verified(pending.site.id)).toMatchObject(pending.site);
+});
+
+test("a cancelled Webflow startup leaves the Sites registry and source tracking empty", async () => {
+  const pending = sites.beginWebflowImport({
+    name: "Agency",
+    path: root,
+    widths: [1440],
+  });
+  const current = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  await expect(pending.commit(current)).rejects.toThrow();
+  pending.dispose();
+  expect(await sites.list()).toEqual([]);
+  const tracking = JSON.parse(
+    fs.readFileSync(
+      path.join(userData, "source-tracking/source-locations.json"),
+      "utf8"
+    )
+  );
+  expect(tracking.locations).toEqual({});
+});
+
 test("creating a Studio project keeps desktop as the base", async () => {
   const template = path.join(fixture, "template");
   makeProject(template);

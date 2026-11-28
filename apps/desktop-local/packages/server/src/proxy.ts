@@ -265,6 +265,7 @@ export interface ProxyDeps {
    */
   projectRoot?: string;
   studioContextModule?: string;
+  studioFrames?: AirshipWindowConfig["studioFrames"];
   targetHost: string;
   targetPort: number;
   wsPath: string;
@@ -401,12 +402,21 @@ function handleHttp(
       // or a redirect; only a real HTML page becomes the canvas.
       if (mode === "shell") {
         proxyRes.resume();
+        // The initial import window opens on Canvas even if another site on
+        // this port left the shared surface cookie set to Inline.
+        const initialStudioCanvas =
+          deps.studioFrames &&
+          new URL(req.url ?? "/", "http://localhost").searchParams.get(
+            AIRSHIP_MODE_PARAM
+          ) === "shell";
         const body = shellHtml({
           mode,
           pathname: appPathname(req),
-          surface:
-            readSurfaceCookie(req.headers.cookie) ??
-            modeToSurface(deps.defaultMode),
+          studioFrames: deps.studioFrames,
+          surface: initialStudioCanvas
+            ? "canvas"
+            : (readSurfaceCookie(req.headers.cookie) ??
+              modeToSurface(deps.defaultMode)),
           wsPath: deps.wsPath,
         });
         res.writeHead(status, {

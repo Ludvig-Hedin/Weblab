@@ -18,7 +18,17 @@ afterEach(() => {
   }
 });
 
-function setup({ connected = false, authFailure = false } = {}) {
+function setup({
+  connected = false,
+  authFailure = false,
+  studio = false,
+  importResult,
+}: {
+  authFailure?: boolean;
+  connected?: boolean;
+  importResult?: unknown;
+  studio?: boolean;
+} = {}) {
   const window = new Window({
     settings: {
       disableJavaScriptEvaluation: true,
@@ -39,13 +49,18 @@ function setup({ connected = false, authFailure = false } = {}) {
     "settings.get": () => [],
     "settings.needed": () => false,
     "site.open": () => ({ ok: true }),
+    "sites.finishWebflowImport": () => ({ ok: true }),
+    "sites.importWebflow": () => importResult,
     "sites.list": () => [],
   };
   window.weblab = new Proxy(
     {},
     {
-      get: (_target, service: string) =>
-        new Proxy(
+      get: (_target, service: string) => {
+        if (service === "studio") {
+          return studio;
+        }
+        return new Proxy(
           {},
           {
             get:
@@ -63,7 +78,8 @@ function setup({ connected = false, authFailure = false } = {}) {
                 return Promise.resolve(responses[name]?.());
               },
           }
-        ),
+        );
+      },
     }
   );
   runInContext(
@@ -105,6 +121,59 @@ test("a disconnected user can open sites without starting an AI login", async ()
   await app.openSite();
   expect(app.shown("editor")).toBe(true);
   expect(app.calls.some((call) => call.name === "site.open")).toBe(true);
+});
+
+test("only Studio shows the Webflow import action", async () => {
+  const publicApp = setup({ connected: true });
+  const studioApp = setup({ connected: true, studio: true });
+  await flush();
+  const action = '[data-action="import-webflow"]';
+  expect(publicApp.document.querySelector(action).hidden).toBe(true);
+  expect(studioApp.document.querySelector(action).hidden).toBe(false);
+});
+
+test("Studio displays the import report before revealing the editor", async () => {
+  const app = setup({
+    connected: true,
+    importResult: {
+      ok: true,
+      report: {
+        forms: [
+          { name: "Contact", page: "/" },
+          { action: "/api/send", name: "Working" },
+        ],
+        missingAssets: [{ path: "hero.png", source: "index.html" }],
+        pages: [
+          { kind: "page", route: "/" },
+          { kind: "cms-template", route: "/detail_news" },
+        ],
+        refused: [],
+        warnings: ["index.html: Skipped the onclick attribute."],
+      },
+      site: { id: "agency", name: "Agency", path: "/local/agency" },
+    },
+    studio: true,
+  });
+  await flush();
+  app.document.querySelector('[data-action="import-webflow"]').click();
+  await flush();
+  const panel = app.document.getElementById("webflow-report-dialog");
+  expect(panel.hidden).toBe(false);
+  expect(panel.textContent).toContain("Contact on /");
+  expect(panel.textContent).toContain("/detail_news");
+  expect(panel.textContent).toContain("hero.png in index.html");
+  expect(panel.textContent).toContain("Skipped the onclick attribute.");
+  expect(panel.textContent).not.toContain("Refused features");
+  expect(panel.textContent).not.toContain("Working");
+  expect(app.shown("editor")).toBe(false);
+  app.click("webflow-report-open");
+  await flush();
+  expect(
+    app.calls.some((call) => call.name === "sites.finishWebflowImport")
+  ).toBe(true);
+  app.event("site.onEvent", { type: "ready" });
+  expect(panel.hidden).toBe(true);
+  expect(app.shown("editor")).toBe(true);
 });
 
 test("connect can be opened from a live editor and skipped without restarting the site", async () => {

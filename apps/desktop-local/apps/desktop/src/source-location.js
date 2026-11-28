@@ -663,6 +663,20 @@ function createSourceLocations({ base, bookmark = nativeBookmark() }) {
         return locationResult(confirmed);
       });
     },
+    async discardCapture(siteId, captured) {
+      requireId(siteId);
+      return await locked(async (state) => {
+        const record = state.locations[siteId];
+        if (
+          record?.generation === 1 &&
+          record.sourcePath === captured.sourcePath &&
+          equalIdentity(record.identity, captured.identity)
+        ) {
+          delete state.locations[siteId];
+          await write(state);
+        }
+      });
+    },
     async findByPath(candidatePath, activeSiteIds) {
       if (
         activeSiteIds !== undefined &&

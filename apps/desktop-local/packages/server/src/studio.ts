@@ -68,6 +68,21 @@ const presets = {
   ],
 } as const;
 
+const projectUuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+function studioFrames(projectId = "", widths = "") {
+  const dimensions = widths.split(",").map(Number);
+  if (
+    projectUuid.test(projectId) &&
+    dimensions.length <= 8 &&
+    dimensions.every(
+      (width) => Number.isInteger(width) && width >= 100 && width <= 4096
+    )
+  ) {
+    return { projectId, widths: [...new Set(dimensions)] };
+  }
+}
+
 export function studioBreakpoint(
   direction: StudioDirection,
   frameWidth: number
@@ -156,6 +171,10 @@ export async function loadStudio(root: string, verify: () => void) {
         await handle.close();
       }
     },
+    frames: studioFrames(
+      process.env.WEBLAB_STUDIO_FRAME_PROJECT,
+      process.env.WEBLAB_STUDIO_FRAME_WIDTHS
+    ),
     listClasses() {
       if (!engine) {
         throw new Error("Studio's local class engine is unavailable.");

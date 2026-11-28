@@ -2,7 +2,7 @@
 
 From the dashboard, **Open file or folder** accepts a plain `.html` file or a website folder with a `package.json` dev script. For HTML, Weblab copies the file and its linked local web assets into a separate folder in Documents/Weblab, then edits that copy. The client's original stays untouched. Keep the assets beside the HTML file in the relative layout the page expects. Data files and files loaded dynamically by scripts may need to be added to the imported folder by hand.
 
-For a Next.js or other app project, choose its folder. A live URL alone has no local source for Weblab to save edits to. For a ZIP export, unpack it first, then choose its HTML file or project folder. Images, PDFs, and design mockups can guide a new build, but they are not editable HTML.
+For a Next.js or other app project, choose its folder. A live URL alone has no local source for Weblab to save edits to. Studio can import Webflow code ZIPs directly. For other ZIP exports, unpack them first, then choose the HTML file or project folder. Images, PDFs, and design mockups can guide a new build, but they are not editable HTML.
 
 ## Work in more than one website
 
@@ -26,6 +26,42 @@ to `~/Documents/Weblab Studio`. Opening an existing Next.js folder selects
 that folder for editing. Each app takes an Electron single-instance lock in
 its own profile. Studio reserves ports 4500–4899 for the site and editor.
 Public Weblab uses 4100–4499. Studio update checks are disabled.
+
+### Import a Webflow code export
+
+In Sites, choose **Import from Webflow**, select the ZIP, and choose the parent
+folder. Studio creates a new Next.js folder named after the export and uses
+its normal project setup to install dependencies and start the dev server.
+After startup, the report lists imported pages, forms that need a destination,
+CMS templates that need data, missing assets, and converter warnings. Studio
+also saves it in the project as `weblab-import-report.json`.
+
+The Canvas starts at 1440 px and adds 991, 767, 479, 1280, and 1920 px frames.
+The site uses desktop-first editing with maximum-width breakpoints at 991,
+767, and 479 px. These defaults apply when the Canvas has no saved layout.
+
+Studio accepts ZIPs up to 64 MiB compressed, 128 MiB expanded, 32 MiB per
+entry, and 5,000 entries. Extraction and conversion run in a separate worker
+with a 60-second timeout and a 256 MiB V8 old-generation heap limit. Generated
+files are limited to 256 MiB, including up to 1 MiB for the report. Closing the
+import window or quitting stops the worker and clears its staging folder.
+Exports need a Webflow `index.html` at the root or
+in a single wrapper folder. E-commerce, memberships, and localization are
+refused before any project folder is created. An existing destination is
+left intact. Failed setup removes the folder created by that import. The
+generated site runs the exported browser scripts and can load external URLs.
+
+Studio bundles the converter source tree `28e37eef5737d406d1fcc1f010f49acf8ccfbb88`
+from commit `ac2d4910c11f49ca366ee76bdae0676b20a3af89` into
+`studio/webflow-import.mjs`. The tree pin works after a squash merge. The
+build resolves converter dependencies from the root workspace and yauzl 3.4.0
+from Studio's own `studio-runtime` manifest. Install the root and desktop
+workspaces' dependencies and run `bun install --no-save` inside
+`studio-runtime` before building Studio. Run `bun run test:webflow` from the
+desktop package to check the bundle, generated Next.js types, and ZIP fixtures
+without opening Studio.
+
+### Style and class writes
 
 Studio's write protocol supports a single style change at a breakpoint and
 state. The default target is the attached CSS class or combo. **Only this
