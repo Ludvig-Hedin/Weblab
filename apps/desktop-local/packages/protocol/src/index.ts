@@ -209,6 +209,25 @@ export const StyleChangeSchema = z.object({
 });
 export type StyleChange = z.infer<typeof StyleChangeSchema>;
 
+const StudioSnapshotSchema = z.object({
+  classes: z.array(z.string()),
+  documentId: z.string().min(1),
+  domRevision: z.string().min(1),
+  runtimeId: z.string().min(1),
+  sourceId: z.string().nullable(),
+  state: z.literal("base"),
+  stylesheetRevision: z.string().regex(/^[a-f0-9]{64}$/),
+  treeScope: z.literal("document"),
+  viewportWidth: z.number().positive(),
+});
+export type StudioSnapshot = z.infer<typeof StudioSnapshotSchema>;
+const StudioElementContextSchema = z.object({
+  key: StudioSnapshotSchema,
+  matches: z.record(z.string(), z.boolean()),
+  scopedMatches: z.record(z.string(), z.boolean()),
+});
+export type StudioElementContext = z.infer<typeof StudioElementContextSchema>;
+
 export const VisualEditTargetSchema = z.object({
   changes: z.array(StyleChangeSchema).min(1),
   element: ElementContextSchema,
@@ -222,6 +241,7 @@ export const VisualEditTargetSchema = z.object({
   source: SourceLocationSchema.nullable().default(null),
   /** The interaction state being edited. Absent means the default state. */
   state: PseudoStateSchema.optional(),
+  studioSnapshot: StudioSnapshotSchema.optional(),
 });
 export type VisualEditTarget = z.infer<typeof VisualEditTargetSchema>;
 
@@ -907,6 +927,7 @@ export type ServerEvent =
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({
     element: ElementContextSchema,
+    elementContext: StudioElementContextSchema.optional(),
     sheets: z
       .array(
         z.object({ css: z.string().max(256_000), path: z.string().optional() })

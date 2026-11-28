@@ -1,6 +1,6 @@
 // Capture evidence before inspector styles are applied. Browsers may deny access
 // to external sheets; in that case the agent handles the edit.
-export function studioStyles(node: Element) {
+export function studioStyles(node: Element, readingSave = false) {
   const doc = node.ownerDocument;
   const sheets: { path?: string; css: string }[] = [];
   let utility: string | undefined;
@@ -42,7 +42,7 @@ export function studioStyles(node: Element) {
     if (
       node.getRootNode() !== doc ||
       doc.adoptedStyleSheets.length ||
-      node.hasAttribute("style")
+      (!readingSave && node.hasAttribute("style"))
     ) {
       return {};
     }
