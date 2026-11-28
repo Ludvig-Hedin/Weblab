@@ -145,6 +145,10 @@ test("retention keeps the newest fifty, all recent checkpoints and unresolved re
   // Seed cheap refs to one real snapshot. The first is an interrupted or conflicting operation.
   for (const [index, id] of ids.entries()) {
     mkdirSync(join(recovery, id));
+    writeFileSync(
+      join(recovery, id, "source.json"),
+      JSON.stringify(index === 2 ? { file: "legacy.tsx" } : { undoJobId: null })
+    );
     if (index > 0) {
       writeFileSync(join(recovery, id, "complete"), "");
     }
@@ -162,14 +166,13 @@ test("retention keeps the newest fifty, all recent checkpoints and unresolved re
     "--format=%(refname)",
     prefix,
   ]).split("\n");
-  assert.equal(refs.length, 52);
+  assert.equal(refs.length, 53);
+  assert.ok(refs.includes(prefix + ids[2]));
   assert.ok(refs.includes(prefix + ids[1]));
   assert.ok(refs.includes(prefix + ids[0]));
   assert.ok(existsSync(join(recovery, ids[0])));
-  for (const id of ids.slice(2, 4)) {
-    assert.ok(!refs.includes(prefix + id));
-    assert.ok(!existsSync(join(recovery, id)));
-  }
+  assert.ok(!refs.includes(prefix + ids[3]));
+  assert.ok(!existsSync(join(recovery, ids[3])));
   // Once more than fifty are newer than a week, every recent ref stays.
   const recentIds = Array.from(
     { length: 52 },
@@ -177,6 +180,10 @@ test("retention keeps the newest fifty, all recent checkpoints and unresolved re
   );
   for (const id of recentIds) {
     mkdirSync(join(recovery, id));
+    writeFileSync(
+      join(recovery, id, "source.json"),
+      JSON.stringify({ undoJobId: null })
+    );
     writeFileSync(join(recovery, id, "complete"), "");
   }
   git(
@@ -191,6 +198,6 @@ test("retention keeps the newest fifty, all recent checkpoints and unresolved re
     "--format=%(refname)",
     prefix,
   ]).split("\n");
-  assert.equal(remaining.length, 57);
+  assert.equal(remaining.length, 58);
   assert.ok(recentIds.every((id) => remaining.includes(prefix + id)));
 });

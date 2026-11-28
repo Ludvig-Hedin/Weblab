@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
+import fs, {
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -14,9 +14,10 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import {
@@ -25,6 +26,7 @@ import {
   verifyRuntimeId,
 } from "../../../apps/desktop/.runtime/studio/context.mjs";
 import { startServer } from "../dist/index.js";
+import { replace } from "./files.mjs";
 
 const recoveredHistory = /history.*recovery/i;
 const checkpointRef = /^refs\/weblab-studio\/checkpoints\//;
@@ -243,6 +245,80 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     assert.equal((await next("undo:result")).ok, false);
     assert.equal(readFileSync(join(cwd, cssFile), "utf8"), newer);
     assert.equal(readdirSync(join(profile, "recovery", projectKey)).length, 3);
+    // Both receipt writes fail after the source is committed. Restart with
+    // only the raw pre-image and then force a real retention pass.
+    const originalWrite = fs.writeFileSync;
+    const fault = mock.method(fs, "writeFileSync", (path, ...args) => {
+      if (
+        String(path).endsWith("undo-receipt.json") ||
+        String(path).startsWith(`${process.env.WEBLAB_STUDIO_HISTORY}/`)
+      ) {
+        throw new Error("Fixture storage full");
+      }
+      return originalWrite(path, ...args);
+    });
+    syncBuiltinESMExports();
+    let failedReceipt;
+    try {
+      send({
+        request: {
+          visualChanges: [
+            {
+              ...select([]),
+              changes: [{ from: "flex", property: "display", to: "grid" }],
+            },
+          ],
+        },
+        type: "edit",
+      });
+      failedReceipt = (await next("job:done")).bundle;
+      assert.ok(failedReceipt.summary.includes("could not be listed"));
+    } finally {
+      fault.mock.restore();
+      syncBuiltinESMExports();
+    }
+    ws.terminate();
+    await server.close();
+    const recovery = join(profile, "recovery", projectKey);
+    // Advance the retention horizon and create fifty newer recovery entries.
+    const now = Date.now();
+    const future = now + 8 * 24 * 60 * 60 * 1000;
+    for (let n = 0; n < 50; n += 1) {
+      mkdirSync(join(recovery, `${future - n}-${randomUUID()}`));
+    }
+    const clock = mock.method(Date, "now", () => future);
+    try {
+      replace(
+        cwd,
+        profile,
+        cssFile,
+        newer,
+        `${newer}/* next batch */`,
+        () => undefined
+      );
+    } finally {
+      clock.mock.restore();
+    }
+    for (const ref of [
+      bundle.checkpointId,
+      cssDone.bundle.checkpointId,
+      failedReceipt.checkpointId,
+    ]) {
+      git(["--git-dir", privateGit, "show-ref", "--verify", ref]);
+    }
+    assert.equal(
+      git([
+        "--git-dir",
+        privateGit,
+        "show",
+        `${failedReceipt.checkpointId}:${file}`,
+      ]),
+      src
+    );
+    await open();
+    send({ jobId: failedReceipt.jobId, type: "undo" });
+    assert.equal((await next("undo:result")).ok, true);
+    assert.equal(readFileSync(join(cwd, file), "utf8"), src);
   } finally {
     ws?.terminate();
     await server?.close();

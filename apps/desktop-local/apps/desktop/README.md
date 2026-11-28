@@ -73,7 +73,10 @@ Each direct Save batch or Undo creates one checkpoint under
 the project's HEAD tree with the touched file's exact pre-image. The project's
 own history, refs and mirror pushes exclude these snapshots. Studio keeps the
 latest 50 plus all checkpoints from the past seven days. It also keeps unresolved
-conflicts and fallback Undo receipts. Studio stores both byte images in
+conflicts and checkpoints referenced by Save jobs. Studio records the job ID
+before changing the file, so the reference survives even if both history writes
+fail. Earlier records without explicit ownership stay pinned. Completed Undo
+operations create no new job reference and age out normally. Studio stores both byte images in
 `recovery/<device>-<inode>/` in its profile. If normal history is unwritable,
 the completed job reports its recovery location and Undo works after reopening.
 The project needs an existing Git commit. A recovery copy on the Mac's

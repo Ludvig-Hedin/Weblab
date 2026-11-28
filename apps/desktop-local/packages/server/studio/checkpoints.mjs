@@ -70,6 +70,23 @@ function git(cwd, args, input, extraEnv) {
   }).trimEnd();
 }
 
+// A Save job can use raw recovery by ID even if neither history write succeeds.
+// Legacy records without an explicit owner field cannot prove they are free.
+function unreferenced(dir) {
+  if (
+    !existsSync(join(dir, "complete")) ||
+    existsSync(join(dir, "undo-receipt.json"))
+  ) {
+    return false;
+  }
+  try {
+    const record = JSON.parse(readFileSync(join(dir, "source.json"), "utf8"));
+    return record.undoJobId === null;
+  } catch {
+    return false;
+  }
+}
+
 // The project turn lock covers this per-project bare repository as well.
 // An incomplete record can be crash or conflict evidence. Keep it indefinitely.
 function prune(store, recovery) {
@@ -82,9 +99,7 @@ function prune(store, recovery) {
     .slice(50)
     .filter(
       (id) =>
-        Number(id.slice(0, 13)) < cutoff &&
-        existsSync(join(recovery, id, "complete")) &&
-        !existsSync(join(recovery, id, "undo-receipt.json"))
+        Number(id.slice(0, 13)) < cutoff && unreferenced(join(recovery, id))
     );
   if (!expired.length) {
     return;
@@ -107,8 +122,9 @@ export function checkpoint(
   before,
   after,
   mode,
-  jobId = randomUUID()
+  undoJobId = null
 ) {
+  const jobId = undoJobId ?? randomUUID();
   if (!jobUuid.test(jobId)) {
     throw new Error("Invalid Studio job ID.");
   }
@@ -169,10 +185,14 @@ export function checkpoint(
       throw new Error("Recovery copy verification failed.");
     }
     writeFileSync(join(dir, "intended"), after, { flush: true, mode: 0o600 });
-    writeFileSync(join(dir, "source.json"), JSON.stringify({ file, root }), {
-      flush: true,
-      mode: 0o600,
-    });
+    writeFileSync(
+      join(dir, "source.json"),
+      JSON.stringify({ file, root, undoJobId }),
+      {
+        flush: true,
+        mode: 0o600,
+      }
+    );
     git(store, ["read-tree", head], undefined, env);
     const blob = git(store, ["hash-object", "-w", "--stdin"], before);
     git(
