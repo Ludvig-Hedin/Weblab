@@ -37,10 +37,14 @@ When the declaration loses or the effect is unknown, Save writes the change
 and shows **May be overridden here**, naming the competing rule when available.
 Unsupported targets use the agent and show the reason. The build reads the class engine directly from
 `packages/parser/src/classes` at Git commit
-`003da0f3cfda90305c6baa3c5b5980051b782522` (PR #29). A shallow checkout
-needs that object, obtainable with `git fetch origin pull/29/head`. The build
+`77e4a9571900cb97217b2241f042d5297014f182` (the merge of PR #29 on main). A shallow checkout
+needs that commit, obtainable with `git fetch origin 77e4a9571900cb97217b2241f042d5297014f182`. The build
 bundles parser dependencies for Node and ships the result in
-`Contents/Resources/studio/planner.mjs`. To update the pin, change the SHA in
+`Contents/Resources/studio/planner.mjs`. Its browser helper, `context.mjs`,
+captures selector matches for the individual rendered element. Save reads a
+fresh selection key. A change of instance, DOM revision or stylesheet makes
+the cascade result uncertain. After a utility replacement, matches based on the
+previous class list cannot establish the winning rule. To update the pin, change the SHA in
 `packages/server/studio/build.mjs` and run the bundled planner fixture.
 
 From a clean checkout on macOS, run these commands from `apps/desktop-local`.
@@ -52,7 +56,7 @@ bun run turbo run build --filter=@airship/server --concurrency=1
 cd packages/server
 bun test ./studio/lock.fixture.mjs
 bun studio/build.mjs
-node --test studio/planner.fixture.mjs studio/review.fixture.mjs studio/checkpoints.fixture.mjs studio/save.fixture.mjs
+node --test studio/planner.fixture.mjs studio/context.fixture.mjs studio/review.fixture.mjs studio/checkpoints.fixture.mjs studio/save.fixture.mjs
 bun x vitest run --config studio/vitest.config.mjs
 ```
 
