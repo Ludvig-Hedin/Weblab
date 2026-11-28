@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -17,7 +18,7 @@ interface MenuItem {
   submenu?: MenuItem[];
 }
 
-async function harness(studio = false) {
+async function harness(studio = false, profile = "/isolated/app-data") {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const sites = new Map<string, { id: string; path: string; name: string }>();
   const runners: { site: string | null; stops: number }[] = [];
@@ -84,7 +85,7 @@ async function harness(studio = false) {
   const app = Object.assign(new EventEmitter(), {
     dock: { setIcon() {} },
     exit() {},
-    getPath: () => "/isolated/app-data",
+    getPath: () => profile,
     isPackaged: false,
     isReady: () => ready,
     quit: vi.fn(),
@@ -423,5 +424,26 @@ test("Studio selects its own profile before opening a window", async () => {
       key,
       "/isolated/app-data/Weblab Studio"
     );
+  }
+});
+
+test("Save through agent is off by default and persists in the isolated Studio profile", async () => {
+  const profile = fs.mkdtempSync(path.join(tmpdir(), "studio-setting-"));
+  try {
+    const first = await harness(true, profile);
+    const set = first.handlers.get("studio:agent-save");
+    const sender = { sender: first.windows[0].webContents };
+    expect(set?.(sender)).toBe(false);
+    expect(set?.(sender, true)).toBe(true);
+    const reopened = await harness(true, profile);
+    const read = reopened.handlers.get("studio:agent-save");
+    const dashboard = { sender: reopened.windows[0].webContents };
+    expect(read?.(dashboard)).toBe(true);
+    expect(() => read?.({ sender: {} }, false)).toThrow();
+    expect(read?.(dashboard, false)).toBe(false);
+    const publicApp = await harness(false, profile);
+    expect(publicApp.handlers.has("studio:agent-save")).toBe(false);
+  } finally {
+    fs.rmSync(profile, { force: true, recursive: true });
   }
 });

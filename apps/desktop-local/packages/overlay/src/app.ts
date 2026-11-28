@@ -120,6 +120,7 @@ import {
   wrapPaletteRows,
 } from "./structure-palette";
 import { type StructureRecord, StructureSet } from "./structure-set";
+import { studioStyles } from "./studio-preview";
 import { injectStyles } from "./styles";
 import { MIN_DOCK_H, MIN_DOCK_W } from "./styles/const";
 import { InlineResolver, type Surface, type SurfaceResolver } from "./surface";
@@ -816,6 +817,7 @@ export class AirshipApp {
   /** Jobs the daemon reports as running, told to the desktop top bar. */
   private runningJobs = new Set<string>();
 
+  private studio = false;
   private selected: Selection | null = null;
   private images: ImageInput[] = [];
   /**
@@ -4319,8 +4321,22 @@ export class AirshipApp {
 
   // -- Selection / edit mode -------------------------------------------------
 
+  private captureStudioPreview(sel: Selection): void {
+    if (!(this.studio && sel.source)) {
+      return;
+    }
+    sel.source = { ...sel.source, studioPreview: crypto.randomUUID() };
+    this.socket.send({
+      element: sel.element,
+      source: sel.source,
+      type: "studio:preview",
+      ...studioStyles(sel.node),
+    });
+  }
+
   private onSelected(sel: Selection): void {
     this.selected = sel;
+    this.captureStudioPreview(sel);
     // First: a selection outside the open component leaves it, and the panel
     // below must render for the level the selection is actually at.
     this.components.onSelected(sel);
@@ -5595,6 +5611,10 @@ export class AirshipApp {
   private onEvent(ev: ServerEvent): void {
     switch (ev.type) {
       case "hello":
+        this.studio = Boolean(ev.studio);
+        if (this.selected) {
+          this.captureStudioPreview(this.selected);
+        }
         // The daemon's `--agent` is the resting default, and it seeds the
         // picker only when nothing has been stored.
         //

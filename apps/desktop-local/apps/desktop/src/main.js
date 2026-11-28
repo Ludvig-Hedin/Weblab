@@ -1020,6 +1020,22 @@ function registerIpc() {
   });
 
   // Every settings operation uses the same checked source as opening/publishing.
+  if (studio) {
+    const fs = require("node:fs");
+    const pref = join(app.getPath("userData"), "save-through-agent");
+    ipcMain.handle("studio:agent-save", (event, enabled) => {
+      if (!fromDashboard(event)) {
+        throw new Error("Open Settings in Studio.");
+      }
+      if (enabled === true) {
+        fs.writeFileSync(pref, "", { mode: 0o600 });
+      }
+      if (enabled === false) {
+        fs.rmSync(pref, { force: true });
+      }
+      return fs.existsSync(pref);
+    });
+  }
   ipcMain.handle("settings:get", async (event, id) => {
     if (!fromDashboard(event)) {
       return [];

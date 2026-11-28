@@ -143,6 +143,7 @@ contextBridge.exposeInMainWorld("weblab", {
     upload: (options) => ipcRenderer.invoke("publish:upload", options),
   },
   settings: {
+    agentSave: (enabled) => ipcRenderer.invoke("studio:agent-save", enabled),
     get: (id) => ipcRenderer.invoke("settings:get", id),
     needed: (id) => ipcRenderer.invoke("settings:needed", id),
     save: (id, answers) => ipcRenderer.invoke("settings:save", id, answers),

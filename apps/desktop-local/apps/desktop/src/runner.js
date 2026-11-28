@@ -243,6 +243,11 @@ class SiteRunner {
       ELECTRON_RUN_AS_NODE: "1",
       ...(require("../package.json").weblabFlavor === "studio"
         ? {
+            WEBLAB_STUDIO_ENGINE: join(
+              process.resourcesPath,
+              "studio",
+              "planner.mjs"
+            ),
             WEBLAB_STUDIO_HISTORY: join(
               require("electron").app.getPath("userData"),
               "history"

@@ -25,9 +25,12 @@ history in `~/Library/Application Support/Weblab Studio`. New project copies go
 to `~/Documents/Weblab Studio`. Opening an existing Next.js folder selects
 that folder for editing. Studio update checks are disabled.
 
-Studio includes a read-only patch planner for one static JSX display utility
-or one existing base-class CSS declaration. The CSS planner needs the full
-ordered stylesheet context. The build reads the class engine directly from
+Studio saves a single supported base-style change directly by default. Site
+settings → **Save through agent** restores the agent path across Studio windows.
+The first targets are a static Tailwind JSX display utility with one observed
+winning rule and an existing class declaration in a single same-origin CSS
+file served from the Next project's `public` directory. The browser rules must
+match that file. Other edits use the agent and show the reason. The build reads the class engine directly from
 `packages/parser/src/classes` at Git commit
 `003da0f3cfda90305c6baa3c5b5980051b782522` (PR #29). A shallow checkout
 needs that object, obtainable with `git fetch origin pull/29/head`. The build
@@ -35,12 +38,28 @@ bundles parser dependencies for Node and ships the result in
 `Contents/Resources/studio/planner.mjs`. To update the pin, change the SHA in
 `packages/server/studio/build.mjs` and run the bundled planner fixture.
 
-From `apps/desktop-local`, run `bun packages/server/studio/build.mjs` and
-`node --test packages/server/studio/planner.fixture.mjs`. On macOS, run
-`python3 apps/desktop/scripts/studio/swap-counterexample.py` to exercise
-two rejected approaches to concurrent writes on disposable files.
+From `apps/desktop-local/packages/server`, build the workspace packages and
+run `bun studio/build.mjs`, `node --test studio/planner.fixture.mjs studio/save.fixture.mjs`,
+and `bun x vitest run --config studio/vitest.config.mjs` on macOS.
 
-Visual Save uses the existing agent. A separate process can finish writing
-after a final hash check and before a truncate. A backup of the earlier bytes
-and a successful read-back both miss that save. An atomic swap can move a
-still-open file into recovery and leave its newer contents off the live path.
+Studio serializes its own agent turns, direct saves, token writes and Undo
+across daemons for the same project and Studio profile. Each direct write
+observes a two-second quiet window, compares the preview with current source
+and replans an unambiguous edit. Before writing, it stores the previous and
+intended bytes in the Studio profile's `recovery` folder and creates a Git
+commit under `refs/weblab-studio/checkpoints/`. The checkpoint is HEAD plus
+the touched file's exact pre-image. The user's index and branch stay intact.
+The project needs an existing Git commit. A recovery copy on the Mac's
+internal drive can be on a different volume from the project.
+
+Studio rechecks the current hash on an open descriptor, writes in place, fsyncs
+and verifies the live file. Direct Undo checks the saved after-state and
+follows the same backup and write path. If verification fails after writing
+starts, the job reports a conflict and identifies the recovery copies.
+
+**Known terminal-writer window.** An independent writer can finish between
+the final hash check and Studio's truncate. Its intervening bytes can be lost
+silently even when read-back succeeds. The pre-image and checkpoint capture
+only what Studio saw. The macOS fixture in
+`apps/desktop/scripts/studio/swap-counterexample.py` demonstrates that case
+for Save and Undo and the separate failure of unconditional swap rollback.
