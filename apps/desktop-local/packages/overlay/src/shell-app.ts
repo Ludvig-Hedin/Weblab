@@ -428,6 +428,8 @@ class CanvasStage implements Stage {
   private studioApi?: StudioCanvas;
   /** Side by side, and which frame is large in it. */
   private studioSide: { activeId: string } | null = null;
+  /** The frame the breakpoint switcher last brought into view. */
+  private studioFocus: string | null = null;
 
   private buildStudioApi(): StudioCanvas {
     const { frames, canvas } = this;
@@ -452,7 +454,6 @@ class CanvasStage implements Stage {
         return;
       }
       frames.arrange(layout.placements);
-      frames.setActive(activeId);
       canvas.set({
         scale: layout.scale,
         x: inset.left + layout.offset.x,
@@ -460,7 +461,17 @@ class CanvasStage implements Stage {
       });
     };
     return {
-      activeId: () => frames.active?.id ?? null,
+      // Studio tracks the frame you work in itself rather than selecting the
+      // frame: a selected frame draws a full outline the approved design
+      // does not have.
+      activeId: () =>
+        this.studioSide?.activeId ??
+        (this.studioFocus && frames.byId(this.studioFocus)
+          ? this.studioFocus
+          : null) ??
+        frames.active?.id ??
+        frames.all[0]?.id ??
+        null,
       arrange: (on, activeId) => {
         const id = activeId ?? frames.active?.id ?? frames.all[0]?.id ?? null;
         if (!(on && id)) {
@@ -482,13 +493,14 @@ class CanvasStage implements Stage {
           layoutSide(id);
           return;
         }
-        frames.setActive(id);
+        this.studioFocus = id;
         this.canvas.glide(() =>
           this.canvas.fitToRect(frames.worldRect(frame), 48, 1)
         );
         this.canvas.save();
       },
       frameDocument: (id) => frames.byId(id)?.doc ?? null,
+      frameOf: (node) => frames.frameOf(node)?.id ?? null,
       frameRect: (id) => {
         const frame = frames.byId(id);
         return frame ? frameScreenRect(frame.el) : null;

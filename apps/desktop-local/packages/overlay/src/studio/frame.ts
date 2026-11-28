@@ -511,7 +511,7 @@ export class StudioFrame {
 
   private syncBreakpoints(): void {
     const slots = breakpointsOf(this.host.canvas.frames());
-    const activeId = this.host.canvas.activeId();
+    const activeId = this.workingId();
     const active = this.host.canvas.frames().find((f) => f.id === activeId);
     const current = active ? breakpointOfWidth(active.width) : null;
     const buttons = slots.map((slot) => {
@@ -675,7 +675,8 @@ export class StudioFrame {
       this.navFolded = null;
     }
     this.host.onLayout();
-    this.flip(() => this.host.canvas.arrange(on, this.host.canvas.activeId()));
+    const working = this.workingId();
+    this.flip(() => this.host.canvas.arrange(on, working));
     this.schedule();
   }
 
@@ -690,7 +691,7 @@ export class StudioFrame {
     }
     const active = this.host.canvas
       .frames()
-      .find((f) => f.id === this.host.canvas.activeId());
+      .find((f) => f.id === this.workingId());
     const withNav = window.innerWidth - RAIL_W - LEFT_W - RIGHT_W - 8 - 56;
     const cramped =
       active !== undefined && fitScale(withNav, active.width) < 0.5;
@@ -698,6 +699,15 @@ export class StudioFrame {
       this.navFolded = this.host.leftTab();
       this.host.showLeft(null);
     }
+  }
+
+  /** The frame you are working in: the selection's, else the active one. */
+  private workingId(): string | null {
+    const node = this.host.selection();
+    return (
+      (node ? this.host.canvas.frameOf(node) : null) ??
+      this.host.canvas.activeId()
+    );
   }
 
   /** Make a thumbnail the large frame, with the approved shared-element swap. */
@@ -812,7 +822,7 @@ export class StudioFrame {
       return;
     }
     const frames = this.host.canvas.frames();
-    const active = frames.find((f) => f.id === this.host.canvas.activeId());
+    const active = frames.find((f) => f.id === this.workingId());
     const current = active ? breakpointOfWidth(active.width) : "desktop";
     const order: BreakpointId[] =
       this.host.cascade() === "min"

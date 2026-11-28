@@ -13,6 +13,8 @@ export interface StudioCanvas {
   focus: (id: string) => void;
   /** A frame's live document, or null before it has loaded. */
   frameDocument: (id: string) => Document | null;
+  /** The frame a node lives in, or null for a node on no frame. */
+  frameOf: (node: Element) => string | null;
   /** Screen rect of a frame as drawn (thumbnail scale included). */
   frameRect: (id: string) => Box | null;
   frames: () => FrameLike[];
