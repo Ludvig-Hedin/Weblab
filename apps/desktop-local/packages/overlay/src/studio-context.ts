@@ -20,7 +20,10 @@ export interface StudioContextEngine {
     matches: (selector: string) => boolean | undefined,
     key: StudioSnapshot
   ) => StudioElementContext;
-  prepareElementContext: (sources: Sources, states: ["base"]) => Plan;
+  prepareElementContext: (
+    sources: Sources,
+    states: StudioSnapshot["state"][]
+  ) => Plan;
   stylesheetRevision: (sources: Sources) => string;
   verifyRuntimeId: (
     handle: string,
@@ -73,7 +76,8 @@ function matchesPreview(node: Element, change?: StyleChange) {
 export function observeStudioSelection(
   engine: StudioContextEngine,
   node: Element,
-  sheets: Sheet[]
+  sheets: Sheet[],
+  state: StudioSnapshot["state"] | "default" | "current" = "base"
 ) {
   const doc = node.ownerDocument;
   const win = ownerWindow(node);
@@ -93,7 +97,9 @@ export function observeStudioSelection(
   if (new Set(sources.map((s) => s.path)).size !== sources.length) {
     return;
   }
-  const plan = engine.prepareElementContext(sources, ["base"]);
+  const contextState = state === "current" ? "current:aria" : state;
+  const keyState = contextState === "default" ? "base" : contextState;
+  const plan = engine.prepareElementContext(sources, [keyState]);
   const handle = idFor(elementIds, node);
   live.set(handle, node);
   const generation = crypto.randomUUID();
@@ -173,7 +179,7 @@ export function observeStudioSelection(
       domRevision: `${generation}/${revision}`,
       runtimeId,
       sourceId: selected.getAttribute("data-oid"),
-      state: "base",
+      state: keyState,
       stylesheetRevision: digest,
       treeScope: "document",
       viewportWidth: win.innerWidth,

@@ -64,7 +64,7 @@ import { openInEditor } from "./open-editor";
 import { preparePromptInput } from "./prompt-input";
 import { createProxyServer } from "./proxy";
 import { captureProjectRoot, MOVED_PROJECT_MESSAGE } from "./root-identity";
-import { loadStudio } from "./studio";
+import { loadStudio, studioBreakpoint } from "./studio";
 
 export type {
   CodexConfigValue,
@@ -294,9 +294,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return;
       }
     }
+    if (handleStudioMessage(ws, parsed)) {
+      return;
+    }
     switch (parsed.type) {
+      case "studio:classes":
+      case "studio:settings":
       case "studio:preview":
-        studio?.capture(ws, parsed);
         break;
       case "edit": {
         const { request } = parsed;
@@ -438,6 +442,46 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     };
   }
 
+  function handleStudioMessage(ws: WebSocket, message: ClientMessage): boolean {
+    switch (message.type) {
+      case "studio:classes":
+        try {
+          if (!studio) {
+            throw new Error("Open this project in Studio to list classes.");
+          }
+          send(ws, {
+            classes: studio.listClasses(),
+            type: "studio:classes:result",
+          });
+        } catch (err) {
+          send(ws, {
+            error: err instanceof Error ? err.message : String(err),
+            type: "studio:classes:result",
+          });
+        }
+        return true;
+      case "studio:settings":
+        if (studio) {
+          const { direction } = studio;
+          const { frameWidth } = message;
+          send(ws, {
+            breakpoint:
+              frameWidth === undefined
+                ? undefined
+                : studioBreakpoint(direction, frameWidth),
+            direction,
+            type: "studio:settings:result",
+          });
+        }
+        return true;
+      case "studio:preview":
+        studio?.capture(ws, message);
+        return true;
+      default:
+        return false;
+    }
+  }
+
   async function selectSave(
     ws: WebSocket,
     request: CreateJobRequest,
@@ -445,7 +489,12 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     signal: AbortSignal,
     agentRun: (movedTarget?: string) => Promise<RunEditResult>
   ): Promise<RunEditResult> {
-    if (!(studio && request.visualChanges?.length)) {
+    if (!studio) {
+      return request.studioClass
+        ? failedSave("Open this project in Studio to change its classes.")
+        : agentRun();
+    }
+    if (!(request.studioClass || request.visualChanges?.length)) {
       return agentRun();
     }
     try {
@@ -454,7 +503,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const reason = err instanceof Error ? err.message : String(err);
       if (
         signal.aborted ||
-        (err && typeof err === "object" && "conflict" in err)
+        requiresDirectSave(request) ||
+        hasStudioErrorFlag(err, "conflict")
       ) {
         return failedSave(reason);
       }
@@ -462,9 +512,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       broadcast({ jobId, step: notice, type: "job:step" });
       assertProjectRoot();
       const result = await agentRun(
-        err && typeof err === "object" && "targetMoved" in err
-          ? reason
-          : undefined
+        hasStudioErrorFlag(err, "targetMoved") ? reason : undefined
       );
       return {
         ...result,
@@ -679,11 +727,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       studio &&
       bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
     ) {
-      const [diff] = bundle.diffs;
-      if (!diff || bundle.diffs.length !== 1) {
-        throw new Error("Invalid Studio undo receipt.");
-      }
-      await studio.undo(diff, shutdown.signal);
+      await studio.undo(bundle.diffs, shutdown.signal);
       broadcast({ jobId, ok: true, type: "undo:result" });
       return;
     }
@@ -1175,6 +1219,8 @@ function buildBundle(args: {
     sessionId: result.sessionId ?? undefined,
     status: args.status,
     ...(result.styleWarning && { styleWarning: result.styleWarning }),
+    ...(result.studioEffect && { studioEffect: result.studioEffect }),
+    ...(result.studioUnsafe && { studioUnsafe: result.studioUnsafe }),
     summary: result.summary,
     target: {
       displayName: primaryElement?.displayName ?? null,
@@ -1191,6 +1237,9 @@ function buildBundle(args: {
  * job list, history, and (auto-)commit message.
  */
 function synthesizeLabel(request: CreateJobRequest): string {
+  if (request.studioClass) {
+    return `Class ${request.studioClass.action} · ${request.studioClass.name}`;
+  }
   if (request.comments?.length) {
     return summarizeComments(request.comments);
   }
@@ -1210,6 +1259,25 @@ function synthesizeLabel(request: CreateJobRequest): string {
     return `Component: ${first.action.replace("-", " ")}${first.component ? ` ${first.component.name}` : ""}`;
   }
   return summarizeMoves(request.moveChanges);
+}
+
+function requiresDirectSave(request: CreateJobRequest): boolean {
+  return Boolean(
+    request.studioClass ||
+      request.visualChanges?.some(
+        (target) =>
+          target.breakpoint ||
+          target.studioMode ||
+          (target.state && !target.state.startsWith(":"))
+      )
+  );
+}
+
+function hasStudioErrorFlag(
+  error: unknown,
+  flag: "conflict" | "targetMoved"
+): boolean {
+  return Boolean(error && typeof error === "object" && flag in error);
 }
 
 /** A readable label for an attributes-only turn. */

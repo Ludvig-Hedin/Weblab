@@ -14,6 +14,7 @@ const { AsyncLocalStorage } = require("node:async_hooks");
 const sourceContext = new AsyncLocalStorage();
 const { constants } = fs;
 const { isAbsolute, resolve } = require("node:path");
+const studio = require("../package.json").weblabFlavor === "studio";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ENTRY_SEPARATOR = /[/\\]/;
 const GIT_POINTER = /^gitdir: (.+)\r?\n?$/;
@@ -629,6 +630,7 @@ async function addRoot(candidateRoot, name) {
     lastOpened: null,
     name: name || basename(root),
     path: root,
+    ...(studio && { studioBreakpointDirection: "max" }),
   };
   const location = await locationStore().capture(newSite.id, root);
   const current = readStore();

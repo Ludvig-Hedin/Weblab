@@ -209,13 +209,59 @@ export const StyleChangeSchema = z.object({
 });
 export type StyleChange = z.infer<typeof StyleChangeSchema>;
 
+export const StudioStateSchema = z.enum([
+  "default",
+  "hover",
+  "focus-visible",
+  "active",
+  "current",
+]);
+export type StudioState = z.infer<typeof StudioStateSchema>;
+export type StudioDirection = "min" | "max";
+export const StudioBreakpointSchema = z.object({
+  direction: z.enum(["min", "max"]),
+  id: z.string().min(1).max(128),
+  /** CSS threshold in px. Zero selects the project's base style. */
+  width: z.number().int().min(0).max(10_000),
+});
+export type StudioBreakpoint = z.infer<typeof StudioBreakpointSchema>;
+
+const StudioClassNameSchema = z.string().min(1).max(128);
+const StudioClassActionSchema = z.union([
+  z.object({
+    action: z.enum(["create", "add", "remove", "detach"]),
+    name: StudioClassNameSchema,
+    source: SourceLocationSchema,
+  }),
+  z.object({
+    action: z.literal("rename"),
+    name: StudioClassNameSchema,
+    to: StudioClassNameSchema,
+  }),
+]);
+export type StudioClassAction = z.infer<typeof StudioClassActionSchema>;
+export interface StudioUnsafeSite {
+  end: number;
+  path: string;
+  reason: string;
+  start: number;
+}
+export type StudioEffect = "applies" | "loses" | "unknown";
+
 const StudioSnapshotSchema = z.object({
   classes: z.array(z.string()),
   documentId: z.string().min(1),
   domRevision: z.string().min(1),
   runtimeId: z.string().min(1),
   sourceId: z.string().nullable(),
-  state: z.literal("base"),
+  state: z.enum([
+    "base",
+    "hover",
+    "focus-visible",
+    "active",
+    "current:aria",
+    "current:webflow",
+  ]),
   stylesheetRevision: z.string().regex(/^[a-f0-9]{64}$/),
   treeScope: z.literal("document"),
   viewportWidth: z.number().positive(),
@@ -229,6 +275,7 @@ const StudioElementContextSchema = z.object({
 export type StudioElementContext = z.infer<typeof StudioElementContextSchema>;
 
 export const VisualEditTargetSchema = z.object({
+  breakpoint: StudioBreakpointSchema.optional(),
   changes: z.array(StyleChangeSchema).min(1),
   element: ElementContextSchema,
   /**
@@ -240,7 +287,8 @@ export const VisualEditTargetSchema = z.object({
   scope: z.string().optional(),
   source: SourceLocationSchema.nullable().default(null),
   /** The interaction state being edited. Absent means the default state. */
-  state: PseudoStateSchema.optional(),
+  state: z.union([PseudoStateSchema, StudioStateSchema]).optional(),
+  studioMode: z.enum(["class", "only-this-one"]).optional(),
   studioSnapshot: StudioSnapshotSchema.optional(),
 });
 export type VisualEditTarget = z.infer<typeof VisualEditTargetSchema>;
@@ -537,6 +585,7 @@ export const CreateJobRequestSchema = z
     source: SourceLocationSchema.nullable().optional(),
     /** Direct-manipulation deletes and duplicates. */
     structuralChanges: z.array(StructuralEditSchema).optional(),
+    studioClass: StudioClassActionSchema.optional(),
     /** In-place text edits. */
     textChanges: z.array(TextEditSchema).optional(),
     /** Direct-manipulation style deltas from the design inspector. When present,
@@ -545,6 +594,7 @@ export const CreateJobRequestSchema = z
   })
   .refine(
     (r) =>
+      Boolean(r.studioClass) ||
       r.prompt.trim().length > 0 ||
       (r.visualChanges?.length ?? 0) > 0 ||
       (r.moveChanges?.length ?? 0) > 0 ||
@@ -556,7 +606,7 @@ export const CreateJobRequestSchema = z
       (r.comments?.length ?? 0) > 0,
     {
       message:
-        "either prompt, visualChanges, moveChanges, structuralChanges, textChanges, attrChanges, propChanges, componentActions, or comments is required",
+        "either prompt, visualChanges, moveChanges, structuralChanges, textChanges, attrChanges, propChanges, componentActions, comments, or studioClass is required",
     }
   );
 export type CreateJobRequest = z.infer<typeof CreateJobRequestSchema>;
@@ -795,6 +845,8 @@ export interface JobDiffBundle extends JobHistorySummary {
   diffs: FileDiff[];
   followUps?: string[];
   prompt: string;
+  studioEffect?: StudioEffect;
+  studioUnsafe?: StudioUnsafeSite[];
   styleWarning?: string;
   summary?: string;
   /** The full activity log, in order. Optional: bundles written before the
@@ -833,6 +885,16 @@ export interface GitHealth {
 }
 
 export type ServerEvent =
+  | {
+      type: "studio:classes:result";
+      classes?: { name: string; usageCount: number }[];
+      error?: string;
+    }
+  | {
+      type: "studio:settings:result";
+      direction: StudioDirection;
+      breakpoint?: StudioBreakpoint;
+    }
   /** `defaultAgent` is the daemon's `--agent` setting, so the composer's picker
    * can render the right backend on first paint instead of guessing. */
   | {
@@ -925,6 +987,11 @@ export type ServerEvent =
 // ---------------------------------------------------------------------------
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("studio:classes") }),
+  z.object({
+    frameWidth: z.number().int().positive().max(10_000).optional(),
+    type: z.literal("studio:settings"),
+  }),
   z.object({
     element: ElementContextSchema,
     elementContext: StudioElementContextSchema.optional(),
