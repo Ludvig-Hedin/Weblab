@@ -45,8 +45,15 @@ const decoder = new TextDecoder();
 const readText = (file: ImportFile) =>
     typeof file.content === 'string' ? file.content : decoder.decode(file.content);
 
+interface ImportOptions {
+    requireWebflowHome?: boolean;
+}
+
 /** Read an unpacked export. Symlinks and hidden archive artifacts are ignored. */
-export async function importWebflowExport(directory: string): Promise<WebflowImportResult> {
+export async function importWebflowExport(
+    directory: string,
+    options?: ImportOptions,
+): Promise<WebflowImportResult> {
     const files: ImportFile[] = [];
     async function walk(relative: string) {
         const entries = await readdir(join(directory, relative), { withFileTypes: true });
@@ -62,11 +69,14 @@ export async function importWebflowExport(directory: string): Promise<WebflowImp
         }
     }
     await walk('');
-    return convertWebflowExport(files);
+    return convertWebflowExport(files, options);
 }
 
 /** Convert export entries in memory. Source HTML and scripts are never executed. */
-export function convertWebflowExport(input: readonly ImportFile[]): WebflowImportResult {
+export function convertWebflowExport(
+    input: readonly ImportFile[],
+    { requireWebflowHome = false }: ImportOptions = {},
+): WebflowImportResult {
     const files: ImportFile[] = [];
     const report: ImportReport = {
         pages: [],
@@ -124,10 +134,21 @@ export function convertWebflowExport(input: readonly ImportFile[]): WebflowImpor
     if (report.refused.length) return finish();
     const paths = new Set(entries.keys());
     const routes = new Map<string, string>();
-    const routeSources = new Map<string, string>();
+    const routeSources = new Map<string, { route: string; source: string }>();
     const sources = [...entries.values()].filter(({ path }) => /\.html?$/i.test(path));
     if (!sources.length) {
         refuse('invalid-export', '.', 'The export contains no HTML pages.');
+        return finish();
+    }
+
+    const home = requireWebflowHome ? entries.get('index.html') : undefined;
+    const homeHtml = home ? childElements(parse(readText(home)))[0] : undefined;
+    if (
+        requireWebflowHome &&
+        (!homeHtml ||
+            !['data-wf-page', 'data-wf-site'].every((name) => getAttr(homeHtml, name)?.trim()))
+    ) {
+        refuse('invalid-export', 'index.html', 'This ZIP doesn’t look like a Webflow code export.');
         return finish();
     }
 
@@ -149,14 +170,21 @@ export function convertWebflowExport(input: readonly ImportFile[]): WebflowImpor
         }
 
         const route = '/' + encodePath(segments.join('/'));
-        const prior = routeSources.get(route);
-        if (prior) refuse('invalid-export', path, `Both ${prior} and ${path} map to ${route}.`);
+        const routeKey = segments.join('/').normalize('NFC').toLowerCase();
+        const prior = routeSources.get(routeKey);
+        if (prior) {
+            const reason = prior.route === route
+                ? `Both ${prior.source} and ${path} map to ${route}.`
+                : `The page names ${prior.source} and ${path} differ only by capitalization or Unicode spelling. Rename one and export again.`;
+            refuse('invalid-export', path, reason);
+        }
         if (entries.has(segments.join('/'))) {
             refuse('invalid-export', path, `A public file already occupies the route ${route}.`);
         }
-        routeSources.set(route, path);
+        routeSources.set(routeKey, { route, source: path });
         routes.set(path, route);
     }
+    if (report.refused.length) return finish();
 
     const rewriteFor = (source: string) =>
         createReferenceRewriter(source, paths, routes, (path) => {
@@ -171,7 +199,7 @@ export function convertWebflowExport(input: readonly ImportFile[]): WebflowImpor
         const source = entry.path;
         const route = routes.get(source);
         if (route === undefined) continue;
-        const html = childElements(parse(readText(entry)))[0]!;
+        const html = (entry === home && homeHtml) || childElements(parse(readText(entry)))[0]!;
         const [head, body] = childElements(html);
         if (!head || !body) {
             refuse('invalid-export', source, 'This document has no importable head and body.');

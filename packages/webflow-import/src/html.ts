@@ -59,6 +59,8 @@ const assetAttributes = new Set([
     'data-background-image',
     'xlink:href',
 ]);
+const hrefTags = new Set(['a', 'area', 'base', 'link']);
+const forTags = new Set(['label', 'output']);
 
 export interface MarkupContext {
     source: string;
@@ -172,6 +174,13 @@ export function emitAttributes(
         }
         if (name === 'style') {
             attributes.push(`style={${literal(inlineStyles(value, context))} as CSSProperties}`);
+        } else if (
+            element.namespaceURI === parse5Html.NS.HTML &&
+            ((name === 'href' && !hrefTags.has(element.tagName)) ||
+                (name === 'for' && !forTags.has(element.tagName)))
+        ) {
+            // Webflow can use these attributes as script hooks on arbitrary elements.
+            attributes.push(`{...{${literal(property)}: ${literal(value)}} as Record<string, string>}`);
         } else if (!/^[-\w]+$/.test(property)) {
             attributes.push(`{...{${literal(property)}: ${literal(value)}}}`);
         } else if (info.boolean || (info.overloadedBoolean && !value)) {
