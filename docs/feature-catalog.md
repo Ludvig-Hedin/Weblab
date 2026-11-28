@@ -962,6 +962,7 @@ This file is owned by **whoever ships the feature**. There is no central reviewe
 
 | Date | IDs added / changed | Note |
 |---|---|---|
+| 2026-11-28 | F-689 | Require a verified runtime element handle for selector evidence on repeated component instances. |
 | 2026-11-28 | F-689 | Bind selector evidence to the current selection and stylesheet revision and require stylesheet-specific proof for scope-sensitive selectors. |
 | 2026-11-28 | F-689 | Evaluate declaration effects with ordered author sheets and state-specific selector matches from the selected element. |
 | 2026-11-28 | F-689 | Track browser URL ownership through linked stylesheets and report uncertainty for conditional layer registration and unverified selector specificity. |

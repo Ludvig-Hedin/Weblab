@@ -8,6 +8,7 @@ import {
     renameClass,
     resolveClassStylesheets,
     stylesheetRevision,
+    verifyRuntimeId,
 } from '../src/classes';
 
 const target = { selector: '.a', width: 768, direction: 'min' } as const;
@@ -298,9 +299,15 @@ test('element-relative callbacks cannot exclude document scope or slot selectors
     }
 });
 
+function testHandle(id: string) {
+    const node = {};
+    return verifyRuntimeId(id, node, [node]);
+}
+
 function keyFor(css: string, classes: string[], state: SnapshotKey['state'] = 'base'): SnapshotKey {
     return {
-        elementId: 'a',
+        runtimeId: testHandle('a'),
+        sourceId: 'source-a',
         documentId: 'frame/doc',
         domRevision: '1',
         treeScope: 'document',
@@ -315,7 +322,7 @@ test('snapshot validation includes document, DOM revision, selection, classes, v
     const key = keyFor(css, ['a']);
     const context = buildElementContext(prepareElementContext([css]), () => true, key);
     for (const change of [
-        { elementId: 'b' },
+        { runtimeId: testHandle('b') },
         { documentId: 'frame2' },
         { classes: ['a', 'x'] },
         { viewportWidth: 767 },
@@ -380,5 +387,41 @@ test('explicit document scope evidence can establish a competitor', () => {
     expect(
         editDeclaration(css, { selector: '.a', snapshotKey, elementContext }, 'color', 'blue')
             .effect,
+    ).toBe('loses');
+});
+
+test('instances with one source id cannot share selector evidence', () => {
+    const css = '.wrap .a{color:green!important}.a{color:red}';
+    const plan = prepareElementContext([css]);
+    const outside = {
+        ...keyFor(css, ['a']),
+        sourceId: 'button-source',
+        runtimeId: testHandle('outside'),
+    };
+    const selected = { ...outside, runtimeId: testHandle('inside') };
+    const elementContext = buildElementContext(plan, (selector) => selector === '.a', outside);
+    const node = {};
+    expect(verifyRuntimeId(null, node, [])).toBeNull();
+    expect(verifyRuntimeId('duplicate', node, [node, {}])).toBeNull();
+    expect(verifyRuntimeId('wrong', node, [{}])).toBeNull();
+    for (const runtimeId of [selected.runtimeId, null]) {
+        const snapshotKey = { ...selected, runtimeId };
+        const edit = editDeclaration(
+            css,
+            { selector: '.a', snapshotKey, elementContext },
+            'color',
+            'blue',
+        );
+        expect(edit.effect).toBe('unknown');
+        expect(edit.patch).not.toBeNull();
+    }
+    const fresh = buildElementContext(plan, () => true, selected);
+    expect(
+        editDeclaration(
+            css,
+            { selector: '.a', snapshotKey: selected, elementContext: fresh },
+            'color',
+            'blue',
+        ).effect,
     ).toBe('loses');
 });

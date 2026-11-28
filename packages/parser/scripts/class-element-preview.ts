@@ -5,6 +5,7 @@ import type {
     buildElementContext,
     ContextState,
     SnapshotKey,
+    verifyRuntimeId,
 } from '../src/classes/element-context';
 
 declare global {
@@ -25,12 +26,20 @@ export async function installElementContext(page: Page) {
         'data:text/javascript;base64,' +
         Buffer.from(await build.outputs[0]!.text()).toString('base64');
     await page.evaluate(async (src) => {
-        const mod = (await import(src)) as { buildElementContext: typeof buildElementContext };
+        const mod = (await import(src)) as {
+            buildElementContext: typeof buildElementContext;
+            verifyRuntimeId: typeof verifyRuntimeId;
+        };
         window.classElementContext = mod.buildElementContext;
         const ids = new WeakMap<Node, string>();
+        const nodes = new Map<string, Node>();
         let nextId = 0;
         function id(node: Node) {
-            if (!ids.has(node)) ids.set(node, String(++nextId));
+            if (!ids.has(node)) {
+                const handle = String(++nextId);
+                ids.set(node, handle);
+                nodes.set(handle, node);
+            }
             return ids.get(node)!;
         }
         const observers = new WeakMap<Node, { epoch: number; observer: MutationObserver }>();
@@ -68,7 +77,8 @@ export async function installElementContext(page: Page) {
                     : 'document';
             return {
                 documentId: navigation + '/' + id(doc),
-                elementId: id(el),
+                runtimeId: mod.verifyRuntimeId(id(el), el, [nodes.get(id(el))!]),
+                sourceId: el.getAttribute('data-oid'),
                 classes: [...el.classList],
                 viewportWidth: doc.defaultView!.innerWidth,
                 state,

@@ -15,9 +15,24 @@ export function stylesheetRevision(sources: readonly ContextSheet[]) {
     );
     return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(entries))));
 }
+declare const runtimeIdentity: unique symbol;
+type RuntimeId = string & { readonly [runtimeIdentity]: true };
+
+/** Confirm that the document-wide handle lookup selects exactly this live node. */
+export function verifyRuntimeId<T extends object>(
+    handle: string | null,
+    selected: T,
+    resolved: readonly T[],
+): RuntimeId | null {
+    return handle?.trim() && resolved.length === 1 && resolved[0] === selected
+        ? (handle as RuntimeId)
+        : null;
+}
+
 export interface SnapshotKey {
     documentId: string;
-    elementId: string;
+    runtimeId: RuntimeId | null;
+    sourceId: string | null;
     domRevision: string;
     treeScope: 'document' | 'shadow' | 'slotted' | 'host';
     classes: readonly string[];
@@ -46,7 +61,7 @@ export interface ElementContext {
 export function validSnapshot(key: SnapshotKey | undefined): key is SnapshotKey {
     return (
         !!key &&
-        [key.elementId, key.documentId, key.domRevision, key.stylesheetRevision].every(
+        [key.runtimeId, key.documentId, key.domRevision, key.stylesheetRevision].every(
             (s) => typeof s === 'string' && s.length > 0,
         ) &&
         ['base', 'hover', 'focus-visible', 'active', 'current:aria', 'current:webflow'].includes(
@@ -64,7 +79,8 @@ export function sameSnapshot(a: SnapshotKey | undefined, b: SnapshotKey | undefi
         validSnapshot(a) &&
         validSnapshot(b) &&
         a.documentId === b.documentId &&
-        a.elementId === b.elementId &&
+        a.runtimeId === b.runtimeId &&
+        a.sourceId === b.sourceId &&
         a.domRevision === b.domRevision &&
         a.treeScope === b.treeScope &&
         a.state === b.state &&
@@ -85,7 +101,8 @@ export function buildElementContext(
         ruleStart: number,
     ) => boolean | undefined,
 ): ElementContext {
-    if (!validSnapshot(key) || key.stylesheetRevision !== plan.stylesheetRevision)
+    if (!validSnapshot(key)) throw Error('Selector capture requires a verified selection snapshot');
+    if (key.stylesheetRevision !== plan.stylesheetRevision)
         throw Error('Selector plan and selection snapshot must have the same stylesheet revision');
     const context: ElementContext = {
         key: { ...key, classes: [...key.classes] },

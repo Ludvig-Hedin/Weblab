@@ -8,6 +8,7 @@ import { installElementContext } from './class-element-preview';
 export async function snapshotProbes(browser: Browser) {
     const shapes = [
         'wrong-element',
+        'shared-source-id',
         'class-change',
         'viewport-change',
         'ancestor-change',
@@ -27,6 +28,7 @@ export async function snapshotProbes(browser: Browser) {
         try {
             const selectors = {
                 'wrong-element': '.wrap .a',
+                'shared-source-id': '.wrap .a',
                 'class-change': '.a.extra',
                 'viewport-change': '.a.compact',
                 'ancestor-change': '.wrap .a',
@@ -43,6 +45,7 @@ export async function snapshotProbes(browser: Browser) {
             const shadow = ['slotted', 'host', 'shadow-boundary', 'outside-shadow'].includes(shape);
             const stale = [
                 'wrong-element',
+                'shared-source-id',
                 'class-change',
                 'viewport-change',
                 'ancestor-change',
@@ -82,7 +85,14 @@ export async function snapshotProbes(browser: Browser) {
                 ({ shape, documentSource, shadowCss, shadow }) => {
                     document.querySelector('#doc')!.textContent = documentSource;
                     const el = document.querySelector('#chosen')!;
-                    if (shape === 'wrong-element') el.parentElement!.className = 'wrap';
+                    if (shape === 'shared-source-id') {
+                        el.setAttribute('data-oid', 'repeated-component');
+                        document
+                            .querySelector('#outside')!
+                            .setAttribute('data-oid', 'repeated-component');
+                    }
+                    if (shape === 'wrong-element' || shape === 'shared-source-id')
+                        el.parentElement!.className = 'wrap';
                     if (shape === 'stylesheet-change') el.classList.add('live');
                     if (shadow) {
                         const host =
@@ -108,7 +118,11 @@ export async function snapshotProbes(browser: Browser) {
                                       .querySelector('section')!
                                       .shadowRoot!.querySelector('#chosen')!
                                 : document.querySelector(
-                                      before && shape === 'wrong-element' ? '#outside' : '#chosen',
+                                      before &&
+                                          (shape === 'wrong-element' ||
+                                              shape === 'shared-source-id')
+                                          ? '#outside'
+                                          : '#chosen',
                                   )!;
                         const key = window.classSnapshot(el, 'base', queries.stylesheetRevision);
                         return window.classElementContext(queries, (s) => el.matches(s), key);
@@ -144,6 +158,14 @@ export async function snapshotProbes(browser: Browser) {
                 },
                 { shape, revision: currentPlan.stylesheetRevision },
             );
+            if (shape === 'shared-source-id') {
+                assert.equal(snapshotKey.sourceId, 'repeated-component');
+                assert.notEqual(captured.key.runtimeId, snapshotKey.runtimeId);
+                assert.deepEqual(
+                    { ...captured.key, runtimeId: snapshotKey.runtimeId },
+                    snapshotKey,
+                );
+            }
             const target = { selector: '.a', snapshotKey, stylesheets: sheets };
             const result = editDeclaration(
                 authored,
