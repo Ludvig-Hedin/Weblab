@@ -52,6 +52,9 @@ test("queued direct Save preserves an in-flight Studio agent edit; opt-out goes 
       "-qm",
       "base",
     ]);
+    vi.stubEnv("HOME", temp);
+    vi.stubEnv("XDG_CONFIG_HOME", temp);
+    vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
     vi.stubEnv("WEBLAB_STUDIO_HISTORY", join(profile, "history"));
     vi.stubEnv(
       "WEBLAB_STUDIO_ENGINE",
@@ -142,6 +145,19 @@ test("queued direct Save preserves an in-flight Studio agent edit; opt-out goes 
     expect(
       events.filter((e) => e.type === "job:done")[1].bundle.summary
     ).toContain("Save through agent is on");
+    rmSync(join(profile, "save-through-agent"));
+    const dynamic = src.replace('className="flex"', "className={layout}");
+    writeFileSync(path, dynamic);
+    send({ element, source, type: "studio:preview", utility: "flex" });
+    send(edit);
+    await wait(() =>
+      expect(events.filter((e) => e.type === "job:done")).toHaveLength(3)
+    );
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(
+      events.filter((e) => e.type === "job:done")[2].bundle.summary
+    ).toContain("dynamic");
+    expect(readFileSync(path, "utf8")).toBe(dynamic);
   } finally {
     release?.();
     agentSocket?.terminate();

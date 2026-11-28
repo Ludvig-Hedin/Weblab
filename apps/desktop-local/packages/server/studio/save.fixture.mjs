@@ -29,6 +29,11 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
   const profile = join(fixture, "studio");
   const file = "app/page.tsx";
   const cssFile = "public/site.css";
+  // Node runs this fixture in its own process. Keep provider detection and Git
+  // config reads inside the same disposable boundary as the project.
+  process.env.HOME = fixture;
+  process.env.XDG_CONFIG_HOME = fixture;
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
   process.env.WEBLAB_STUDIO_HISTORY = join(profile, "history");
   process.env.WEBLAB_STUDIO_ENGINE = fileURLToPath(
     new URL(
