@@ -331,7 +331,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         break;
       }
       case "history":
-        send(ws, { entries: listHistory(cwd), type: "history" });
+        send(ws, {
+          entries: listHistory(cwd, studio?.recoveryRoot),
+          type: "history",
+        });
         break;
       // Read-only, so deliberately *not* on `editChain`: a token scan touches no
       // files and must not queue behind a running edit, or the inspector would
@@ -399,7 +402,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         break;
       case "thread":
         send(ws, {
-          entries: thread(cwd, parsed.rootJobId),
+          entries: thread(cwd, parsed.rootJobId, studio?.recoveryRoot),
           rootJobId: parsed.rootJobId,
           type: "thread",
         });
@@ -440,13 +443,13 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     request: CreateJobRequest,
     jobId: string,
     signal: AbortSignal,
-    agentRun: () => Promise<RunEditResult>
+    agentRun: (movedTarget?: string) => Promise<RunEditResult>
   ): Promise<RunEditResult> {
     if (!(studio && request.visualChanges?.length)) {
       return agentRun();
     }
     try {
-      return await studio.save(ws, request, signal);
+      return await studio.save(ws, request, signal, jobId);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (
@@ -458,7 +461,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       const notice = `Saving through your agent. ${reason}`;
       broadcast({ jobId, step: notice, type: "job:step" });
       assertProjectRoot();
-      const result = await agentRun();
+      const result = await agentRun(
+        err && typeof err === "object" && "targetMoved" in err
+          ? reason
+          : undefined
+      );
       return {
         ...result,
         summary: [notice, result.summary].filter(Boolean).join("\n\n"),
@@ -494,13 +501,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     rec.abort = abort;
     activeEdits.add(abort);
 
-    const agentRun = () =>
+    const agentRun = (movedTarget?: string) =>
       runEdit(
         {
           // Spread first, and restate none of its fields below: every
           // prompt-relevant input has to come from `preparePromptInput` or the
           // preview stops matching what the agent is sent.
           ...promptInput,
+          ...(movedTarget && {
+            // A stale line can now belong to a different component. Give the
+            // agent the original identity and edit, without the old location.
+            element: undefined,
+            prompt: `${movedTarget} In ${request.visualChanges?.[0]?.source?.file}, verify the original element before applying ${JSON.stringify(request.visualChanges?.[0]?.changes)}. If its identity or original style cannot be verified, keep the file unchanged and ask for a fresh selection.`,
+            source: null,
+            visualChanges: undefined,
+          }),
           abortController: abort,
           agent,
           codex: opts.codex,
@@ -575,7 +590,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       status,
     });
 
-    writeBundle(cwd, bundle);
+    try {
+      writeBundle(cwd, bundle);
+    } catch (err) {
+      if (
+        !(
+          studio &&
+          bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
+        )
+      ) {
+        throw err;
+      }
+      studio.recoverHistory(bundle, bundle.checkpointId);
+    }
     jobs.finish(rec.jobId, status, result.error);
 
     broadcast({
@@ -589,7 +616,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     // sending it afterwards would leave the newest turn a beat behind.
     broadcast({ health: gitHealth(), type: "git:health" });
     broadcast({ bundle, jobId: rec.jobId, type: "job:done" });
-    broadcast({ entries: listHistory(cwd), type: "history" });
+    broadcast({
+      entries: listHistory(cwd, studio?.recoveryRoot),
+      type: "history",
+    });
 
     if (opts.autoCommit && status === "done" && result.diffs.length) {
       const auto = commitEdit(
@@ -629,7 +659,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   async function undo(ws: WebSocket, jobId: string): Promise<void> {
     // The root may have moved while this request waited behind an edit.
     assertProjectRoot();
-    const bundle = readBundle(cwd, jobId);
+    const bundle = readBundle(cwd, jobId, studio?.recoveryRoot);
+    if (!bundle && (await studio?.undoRecovered(jobId, shutdown.signal))) {
+      broadcast({ jobId, ok: true, type: "undo:result" });
+      return;
+    }
     if (!bundle?.diffs.length) {
       send(ws, {
         error: "nothing to undo",
@@ -667,7 +701,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       type: "undo:result",
     });
     try {
-      broadcast({ entries: listHistory(cwd), type: "history" });
+      broadcast({
+        entries: listHistory(cwd, studio?.recoveryRoot),
+        type: "history",
+      });
     } catch {
       // History is an enhancement. A completed Undo must keep its result.
     }
@@ -679,7 +716,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     message?: string,
     push?: boolean
   ): Promise<void> {
-    const bundle = readBundle(cwd, jobId);
+    const bundle = readBundle(cwd, jobId, studio?.recoveryRoot);
     if (!bundle?.diffs.length) {
       send(ws, {
         error: "nothing to commit",
@@ -762,7 +799,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       send(ws, { error, ok: false, stage, type: "pr:result" });
     };
 
-    const bundle = readBundle(cwd, jobId);
+    const bundle = readBundle(cwd, jobId, studio?.recoveryRoot);
     const blocked = prPreflight(cwd, bundle);
     if (blocked || !bundle) {
       fail("preflight", blocked ?? "nothing to open a pull request for");
@@ -1136,6 +1173,7 @@ function buildBundle(args: {
     promptPreview: preview(displayPrompt),
     sessionId: result.sessionId ?? undefined,
     status: args.status,
+    ...(result.styleWarning && { styleWarning: result.styleWarning }),
     summary: result.summary,
     target: {
       displayName: primaryElement?.displayName ?? null,

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdir, open, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +9,7 @@ import type {
   ClientMessage,
   CreateJobRequest,
   FileDiff,
+  JobDiffBundle,
 } from "@airship/protocol";
 import { resolveServerSource } from "@airship/source/server";
 
@@ -19,13 +21,21 @@ interface Engine {
     line: number,
     message: Preview
   ) => unknown;
+  findRecoveryDirectory: (
+    root: string,
+    profile: string,
+    id: string
+  ) => string | undefined;
+  projectRecoveryDirectory: (root: string, profile: string) => string;
+  recoveryDirectory: (root: string, profile: string, ref: string) => string;
   save: (
     root: string,
     profile: string,
     receipt: unknown,
     request: CreateJobRequest,
     verify: () => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    jobId: string
   ) => Promise<RunEditResult>;
   undo: (
     root: string,
@@ -105,19 +115,70 @@ export async function loadStudio(root: string, verify: () => void) {
         await handle.close();
       }
     },
-    save(client: object, request: CreateJobRequest, signal: AbortSignal) {
+    recoverHistory(bundle: JobDiffBundle, ref: string) {
+      if (!engine) {
+        throw new Error("Studio recovery is unavailable.");
+      }
+      const dir = engine.recoveryDirectory(root, profile, ref);
+      bundle.summary += ` History could not be saved. Recovery copies are in ${dir}.`;
+      try {
+        writeFileSync(join(dir, "undo-receipt.json"), JSON.stringify(bundle), {
+          flush: true,
+          mode: 0o600,
+        });
+      } catch {
+        // The pre-write recovery record still carries the job ID and both byte images.
+        bundle.summary += " The Undo receipt could not be listed in history.";
+      }
+    },
+    recoveryRoot: engine?.projectRecoveryDirectory(root, profile),
+    save(
+      client: object,
+      request: CreateJobRequest,
+      signal: AbortSignal,
+      jobId: string
+    ) {
       if (!engine) {
         throw new Error("Studio's local style engine is unavailable.");
       }
       const key = request.visualChanges?.[0]?.source?.studioPreview;
       const receipt = key && cache.get(client)?.get(key);
-      return engine.save(root, profile, receipt, request, verify, signal);
+      return engine.save(
+        root,
+        profile,
+        receipt,
+        request,
+        verify,
+        signal,
+        jobId
+      );
     },
     async undo(diff: FileDiff, signal: AbortSignal) {
       if (!engine) {
         throw new Error("Studio's local style engine is unavailable.");
       }
       await engine.undo(root, profile, diff, verify, signal);
+    },
+    async undoRecovered(jobId: string, signal: AbortSignal) {
+      const dir = engine?.findRecoveryDirectory(root, profile, jobId);
+      if (!(dir && engine)) {
+        return false;
+      }
+      const { file } = JSON.parse(
+        readFileSync(join(dir, "source.json"), "utf8")
+      );
+      const diff = {
+        additions: 0,
+        after: readFileSync(join(dir, "intended"), "utf8"),
+        before: readFileSync(join(dir, "before"), "utf8"),
+        deletions: 0,
+        file,
+        isDeleted: false,
+        isNew: false,
+        patch: "",
+      };
+      await engine.undo(root, profile, diff, verify, signal);
+      return true;
     },
   };
 }

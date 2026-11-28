@@ -23,14 +23,19 @@ The build uses the same Electron source and writes its unsigned output to
 Studio keeps its Electron profile, site list, credentials, and per-project job
 history in `~/Library/Application Support/Weblab Studio`. New project copies go
 to `~/Documents/Weblab Studio`. Opening an existing Next.js folder selects
-that folder for editing. Studio update checks are disabled.
+that folder for editing. Each app takes an Electron single-instance lock in
+its own profile. Studio reserves ports 4500–4899 for the site and editor.
+Public Weblab uses 4100–4499. Studio update checks are disabled.
 
 Studio saves a single supported base-style change directly by default. Site
 settings → **Save through agent** restores the agent path across Studio windows.
 The first targets are a static Tailwind JSX display utility with one observed
 winning rule and an existing class declaration in a single same-origin CSS
 file served from the Next project's `public` directory. The browser rules must
-match that file. Other edits use the agent and show the reason. The build reads the class engine directly from
+match that file. Studio checks the cascade using the replacement classes.
+When the declaration loses or the effect is unknown, Save writes the change
+and shows **May be overridden here**, naming the competing rule when available.
+Unsupported targets use the agent and show the reason. The build reads the class engine directly from
 `packages/parser/src/classes` at Git commit
 `003da0f3cfda90305c6baa3c5b5980051b782522` (PR #29). A shallow checkout
 needs that object, obtainable with `git fetch origin pull/29/head`. The build
@@ -38,17 +43,35 @@ bundles parser dependencies for Node and ships the result in
 `Contents/Resources/studio/planner.mjs`. To update the pin, change the SHA in
 `packages/server/studio/build.mjs` and run the bundled planner fixture.
 
-From `apps/desktop-local/packages/server`, build the workspace packages and
-run `bun studio/build.mjs`, `node --test studio/planner.fixture.mjs studio/save.fixture.mjs`,
-and `bun x vitest run --config studio/vitest.config.mjs` on macOS.
+From a clean checkout on macOS, run these commands from `apps/desktop-local`.
+Bun imports the committed workspace lockfile.
+
+```sh
+bun install --frozen-lockfile
+bun run turbo run build --filter=@airship/server --concurrency=1
+cd packages/server
+bun test ./studio/lock.fixture.mjs
+bun studio/build.mjs
+node --test studio/planner.fixture.mjs studio/review.fixture.mjs studio/checkpoints.fixture.mjs studio/save.fixture.mjs
+bun x vitest run --config studio/vitest.config.mjs
+```
 
 Studio serializes its own agent turns, direct saves, token writes and Undo
 across daemons for the same project and Studio profile. Each direct write
 observes a two-second quiet window, compares the preview with current source
-and replans an unambiguous edit. Before writing, it stores the previous and
-intended bytes in the Studio profile's `recovery` folder and creates a Git
-commit under `refs/weblab-studio/checkpoints/`. The checkpoint is HEAD plus
-the touched file's exact pre-image. The user's index and branch stay intact.
+and replans when it can verify the same component and JSX element. If the
+component's source changed, the agent receives the original target description
+and must verify its identity before editing.
+
+Each direct Save batch or Undo creates one checkpoint under
+`refs/weblab-studio/checkpoints/` in a Studio-owned bare Git repository at
+`checkpoints/<device>-<inode>.git` in the profile. The checkpoint contains
+the project's HEAD tree with the touched file's exact pre-image. The project's
+own history, refs and mirror pushes exclude these snapshots. Studio keeps the
+latest 50 plus all checkpoints from the past seven days. It also keeps unresolved
+conflicts and fallback Undo receipts. Studio stores both byte images in
+`recovery/<device>-<inode>/` in its profile. If normal history is unwritable,
+the completed job reports its recovery location and Undo works after reopening.
 The project needs an existing Git commit. A recovery copy on the Mac's
 internal drive can be on a different volume from the project.
 

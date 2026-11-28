@@ -11,6 +11,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { startServer } from "../dist/index.js";
 
+const recoveredHistory = /history.*recovery/i;
 const checkpointRef = /^refs\/weblab-studio\/checkpoints\//;
 test("Studio Save, checkpoint and exact Undo across daemon restart", {
   timeout: 45_000,
@@ -103,6 +105,10 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     ]);
     const head = git(["rev-parse", "HEAD"]);
     await open();
+    // A file in place of the history directory models ENOTDIR even as root.
+    // Recovery and the source remain writable.
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(process.env.WEBLAB_STUDIO_HISTORY, "blocked");
     const target = select([]);
     send({ type: "history" });
     await next("history");
@@ -126,8 +132,16 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     const terminalSave = performance.now();
     const { bundle } = await next("job:done");
     assert.ok(performance.now() - terminalSave >= 1950);
+    assert.match(bundle.summary, recoveredHistory);
     assert.match(bundle.checkpointId, checkpointRef);
-    assert.equal(git(["show", `${bundle.checkpointId}:${file}`]), external);
+    const { dev, ino } = statSync(cwd, { bigint: true });
+    const projectKey = `${dev}-${ino}`;
+    const privateGit = join(profile, "checkpoints", `${projectKey}.git`);
+    assert.equal(
+      git(["--git-dir", privateGit, "show", `${bundle.checkpointId}:${file}`]),
+      external
+    );
+    assert.equal(git(["for-each-ref", "refs/weblab-studio/"]), "");
     assert.equal(
       readFileSync(join(cwd, file), "utf8"),
       external.replace('"flex"', '"grid"')
@@ -137,9 +151,16 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     ws.terminate();
     await server.close();
     await open();
+    send({ type: "history" });
+    assert.ok(
+      (await next("history")).entries.some((job) => job.jobId === bundle.jobId)
+    );
+    send({ rootJobId: bundle.jobId, type: "thread" });
+    assert.equal((await next("thread")).entries[0].diffs[0].before, external);
     send({ jobId: bundle.jobId, type: "undo" });
     assert.equal((await next("undo:result")).ok, true);
     assert.equal(readFileSync(join(cwd, file), "utf8"), external);
+    rmSync(process.env.WEBLAB_STUDIO_HISTORY);
     // The next selection resolves at its current line.
     writeFileSync(join(cwd, file), src);
     const cssTarget = select([
@@ -169,7 +190,7 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     send({ jobId: cssDone.bundle.jobId, type: "undo" });
     assert.equal((await next("undo:result")).ok, false);
     assert.equal(readFileSync(join(cwd, cssFile), "utf8"), newer);
-    assert.equal(readdirSync(join(profile, "recovery")).length, 3);
+    assert.equal(readdirSync(join(profile, "recovery", projectKey)).length, 3);
   } finally {
     ws?.terminate();
     await server?.close();
