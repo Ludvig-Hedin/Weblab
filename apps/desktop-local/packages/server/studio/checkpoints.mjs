@@ -75,22 +75,25 @@ function git(cwd, args, input, extraEnv) {
 
 // Verify the independent normal receipt at the point of eviction. A fallback
 // receipt lives inside the directory being pruned and cannot release this pin.
-function durableReceipt(historyDir, jobId, ref, dir, file) {
+function durableReceipt(historyDir, jobId, ref, dir, record) {
   if (!(historyDir && jobUuid.test(jobId))) {
     return false;
   }
   const fd = openSync(join(historyDir, `${jobId}.json`), "r");
   try {
     const receipt = JSON.parse(readFileSync(fd, "utf8"));
-    const diff = receipt.diffs?.[0];
+    const saved = recoveryDiffs(dir, record);
     if (
       receipt.jobId !== jobId ||
       receipt.checkpointId !== ref ||
       receipt.status !== "done" ||
-      receipt.diffs?.length !== 1 ||
-      diff?.file !== file ||
-      diff.before !== readFileSync(join(dir, "before"), "utf8") ||
-      diff.after !== readFileSync(join(dir, "intended"), "utf8")
+      receipt.diffs?.length !== saved.length ||
+      saved.some(({ file, before, after }, index) => {
+        const diff = receipt.diffs[index];
+        return (
+          diff?.file !== file || diff.before !== before || diff.after !== after
+        );
+      })
     ) {
       return false;
     }
@@ -115,6 +118,20 @@ function durableReceipt(historyDir, jobId, ref, dir, file) {
   return true;
 }
 
+export function recoveryDiffs(
+  dir,
+  record = JSON.parse(readFileSync(join(dir, "source.json"), "utf8"))
+) {
+  return (record.files ?? [record.file]).map((file, index) => {
+    const location = record.files ? join(dir, String(index)) : dir;
+    return {
+      after: readFileSync(join(location, "intended"), "utf8"),
+      before: readFileSync(join(location, "before"), "utf8"),
+      file,
+    };
+  });
+}
+
 function unreferenced(dir, id, historyDir) {
   if (!existsSync(join(dir, "complete"))) {
     return false;
@@ -128,7 +145,7 @@ function unreferenced(dir, id, historyDir) {
     if (record.undoJobId !== undefined && record.undoJobId !== jobId) {
       return false;
     }
-    return durableReceipt(historyDir, jobId, prefix + id, dir, record.file);
+    return durableReceipt(historyDir, jobId, prefix + id, dir, record);
   } catch {
     return false;
   }
@@ -170,6 +187,22 @@ export function checkpoint(
   before,
   after,
   mode,
+  undoJobId = null,
+  historyDir = null
+) {
+  return checkpointBatch(
+    root,
+    profile,
+    [{ after, before, file, mode }],
+    undoJobId,
+    historyDir
+  );
+}
+
+export function checkpointBatch(
+  root,
+  profile,
+  changes,
   undoJobId = null,
   historyDir = null
 ) {
@@ -218,38 +251,68 @@ export function checkpoint(
   const id = `${Date.now()}-${jobId}`;
   const ref = `${prefix}${id}`;
   const dir = join(recovery, id);
-  const index = join(dir, "index");
+  const indexFile = join(dir, "index");
   const env = {
     GIT_AUTHOR_EMAIL: "studio@localhost",
     GIT_AUTHOR_NAME: "Weblab Studio",
     GIT_COMMITTER_EMAIL: "studio@localhost",
     GIT_COMMITTER_NAME: "Weblab Studio",
-    GIT_INDEX_FILE: index,
+    GIT_INDEX_FILE: indexFile,
   };
   mkdirSync(dir, { mode: 0o700 });
   let recorded = false;
   try {
-    writeFileSync(join(dir, "before"), before, { flush: true, mode: 0o600 });
-    if (readFileSync(join(dir, "before"), "utf8") !== before) {
-      throw new Error("Recovery copy verification failed.");
+    git(store, ["read-tree", head], undefined, env);
+    for (const [index, { file, before, after, mode }] of changes.entries()) {
+      const location = changes.length === 1 ? dir : join(dir, String(index));
+      mkdirSync(location, { mode: 0o700, recursive: true });
+      writeFileSync(join(location, "before"), before, {
+        flush: true,
+        mode: 0o600,
+      });
+      if (readFileSync(join(location, "before"), "utf8") !== before) {
+        throw new Error("Recovery copy verification failed.");
+      }
+      writeFileSync(join(location, "intended"), after, {
+        flush: true,
+        mode: 0o600,
+      });
+      const blob = git(store, ["hash-object", "-w", "--stdin"], before);
+      git(
+        store,
+        ["update-index", "--add", "--cacheinfo", mode, blob, file],
+        undefined,
+        env
+      );
+      const fd = openSync(location, "r");
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
     }
-    writeFileSync(join(dir, "intended"), after, { flush: true, mode: 0o600 });
     writeFileSync(
       join(dir, "source.json"),
-      JSON.stringify({ file, root, undoJobId }),
+      JSON.stringify({
+        ...(changes.length === 1
+          ? { file: changes[0].file }
+          : { files: changes.map((c) => c.file) }),
+        root,
+        undoJobId,
+      }),
       {
         flush: true,
         mode: 0o600,
       }
     );
-    git(store, ["read-tree", head], undefined, env);
-    const blob = git(store, ["hash-object", "-w", "--stdin"], before);
-    git(
-      store,
-      ["update-index", "--add", "--cacheinfo", mode, blob, file],
-      undefined,
-      env
-    );
+    for (const path of [dir, recovery]) {
+      const fd = openSync(path, "r");
+      try {
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+    }
     const tree = git(store, ["write-tree"], undefined, env);
     const commit = git(
       store,
@@ -259,7 +322,7 @@ export function checkpoint(
         "-p",
         head,
         "-m",
-        `Studio checkpoint before editing ${file}`,
+        `Studio checkpoint before editing ${changes.map((c) => c.file).join(", ")}`,
       ],
       undefined,
       env
@@ -275,7 +338,7 @@ export function checkpoint(
     rmSync(dir, { force: true, recursive: true });
     throw err;
   } finally {
-    rmSync(index, { force: true });
+    rmSync(indexFile, { force: true });
   }
 }
 
