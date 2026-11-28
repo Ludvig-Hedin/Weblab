@@ -8,12 +8,14 @@ const http = require("node:http");
 const net = require("node:net");
 const { join } = require("node:path");
 const { cliEntry, bunBinary, childEnv } = require("./runtime");
-const { snapshotTree, stopGroups, stopTree } = require("./procs");
+const { ownsSitePort, snapshotTree, stopGroups, stopTree } = require("./procs");
 const auth = require("./auth");
 const { createStaticSite } = require("./static-site");
 const sites = require("./sites");
 
 const LOG_LIMIT = 400;
+const studio = require("../package.json").weblabFlavor === "studio";
+const portRangeStart = studio ? 4500 : 4100;
 const START_TIMEOUT_MS = 120_000;
 const reservedPorts = new Set();
 let portQueue = Promise.resolve();
@@ -35,7 +37,7 @@ class SiteRunner {
     this.install = null;
     this.log = [];
     this.token = 0;
-    this.port = null;
+    this.portLease = null;
     this.staticServer = null;
     this.locationWatch = null;
     this.startup = null;
@@ -212,17 +214,18 @@ class SiteRunner {
   }
 
   async startCli(cwd, current, entry, site) {
-    const port = await reservePort();
+    const lease = await reservePort();
+    const { port } = lease;
     if (!current()) {
-      releasePort(port);
+      lease.release();
       return null;
     }
-    this.port = port;
+    this.portLease = lease;
     if (site) {
       await sites.assertVerified(site);
     }
     if (!current()) {
-      releasePort(port);
+      lease.release();
       return null;
     }
     let staticServer = null;
@@ -238,10 +241,10 @@ class SiteRunner {
       return null;
     }
     // The site's own dev server, without the editor on top.
-    this.siteUrl = `http://localhost:${port}/`;
+    this.siteUrl = `http://${entry ? "127.0.0.1" : "localhost"}:${port}/`;
     const env = childEnv({
       ELECTRON_RUN_AS_NODE: "1",
-      ...(require("../package.json").weblabFlavor === "studio"
+      ...(studio
         ? {
             WEBLAB_STUDIO_ENGINE: join(
               process.resourcesPath,
@@ -272,6 +275,8 @@ class SiteRunner {
       ...(entry ? [] : ["--exec", "bun run dev"]),
       "--target",
       String(port),
+      "--port",
+      String(port + 1),
       "--agent",
       "claude",
       "--json",
@@ -347,7 +352,13 @@ class SiteRunner {
               step: "Waiting for your site to load…",
               type: "progress",
             });
-            waitForSite(this.siteUrl, startup.signal, (line) =>
+            // Static HTML has a listener we bound ourselves. For dev
+            // commands, confirm the listener belongs to the CLI's tree.
+            const ownsTarget = () =>
+              staticServer
+                ? staticServer.listening
+                : ownsSitePort(child.pid, port);
+            waitForSite(this.siteUrl, startup.signal, ownsTarget, (line) =>
               this.appendLog(line)
             )
               .then(() => {
@@ -369,9 +380,9 @@ class SiteRunner {
           staticServer.stopStaticSite();
           this.staticServer = null;
         }
-        releasePort(port);
-        if (this.port === port) {
-          this.port = null;
+        lease.release();
+        if (this.portLease === lease) {
+          this.portLease = null;
         }
         this.appendLog(`Editor stopped (${signal || `code ${code}`})`);
         if (this.child === child) {
@@ -402,8 +413,8 @@ class SiteRunner {
   async stop() {
     this.token += 1;
     this.startup?.abort(new Friendly("Opening the site was cancelled."));
-    const { install, child, groups, staticServer, port } = this;
-    this.port = null;
+    const { install, child, groups, staticServer, portLease } = this;
+    this.portLease = null;
     this.staticServer = null;
     this.boundSite = null;
     clearInterval(this.watch);
@@ -422,7 +433,7 @@ class SiteRunner {
       await staticServer.stopStaticSite();
     }
     await stopGroups(groups);
-    releasePort(port);
+    portLease?.release();
   }
 }
 
@@ -459,7 +470,7 @@ function waitForRetry(signal) {
   });
 }
 
-async function waitForSite(url, signal, appendLog) {
+async function waitForSite(url, signal, ownsTarget, appendLog) {
   let lastFailure = "";
   while (!signal.aborted) {
     let failure;
@@ -467,9 +478,13 @@ async function waitForSite(url, signal, appendLog) {
       // biome-ignore lint/performance/noAwaitInLoops: sequential readiness polling
       const status = await probeSite(url, signal);
       if (status >= 200 && status < 400) {
-        return;
+        if (await ownsTarget()) {
+          return;
+        }
+        failure = "Waiting for the site's own process to listen on its port";
+      } else {
+        failure = `Site returned HTTP ${status}`;
       }
-      failure = `Site returned HTTP ${status}`;
     } catch (err) {
       failure = `Site request failed: ${err.message}`;
     }
@@ -485,19 +500,22 @@ async function waitForSite(url, signal, appendLog) {
   throw signal.reason;
 }
 
-function releasePort(port) {
-  if (port !== null) {
-    reservedPorts.delete(port);
-    reservedPorts.delete(port + 1);
-  }
-}
-
 function reservePort() {
   const next = portQueue.then(async () => {
-    const port = await freePort(4100);
+    const port = await freePort(portRangeStart);
     reservedPorts.add(port);
     reservedPorts.add(port + 1);
-    return port;
+    let released = false;
+    return {
+      port,
+      release() {
+        if (!released) {
+          released = true;
+          reservedPorts.delete(port);
+          reservedPorts.delete(port + 1);
+        }
+      },
+    };
   });
   portQueue = next.catch(() => undefined);
   return next;
@@ -526,7 +544,7 @@ function portFree(port, host) {
 
 /** First port from `start` that is free on IPv4 and IPv6, with the next one free too for the editor. */
 async function freePort(start) {
-  for (let port = start; port < start + 400; port += 1) {
+  for (let port = start; port + 1 < start + 400; port += 1) {
     if (reservedPorts.has(port) || reservedPorts.has(port + 1)) {
       continue;
     }

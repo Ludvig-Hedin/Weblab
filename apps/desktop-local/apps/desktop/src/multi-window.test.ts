@@ -18,7 +18,12 @@ interface MenuItem {
   submenu?: MenuItem[];
 }
 
-async function harness(studio = false, profile = "/isolated/app-data") {
+async function harness(
+  studio = false,
+  profile = "/isolated/app-data",
+  lockedProfiles = new Set<string>()
+) {
+  let userData = path.join(profile, "Weblab");
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const sites = new Map<string, { id: string; path: string; name: string }>();
   const runners: { site: string | null; stops: number }[] = [];
@@ -84,14 +89,27 @@ async function harness(studio = false, profile = "/isolated/app-data") {
 
   const app = Object.assign(new EventEmitter(), {
     dock: { setIcon() {} },
-    exit() {},
+    exit(code: number) {
+      throw new Error(`fixture exit ${code}`);
+    },
     getPath: () => profile,
     isPackaged: false,
     isReady: () => ready,
     quit: vi.fn(),
+    requestSingleInstanceLock: () => {
+      if (lockedProfiles.has(userData)) {
+        return false;
+      }
+      lockedProfiles.add(userData);
+      return true;
+    },
     setAboutPanelOptions() {},
     setName: vi.fn(),
-    setPath: vi.fn(),
+    setPath: vi.fn((key: string, value: string) => {
+      if (key === "userData") {
+        userData = value;
+      }
+    }),
     whenReady: () =>
       Promise.resolve().then(() => {
         ready = true;
@@ -445,5 +463,25 @@ test("Save through agent is off by default and persists in the isolated Studio p
     expect(publicApp.handlers.has("studio:agent-save")).toBe(false);
   } finally {
     fs.rmSync(profile, { force: true, recursive: true });
+  }
+});
+
+test("public Weblab and Studio each have a single-instance lock on their own profile", async () => {
+  const profiles = new Set<string>();
+  const base = "/isolated/app-data";
+  const instances = await Promise.all([
+    harness(false, base, profiles),
+    harness(true, base, profiles),
+  ]);
+  expect(instances.map((app) => app.windows.length)).toEqual([1, 1]);
+  expect([...profiles].sort()).toEqual([
+    path.join(base, "Weblab"),
+    path.join(base, "Weblab Studio"),
+  ]);
+  for (const studio of [false, true]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each duplicate attempts a distinct lock.
+    await expect(harness(studio, base, profiles)).rejects.toThrow(
+      "fixture exit 0"
+    );
   }
 });

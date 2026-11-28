@@ -2,8 +2,10 @@
 // server in its own process group, so killing the CLI's group is not enough if
 // the CLI itself is stuck: snapshot the whole tree first, then escalate.
 
-const { execFileSync } = require("node:child_process");
+const { execFile, execFileSync } = require("node:child_process");
+const { promisify } = require("node:util");
 
+const run = promisify(execFile);
 const WHITESPACE = /\s+/;
 
 function processTable() {
@@ -47,6 +49,26 @@ function snapshotTree(rootPid) {
       .map((row) => row.pgid)
   );
   return { groups: [...groups], pids: [...pids] };
+}
+
+// A dev command can choose another port when a competing process binds
+// first. Readiness requires every listener on this port to belong to our CLI.
+async function ownsSitePort(rootPid, port) {
+  try {
+    const { stdout } = await run(
+      "/usr/sbin/lsof",
+      ["-nP", "-a", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fp"],
+      { encoding: "utf8", timeout: 3000 }
+    );
+    const listeners = stdout.split("\n").filter((line) => line.startsWith("p"));
+    const tree = new Set(snapshotTree(rootPid).pids);
+    return (
+      listeners.length > 0 &&
+      listeners.every((line) => tree.has(Number(line.slice(1))))
+    );
+  } catch {
+    return false;
+  }
 }
 
 function alive(pid) {
@@ -122,4 +144,4 @@ async function stopGroups(groups, graceMs = 3000) {
   }
 }
 
-module.exports = { snapshotTree, stopGroups, stopTree };
+module.exports = { ownsSitePort, snapshotTree, stopGroups, stopTree };

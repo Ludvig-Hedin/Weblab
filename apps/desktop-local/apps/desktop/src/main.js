@@ -42,6 +42,11 @@ if (!studio && process.env.WEBLAB_USER_DATA) {
   app.setPath("userData", process.env.WEBLAB_USER_DATA);
 }
 
+// Electron scopes this lock to the selected userData directory.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+}
+
 const windows = new Map();
 sites.setOpenChecker((id) =>
   [...windows.values()].some(
@@ -1154,6 +1159,15 @@ app.whenReady().then(() => {
   if (app.isPackaged) {
     checkForUpdates();
   }
+});
+
+app.on("second-instance", () => {
+  const win = focusedSession()?.win;
+  if (win?.isMinimized()) {
+    win.restore();
+  }
+  win?.show();
+  win?.focus();
 });
 
 app.on("activate", () => {

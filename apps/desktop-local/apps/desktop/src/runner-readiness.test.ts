@@ -29,7 +29,8 @@ class Child extends EventEmitter {
     this.emit("exit", code, null);
   }
 }
-function harness(apiKey: string | null = null) {
+function harness(apiKey: string | null = null, studio = false) {
+  const ownsSitePort = vi.fn(async () => true);
   const events: RunnerEvent[] = [];
   const children: Child[] = [];
   const requests: {
@@ -53,9 +54,11 @@ function harness(apiKey: string | null = null) {
   const rootMatches = vi.fn(() => true);
   const verified = vi.fn(async () => ({ id: "site", path: "/site" }));
   const modules: Record<string, unknown> = {
+    "../package.json": { weblabFlavor: studio ? "studio" : undefined },
     "./auth": { readApiKey: () => apiKey },
     "./procs": {
-      snapshotTree: () => ({ groups: [123] }),
+      ownsSitePort,
+      snapshotTree: () => ({ groups: [123], pids: [123] }),
       stopGroups,
       stopTree,
     },
@@ -72,6 +75,7 @@ function harness(apiKey: string | null = null) {
       verified,
     },
     "./static-site": {},
+    electron: { app: { getPath: () => "/fixture/data" } },
     "node:child_process": { spawn },
     "node:fs": { existsSync: () => true },
     "node:http": {
@@ -115,7 +119,7 @@ function harness(apiKey: string | null = null) {
     clearInterval,
     clearTimeout,
     module,
-    process: { execPath: "/electron" },
+    process: { execPath: "/electron", resourcesPath: "/fixture/resources" },
     require: (name: string) => modules[name] ?? nativeRequire(name),
     setInterval,
     setTimeout,
@@ -132,6 +136,7 @@ function harness(apiKey: string | null = null) {
   };
   return {
     events,
+    ownsSitePort,
     proxyReady,
     requests,
     rootMatches,
@@ -309,4 +314,38 @@ test("a stale folder lookup cannot replace a newer opening's source", async () =
   expect(h.events.some((event) => event.type === "error")).toBe(false);
   await h.runner.stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("simultaneous public and Studio processes reserve disjoint site and proxy ports", async () => {
+  const apps = [harness(), harness(null, true)];
+  const openings = apps.map((app) => app.runner.open({ path: "/site" }));
+  await vi.advanceTimersByTimeAsync(0);
+  const ports = apps.map((app) => {
+    const [, args] = app.spawn.mock.calls[0];
+    return ["--target", "--port"].map((flag) => {
+      expect(args).toContain(flag);
+      return Number(args[args.indexOf(flag) + 1]);
+    });
+  });
+  expect(ports).toEqual([
+    [4100, 4101],
+    [4500, 4501],
+  ]);
+  await Promise.all(apps.map((app) => app.runner.stop()));
+  await Promise.all(openings);
+});
+
+test("a successful page from an unrelated listener cannot make the site ready", async () => {
+  const h = harness();
+  h.ownsSitePort.mockResolvedValueOnce(false);
+  const { child, opening } = await h.start();
+  await h.proxyReady(child);
+  h.requests[0].reply(200);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(h.events.some((event) => event.type === "ready")).toBe(false);
+  h.requests[1].reply(200);
+  await opening;
+  expect(h.ownsSitePort).toHaveBeenCalledWith(child.pid, 4100);
+  expect(h.events.at(-1)?.type).toBe("ready");
+  await h.runner.stop();
 });
