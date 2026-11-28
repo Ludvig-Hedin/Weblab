@@ -6,8 +6,8 @@ import { ROOT, Z } from "./const";
  * scoped to the root's data-studio-frame attribute, which only the Studio
  * flavor sets, so the public editor is untouched.
  *
- * Panels are fixed at the approved 280 and 320 px. Motion runs 150 to 250 ms
- * and drops to none under reduced motion.
+ * Panels are fixed at the approved 280 and 320 px. Motion runs 150 to 250 ms;
+ * motion.css zeroes it under reduced motion, as for every other module.
  */
 const P = PREFIX;
 const S = `${ROOT}[data-studio-frame]`;
@@ -228,7 +228,5 @@ ${S} .${P}-studio-badge {
 ${S} .${P}-studio-changed { box-shadow: inset 2px 0 0 var(--ap-studio-mark); border-radius: 6px; }
 ${S} .${P}-studio-changed input, ${S} .${P}-studio-changed .${P}-ctl-input { color: var(--ap-studio-mark); }
 
-@media (prefers-reduced-motion: reduce) {
-  ${S} *, ${S} .${P}-sf-tb, ${S} .${P}-sf-plate { transition-duration: 0ms !important; animation-duration: 0ms !important; }
-}
+
 `;

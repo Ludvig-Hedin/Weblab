@@ -235,7 +235,7 @@ export function studioClassMenu(deps: ClassMenuDeps): MenuEntry[] {
       icon: "unlock",
       label: `Detach from ${last.name}`,
       run: () => deps.run({ action: "detach", name: last.name, source }),
-      tip: "Copy the class styles onto this element and drop the class",
+      tip: "Keep its styles, drop the class",
     });
   }
   return entries;

@@ -2932,8 +2932,8 @@ export class DesignPanel {
     const settings = tab === "settings";
     const note = emptyState({
       body: settings
-        ? "Tag, ID and visibility per breakpoint. Links and images are edited from Style and the selection toolbar for now."
-        : "Imported Webflow interactions keep working on the live site. Editing them here comes later.",
+        ? "Tag, ID and visibility per breakpoint."
+        : "Imported Webflow interactions still run.",
       title: settings ? "Element settings" : "Interactions",
     });
     note.append(
