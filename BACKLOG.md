@@ -38,6 +38,14 @@ later without re-discovering the context.
 
 ## Open
 
+### Studio direct saves and saved-job undo with external editors
+
+- **Discovered:** 2026-11-28, Studio Mac slice.
+- **Where:** F-841, desktop-local server, `apps/desktop/scripts/studio/swap-counterexample.py` under desktop-local.
+- **Symptom:** A terminal agent can save after validation but before replacement. Read-back can succeed while the agent’s intervening bytes are lost. Swap rollback can leave an older version at the project path.
+- **Next step:** Resolve the guarantee for independent editors before enabling direct Save or Undo. Wire preview revisions, active stylesheet evidence, conflict handling, recovery and batch checkpoints through the real editor. Verify installed side-by-side use with disposable profiles. State and breakpoint edits are later slices.
+- **Tags:** `#desktop` `#test-gap`
+
 ### Webflow import editor integration and fidelity checks
 
 - **Discovered:** 2026-11-27, Webflow parity slice 6.

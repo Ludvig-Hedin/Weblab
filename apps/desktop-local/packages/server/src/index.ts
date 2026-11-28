@@ -430,6 +430,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       type: "job:created",
     });
 
+    const studioStyleSave =
+      Boolean(process.env.WEBLAB_STUDIO_HISTORY) &&
+      Boolean(request.visualChanges?.length);
+    const saveNotice =
+      "Saving through your agent. Direct style writes cannot protect a simultaneous save from another editor.";
+    if (studioStyleSave) {
+      broadcast({ jobId: rec.jobId, step: saveNotice, type: "job:step" });
+    }
+
     // The same resolution the `prompt` preview runs, from the same function —
     // the two must render the identical string.
     const promptInput = preparePromptInput(cwd, request);
@@ -510,6 +519,11 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       status,
     });
 
+    if (studioStyleSave) {
+      bundle.summary = [saveNotice, bundle.summary]
+        .filter(Boolean)
+        .join("\n\n");
+    }
     writeBundle(cwd, bundle);
     jobs.finish(rec.jobId, status, result.error);
 
