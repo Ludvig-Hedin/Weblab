@@ -10,7 +10,9 @@ import {
   planClass,
   planDisplay,
   rebasedLine,
+  runtimeSelection,
   staticClasses,
+  withFreshness,
 } from "./planner.mjs";
 
 // biome-ignore lint/performance/noBarrelFile: These exports are the packaged server API.
@@ -86,6 +88,7 @@ export function capture(project, file, line, msg) {
   }
   return {
     element: msg.element,
+    elementContext: msg.elementContext,
     file,
     line,
     sheet,
@@ -127,6 +130,12 @@ function prepare(root, preview, target) {
   }
   const current = readSource(root, file);
   const line = rebasedLine(source, current, preview.line, element);
+  // A queued agent can change the component's surroundings after the
+  // browser sent its edit-time key. Keep the patch, discard those matches.
+  const selection = runtimeSelection(
+    preview,
+    current === source ? target.studioSnapshot : undefined
+  );
   if (target.scope) {
     if (!(sheet && element.classes.includes(target.scope.slice(1)))) {
       throw new Error("The active class rule is uncertain.");
@@ -145,12 +154,31 @@ function prepare(root, preview, target) {
       throw changedTarget();
     }
     const plan = planClass(before, sel, change.property, change.to);
-    return { after: plan.after, before, effect: plan, file: sheet.file };
+    // CSSOM serialization normalizes authored whitespace. Patch the original
+    // bytes, but evaluate the browser matches at their own CSSOM offsets.
+    // bindSheet established the rule/declaration identity at capture.
+    const [browserSheet] = selection.sources;
+    const fresh =
+      selection.evidence &&
+      signature(before) === signature(browserSheet.source);
+    const effect = fresh
+      ? planClass(
+          browserSheet.source,
+          {
+            ...selection.evidence,
+            selector: target.scope,
+            stylesheets: [{ edited: true, path: browserSheet.path }],
+          },
+          change.property,
+          change.to
+        )
+      : withFreshness(plan, false);
+    return { after: plan.after, before, effect, file: sheet.file };
   }
-  return displayEdit(root, preview, change, current, line);
+  return displayEdit(root, preview, change, current, line, selection);
 }
 
-function displayEdit(root, preview, change, current, line) {
+function displayEdit(root, preview, change, current, line, selection) {
   const { element, file } = preview;
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   if (
@@ -167,11 +195,17 @@ function displayEdit(root, preview, change, current, line) {
   ) {
     throw new Error("The winning display utility is uncertain.");
   }
+  if (
+    preview.sheet &&
+    readSource(root, preview.sheet.file) !== preview.sheet.source
+  ) {
+    selection.evidence = undefined;
+  }
   const input = { ...element, ...change, line };
   return {
     after: planDisplay(current, input).after,
     before: current,
-    effect: displayEffect(preview.sheets, element, preview.utility, change.to),
+    effect: displayEffect(selection, element, preview.utility, change.to),
     file,
   };
 }
@@ -181,9 +215,13 @@ function cascadeNotice(outcome) {
     return;
   }
   const rule = outcome.competingRule;
-  const detail = rule
-    ? `${rule.selector} { ${rule.property}: ${rule.value} } in ${rule.path}`
-    : outcome.reason;
+  const detail = [
+    rule &&
+      `${rule.selector} { ${rule.property}: ${rule.value} } in ${rule.path}`,
+    outcome.reason,
+  ]
+    .filter(Boolean)
+    .join(". ");
   return `May be overridden here. ${detail}`;
 }
 

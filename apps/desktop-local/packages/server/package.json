@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@babel/parser": "7.27.0",
+    "@noble/hashes": "2.4.0",
     "@types/node": "^26.2.0",
     "@types/ws": "^8.5.0",
     "css-tree": "3.2.1",

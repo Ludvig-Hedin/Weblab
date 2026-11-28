@@ -327,6 +327,9 @@ importers:
       '@babel/parser':
         specifier: 7.27.0
         version: 7.27.0
+      '@noble/hashes':
+        specifier: 2.4.0
+        version: 2.4.0
       css-tree:
         specifier: 3.2.1
         version: 3.2.1

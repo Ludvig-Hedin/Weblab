@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { declarationEffect } from "studio:cascade";
+import { sameSnapshot, stylesheetRevision } from "studio:context";
 import {
   applyPatch,
   editDeclaration,
@@ -219,16 +220,43 @@ export function elementTarget(element) {
   };
 }
 
-export function displayEffect(sheets, element, utility, to) {
+export function runtimeSelection(preview, snapshotKey) {
+  const sources = (preview.sheets ?? []).map((sheet, index) => ({
+    path: sheet.path ?? `stylesheet ${index + 1}`,
+    source: sheet.css,
+  }));
+  const { elementContext } = preview;
+  const fresh =
+    sameSnapshot(snapshotKey, elementContext?.key) &&
+    snapshotKey.state === "base" &&
+    snapshotKey.treeScope === "document" &&
+    snapshotKey.stylesheetRevision === stylesheetRevision(sources) &&
+    snapshotKey.classes.length === preview.element.classes.length &&
+    snapshotKey.classes.every((c, i) => c === preview.element.classes[i]);
+  return {
+    evidence: fresh ? { elementContext, snapshotKey } : undefined,
+    sources,
+  };
+}
+
+export function withFreshness(effect, fresh) {
+  return fresh
+    ? effect
+    : {
+        competingRule: effect.competingRule,
+        effect: "unknown",
+        reason:
+          "The selection or its stylesheets changed, or fresh preview evidence is unavailable.",
+      };
+}
+
+export function displayEffect(selection, element, utility, to) {
   const replacement = display.get(to);
   const selector = `.${replacement}`;
   const classes = element.classes.map((cls) =>
     cls === utility ? replacement : cls
   );
-  const sources = (sheets ?? []).map((sheet, index) => ({
-    path: sheet.path ?? `stylesheet ${index + 1}`,
-    source: sheet.css,
-  }));
+  const { sources, evidence } = selection;
   let expected;
   let competingRule;
   try {
@@ -254,13 +282,25 @@ export function displayEffect(sheets, element, utility, to) {
     }
     if (expected) {
       const target = {
+        // The verified key describes the old class list. Only its viewport
+        // can be reused for a hypothetical replacement. Match its static
+        // classes directly and leave structural questions to the engine.
         ...elementTarget({ ...element, classes }),
         selector,
         stylesheets: sources.map((s, i) =>
           i === expected.index ? { edited: true, path: s.path } : s
         ),
+        viewportWidth: evidence?.snapshotKey.viewportWidth,
       };
-      return declarationEffect(expected.root, target, expected.decl);
+      return withFreshness(
+        declarationEffect(
+          expected.root,
+          target,
+          expected.decl,
+          sources[expected.index].source
+        ),
+        evidence
+      );
     }
   } catch {
     // CSSOM snapshots can contain syntax newer than the bundled parser.
