@@ -27,15 +27,25 @@ that folder for editing. Each app takes an Electron single-instance lock in
 its own profile. Studio reserves ports 4500–4899 for the site and editor.
 Public Weblab uses 4100–4499. Studio update checks are disabled.
 
-Studio saves a single supported base-style change directly by default. Site
-settings → **Save through agent** restores the agent path across Studio windows.
-The first targets are a static Tailwind JSX display utility with one observed
-winning rule and an existing class declaration in a single same-origin CSS
-file served from the Next project's `public` directory. The browser rules must
-match that file. Studio checks the cascade using the replacement classes.
+Studio's write protocol supports a single style change at a breakpoint and
+state. The default target is the attached CSS class or combo. **Only this
+one** writes a Tailwind utility to the selected static JSX element. New and
+imported Studio sites save desktop as base and use the 991, 767 and 479 px
+maximum-width breakpoints. Existing site records keep their minimum-width
+breakpoints. Site settings → **Save through agent** continues to control
+legacy saves. Direct class operations require direct saving to be enabled.
+
 When the declaration loses or the effect is unknown, Save writes the change
 and shows **May be overridden here**, naming the competing rule when available.
-Unsupported targets use the agent and show the reason. The build reads the class engine directly from
+Compiled stylesheet edits can report an unknown effect when the source bytes
+cannot be matched to the live rules. Studio refuses unsupported scoped edits
+and shows the reason. Class operations list usage, move supported one-offs
+into a class, add or remove class tokens, detach supported base rules, and
+rename across the resolved project. Dynamic expressions or other unsafe rename
+references are reported with file offsets. Extraction and detach refuse
+conditional, unsupported or ambiguous styles that risk changing the cascade.
+
+The build reads the class engine directly from
 `packages/parser/src/classes` at Git commit
 `77e4a9571900cb97217b2241f042d5297014f182` (the merge of PR #29 on main). A shallow checkout
 needs that commit, obtainable with `git fetch origin 77e4a9571900cb97217b2241f042d5297014f182`. The build
@@ -56,7 +66,7 @@ bun run turbo run build --filter=@airship/server --concurrency=1
 cd packages/server
 bun test ./studio/lock.fixture.mjs
 bun studio/build.mjs
-node --test studio/planner.fixture.mjs studio/context.fixture.mjs studio/review.fixture.mjs studio/checkpoints.fixture.mjs studio/save.fixture.mjs
+node --test studio/planner.fixture.mjs studio/context.fixture.mjs studio/review.fixture.mjs studio/checkpoints.fixture.mjs studio/save.fixture.mjs studio/writes.fixture.mjs
 bun x vitest run --config studio/vitest.config.mjs
 ```
 
@@ -64,13 +74,13 @@ Studio serializes its own agent turns, direct saves, token writes and Undo
 across daemons for the same project and Studio profile. Each direct write
 observes a two-second quiet window, compares the preview with current source
 and replans when it can verify the same component and JSX element. If the
-component's source changed, the agent receives the original target description
-and must verify its identity before editing.
+component's source changed, scoped Save asks for a fresh selection. Legacy
+agent fallback receives the original target description and verifies it.
 
 Each direct Save batch or Undo creates one checkpoint under
 `refs/weblab-studio/checkpoints/` in a Studio-owned bare Git repository at
 `checkpoints/<device>-<inode>.git` in the profile. The checkpoint contains
-the project's HEAD tree with the touched file's exact pre-image. The project's
+the project's HEAD tree with each touched file's exact pre-image. The project's
 own history, refs and mirror pushes exclude these snapshots. Studio keeps the
 latest 50 plus all checkpoints from the past seven days. It keeps unresolved
 conflicts. Before changing a file, Studio pins the checkpoint to the Save job.
@@ -84,10 +94,11 @@ the completed job reports its recovery location and Undo works after reopening.
 The project needs an existing Git commit. A recovery copy on the Mac's
 internal drive can be on a different volume from the project.
 
-Studio rechecks the current hash on an open descriptor, writes in place, fsyncs
-and verifies the live file. Direct Undo checks the saved after-state and
-follows the same backup and write path. If verification fails after writing
-starts, the job reports a conflict and identifies the recovery copies.
+Studio rechecks each current hash on an open descriptor, writes in place,
+fsyncs and verifies the live bytes. Undo checks every file's saved after-state
+before it writes. If verification fails after writing starts, Studio attempts
+to restore previous writes that still match its output, reports a conflict
+and identifies the recovery copies.
 
 **Known terminal-writer window.** An independent writer can finish between
 the final hash check and Studio's truncate. Its intervening bytes can be lost
