@@ -33,27 +33,33 @@ In Sites, choose **Import from Webflow**, select the ZIP, and choose the parent
 folder. Studio creates a new Next.js folder named after the export and uses
 its normal project setup to install dependencies and start the dev server.
 After startup, the report lists imported pages, forms that need a destination,
-CMS templates that need data, and missing assets. It is also saved in the
-project as `weblab-import-report.json`.
+CMS templates that need data, missing assets, and converter warnings. Studio
+also saves it in the project as `weblab-import-report.json`.
 
 The Canvas starts at 1440 px and adds 991, 767, 479, 1280, and 1920 px frames.
 The site uses desktop-first editing with maximum-width breakpoints at 991,
 767, and 479 px. These defaults apply when the Canvas has no saved layout.
 
 Studio accepts ZIPs up to 64 MiB compressed, 128 MiB expanded, 32 MiB per
-entry, and 5,000 entries. Exports need a Webflow `index.html` at the root or
+entry, and 5,000 entries. Extraction and conversion run in a separate worker
+with a 60-second timeout and a 256 MiB V8 old-generation heap limit. Generated
+files are limited to 256 MiB, including up to 1 MiB for the report. Closing the
+import window or quitting stops the worker and clears its staging folder.
+Exports need a Webflow `index.html` at the root or
 in a single wrapper folder. E-commerce, memberships, and localization are
 refused before any project folder is created. An existing destination is
 left intact. Failed setup removes the folder created by that import. The
 generated site runs the exported browser scripts and can load external URLs.
 
-Studio bundles `@weblab/webflow-import` from main commit
-`7779e58351ba04b5e16594faaf72f3aa6f9ad547` (PR #28) into
-`studio/webflow-import.mjs`. The build reads pinned Git objects and resolves
-dependencies from the root converter workspace. The ZIP reader comes from
-the desktop workspace's Electron dependency tree. Install both workspaces'
-dependencies before a Studio build. Run `bun run test:webflow` from this
-package to build the same bundle and test small exports without opening Studio.
+Studio bundles the converter source tree `28e37eef5737d406d1fcc1f010f49acf8ccfbb88`
+from commit `ac2d4910c11f49ca366ee76bdae0676b20a3af89` into
+`studio/webflow-import.mjs`. The tree pin works after a squash merge. The
+build resolves converter dependencies from the root workspace and yauzl 3.4.0
+from Studio's own `studio-runtime` manifest. Install the root and desktop
+workspaces' dependencies and run `bun install --no-save` inside
+`studio-runtime` before building Studio. Run `bun run test:webflow` from the
+desktop package to check the bundle, generated Next.js types, and ZIP fixtures
+without opening Studio.
 
 ### Style and class writes
 

@@ -148,6 +148,7 @@ test("Studio displays the import report before revealing the editor", async () =
           { kind: "cms-template", route: "/detail_news" },
         ],
         refused: [],
+        warnings: ["index.html: Skipped the onclick attribute."],
       },
       site: { id: "agency", name: "Agency", path: "/local/agency" },
     },
@@ -161,6 +162,8 @@ test("Studio displays the import report before revealing the editor", async () =
   expect(panel.textContent).toContain("Contact on /");
   expect(panel.textContent).toContain("/detail_news");
   expect(panel.textContent).toContain("hero.png in index.html");
+  expect(panel.textContent).toContain("Skipped the onclick attribute.");
+  expect(panel.textContent).not.toContain("Refused features");
   expect(panel.textContent).not.toContain("Working");
   expect(app.shown("editor")).toBe(false);
   app.click("webflow-report-open");

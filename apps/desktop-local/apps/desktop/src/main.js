@@ -294,13 +294,17 @@ function refreshPreview(id, url, timeoutMs) {
   });
 }
 
+function cancelWebflowImport(session) {
+  const attempt = session.webflowImport;
+  attempt?.controller.abort();
+  return attempt?.dispose?.();
+}
+
 function closeSite(session) {
   if (session.closePromise) {
     return session.closePromise;
   }
-  if (session.webflowImport) {
-    session.webflowImport.cancelled = true;
-  }
+  const importCleanup = cancelWebflowImport(session);
   session.closePromise = (async () => {
     hideEditor(session);
     const id = session.openSiteId;
@@ -312,7 +316,7 @@ function closeSite(session) {
         await refreshPreview(id, url, 3000);
       }
     } finally {
-      await session.runner.stop();
+      await Promise.all([session.runner.stop(), importCleanup]);
       session.openSiteId = null;
       session.openSiteUrl = null;
       session.webflowEditorUrl = null;
@@ -480,17 +484,18 @@ async function runWebflowImport(session, selected, attempt) {
     importProject,
     prepareExport,
   } = require("./import-webflow");
-  const active = () => !(quitting || session.closing || attempt.cancelled);
+  const { signal } = attempt.controller;
+  const active = () => !(quitting || session.closing || signal.aborted);
+  let prepared;
   try {
     send(session, "site:event", {
       step: "Reading the Webflow export…",
       type: "progress",
     });
-    const conversion = prepareExport(selected);
+    const conversion = prepareExport(selected, { signal });
     pendingStops.add(conversion);
-    const prepared = await conversion.finally(() =>
-      pendingStops.delete(conversion)
-    );
+    prepared = await conversion.finally(() => pendingStops.delete(conversion));
+    attempt.dispose = prepared.dispose;
     if (!active()) {
       return { ok: false };
     }
@@ -506,6 +511,7 @@ async function runWebflowImport(session, selected, attempt) {
     if (destination.canceled || !destination.filePaths[0] || !active()) {
       return { ok: false };
     }
+    attempt.dispose = null;
     const startup = importProject(
       { ...prepared, parent: destination.filePaths[0] },
       async (project) => {
@@ -546,6 +552,9 @@ async function runWebflowImport(session, selected, attempt) {
       pendingStops.delete(startup);
     }
   } catch (error) {
+    if (signal.aborted) {
+      return { ok: false };
+    }
     return {
       message:
         error instanceof ImportError
@@ -553,6 +562,8 @@ async function runWebflowImport(session, selected, attempt) {
           : "Studio couldn’t import this site.",
       ok: false,
     };
+  } finally {
+    await prepared?.dispose();
   }
 }
 
@@ -751,7 +762,7 @@ function registerIpc() {
       ) {
         return { ok: false };
       }
-      const attempt = {};
+      const attempt = { controller: new AbortController() };
       session.webflowImport = attempt;
       try {
         const result = await dialog.showOpenDialog(session.win, {
@@ -1357,15 +1368,17 @@ app.on("before-quit", (event) => {
   quitting = true;
   auth.cancelLogin();
   const stops = [...windows.values()].flatMap((session) => {
+    const cleanup = cancelWebflowImport(session);
+    const pending = cleanup ? [cleanup] : [];
     if (session.closePromise) {
-      return [session.closePromise];
+      return [...pending, session.closePromise];
     }
     if (session.runner.running) {
       session.closing = true;
       hideEditor(session);
-      return [session.runner.stop()];
+      return [...pending, session.runner.stop()];
     }
-    return [];
+    return pending;
   });
   if (stops.length || pendingStops.size) {
     event.preventDefault();
@@ -1375,11 +1388,13 @@ app.on("before-quit", (event) => {
 
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, () => {
+    quitting = true;
     Promise.allSettled([
       ...pendingStops,
-      ...[...windows.values()].map(
-        (session) => session.closePromise || session.runner.stop()
-      ),
+      ...[...windows.values()].flatMap((session) => [
+        cancelWebflowImport(session),
+        session.closePromise || session.runner.stop(),
+      ]),
     ]).finally(() => app.exit(0));
   });
 }

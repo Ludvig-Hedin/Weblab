@@ -934,6 +934,9 @@ function showWebflowReport(report) {
   const list = $("#webflow-report-list");
   list.replaceChildren();
   const group = (heading, items) => {
+    if (!items.length) {
+      return;
+    }
     const row = document.createElement("li");
     const label = document.createElement("strong");
     row.className = "webflow-report-row";
@@ -983,6 +986,7 @@ function showWebflowReport(report) {
     "Missing assets",
     report.missingAssets.map(({ path, source }) => `${path} in ${source}`)
   );
+  group("Warnings", report.warnings);
   openDialog("#webflow-report-dialog", "#webflow-report-open");
 }
 

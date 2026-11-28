@@ -21,7 +21,11 @@ interface MenuItem {
 async function harness(
   studio = false,
   profile = "/isolated/app-data",
-  lockedProfiles = new Set<string>()
+  lockedProfiles = new Set<string>(),
+  prepareWebflow?: (
+    file: string,
+    options: { signal: AbortSignal }
+  ) => Promise<never>
 ) {
   let userData = path.join(profile, "Weblab");
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -119,7 +123,14 @@ async function harness(
     app,
     BrowserWindow: FakeWindow,
     clipboard: { writeText() {} },
-    dialog: { showMessageBox, showOpenDialog() {} },
+    dialog: {
+      showMessageBox,
+      showOpenDialog: () =>
+        Promise.resolve({
+          canceled: false,
+          filePaths: ["/fixture/webflow.zip"],
+        }),
+    },
     ipcMain: Object.assign(new EventEmitter(), {
       handle(channel: string, fn: (...args: unknown[]) => unknown) {
         handlers.set(channel, fn);
@@ -203,6 +214,9 @@ async function harness(
     "./env-settings": {},
     "./favicon": { read: async () => null },
     "./github": { account: () => null },
+    "./import-webflow": prepareWebflow
+      ? { prepareExport: prepareWebflow }
+      : undefined,
     "./previews": { capture: async () => false, read: async () => null },
     "./publish-ipc": { register: () => ({ close() {}, reset() {} }) },
     "./runner": { SiteRunner },
@@ -237,6 +251,7 @@ async function harness(
   const source = fs.readFileSync(path.join(testDir, "main.js"), "utf8");
   vm.runInNewContext(source, {
     __dirname: testDir,
+    AbortController,
     module: { exports: {} },
     process: { env: {}, on() {}, platform: "darwin" },
     require: (name: string) => mocks[name] || nodeRequire(name),
@@ -344,6 +359,29 @@ test("Finder opens a second site in its own window and closing it stops only tha
   expect(runners[1].stops).toBeGreaterThan(0);
   expect(runners[0].site).toBe("/site-a");
   expect(runners[2].site).toBe("/site-c");
+});
+
+test("quitting Studio cancels an in-flight Webflow conversion before waiting", async () => {
+  const started = Promise.withResolvers<AbortSignal>();
+  const app = await harness(true, undefined, undefined, (_file, { signal }) => {
+    started.resolve(signal);
+    return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), {
+        once: true,
+      });
+    });
+  });
+  const imported = app.handlers.get("sites:importWebflow")?.({
+    sender: app.windows[0].webContents,
+  });
+  const conversionSignal = await started.promise;
+  const preventDefault = vi.fn();
+  app.app.emit("before-quit", { preventDefault });
+  expect(conversionSignal.aborted).toBe(true);
+  expect(preventDefault).toHaveBeenCalled();
+  await expect(imported).resolves.toEqual({ ok: false });
+  await new Promise(setImmediate);
+  expect(app.app.quit).toHaveBeenCalledOnce();
 });
 
 async function openFixture() {
