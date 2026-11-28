@@ -337,6 +337,27 @@ export class CanvasViewport {
     }
   }
 
+  /**
+   * `set`, written to the page before returning rather than on the next
+   * frame. For a caller that measures frames straight after moving the
+   * camera (Studio's side-by-side swap); everything else wants `set`.
+   */
+  setNow(vp: Viewport): void {
+    const clamped = { ...vp, scale: clampScale(vp.scale) };
+    const next = this.deps.constrain?.(clamped) ?? clamped;
+    this.stopGlide();
+    this.vp = next;
+    this.applyNow();
+  }
+
+  /** `fitToRect`, applied now — see `setNow`. */
+  fitToRectNow(bounds: Rect, padding?: number, maxScale?: number): void {
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return;
+    }
+    this.setNow(this.fitInSafe(bounds, padding, maxScale));
+  }
+
   set(vp: Viewport): void {
     const clamped = { ...vp, scale: clampScale(vp.scale) };
     const next = this.deps.constrain?.(clamped) ?? clamped;

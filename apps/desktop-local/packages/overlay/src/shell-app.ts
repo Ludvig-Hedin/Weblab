@@ -437,7 +437,10 @@ class CanvasStage implements Stage {
 
   private studioApi?: StudioCanvas;
   /** Side by side, and which frame is large in it. */
-  private studioSide: { activeId: string } | null = null;
+  private studioSide: {
+    activeId: string;
+    order?: readonly string[];
+  } | null = null;
   /** The frame the breakpoint switcher last brought into view. */
   private studioFocus: string | null = null;
 
@@ -450,7 +453,7 @@ class CanvasStage implements Stage {
         name: f.name,
         width: f.width,
       }));
-    const layoutSide = (activeId: string): void => {
+    const layoutSide = (activeId: string, order?: readonly string[]): void => {
       const r = canvas.rect;
       const inset = this.safeInset;
       const screenW = r.width - inset.left - inset.right;
@@ -458,13 +461,14 @@ class CanvasStage implements Stage {
       const layout = sideBySide({
         activeId,
         frames: like(),
+        order,
         safe: { height: screenH, width: screenW },
       });
       if (!layout) {
         return;
       }
       frames.arrange(layout.placements);
-      canvas.set({
+      canvas.setNow({
         scale: layout.scale,
         x: inset.left + layout.offset.x,
         y: (inset.top ?? 0) + layout.offset.y,
@@ -482,7 +486,7 @@ class CanvasStage implements Stage {
         frames.active?.id ??
         frames.all[0]?.id ??
         null,
-      arrange: (on, activeId) => {
+      arrange: (on, activeId, order) => {
         const id = activeId ?? frames.active?.id ?? frames.all[0]?.id ?? null;
         if (!(on && id)) {
           this.studioSide = null;
@@ -490,14 +494,14 @@ class CanvasStage implements Stage {
           const working = id ? frames.byId(id) : null;
           if (working) {
             this.studioFocus = working.id;
-            this.canvas.fitToRect(frames.worldRect(working), 48, 1);
+            this.canvas.fitToRectNow(frames.worldRect(working), 48, 1);
           } else {
             this.canvas.zoomToFit();
           }
           return;
         }
-        this.studioSide = { activeId: id };
-        layoutSide(id);
+        this.studioSide = { activeId: id, order };
+        layoutSide(id, order);
       },
       focus: (id) => {
         const frame = frames.byId(id);
@@ -505,8 +509,8 @@ class CanvasStage implements Stage {
           return;
         }
         if (this.studioSide) {
-          this.studioSide = { activeId: id };
-          layoutSide(id);
+          this.studioSide = { ...this.studioSide, activeId: id };
+          layoutSide(id, this.studioSide.order);
           return;
         }
         this.studioFocus = id;
@@ -528,7 +532,7 @@ class CanvasStage implements Stage {
       zoomOut: () => this.canvas.glide(() => this.canvas.zoomStep(-1)),
       zoomToFit: () => {
         if (this.studioSide) {
-          layoutSide(this.studioSide.activeId);
+          layoutSide(this.studioSide.activeId, this.studioSide.order);
           return;
         }
         this.canvas.glide(() => this.canvas.zoomToFit());

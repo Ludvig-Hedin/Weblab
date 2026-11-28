@@ -86,7 +86,7 @@ import {
   openActiveImageEditor,
   replaceImageFromFile,
 } from "./inspector/image-editor";
-import { tagWord } from "./inspector/node-kind";
+import { setClassNamedLayers, tagWord } from "./inspector/node-kind";
 import { DesignPanel } from "./inspector/panel";
 import { clickAction } from "./inspector/sections/click-action";
 import { applyPreview, clearPreview } from "./inspector/style-model";
@@ -5808,6 +5808,7 @@ export class AirshipApp {
       if (this.studioFrame) {
         this.studioFrame.destroy();
         this.studioFrame = undefined;
+        setClassNamedLayers(false);
         this.panel.setStudio(false);
         this.applyWidths();
         this.syncDocks();
@@ -5818,7 +5819,9 @@ export class AirshipApp {
       return;
     }
     this.studioFrame = new StudioFrame(this.studioHost(canvas));
+    setClassNamedLayers(true);
     this.panel.setStudio(true, (node) => this.studioHead(node));
+    this.panel.refresh();
     // Both panels docked at the approved widths; the frame owns placement.
     this.leftOpen = true;
     this.rightOpen = true;
@@ -5902,6 +5905,17 @@ export class AirshipApp {
         }
       },
       state: () => this.panel.editState,
+      toScreen: (node, rect) => {
+        const surface = this.stage.resolver.of(node);
+        return surface?.isLive
+          ? surface.toScreen({
+              height: rect.height,
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+            })
+          : null;
+      },
       undo: () => this.undoEdit(),
     };
   }

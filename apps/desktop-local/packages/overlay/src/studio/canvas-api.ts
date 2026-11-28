@@ -8,7 +8,11 @@ import type { Box, FrameLike } from "./layout";
 export interface StudioCanvas {
   activeId: () => string | null;
   /** Side by side on or off, with `activeId` large. */
-  arrange: (on: boolean, activeId: string | null) => void;
+  arrange: (
+    on: boolean,
+    activeId: string | null,
+    order?: readonly string[]
+  ) => void;
   /** Make a frame the active one and bring it into view at a working zoom. */
   focus: (id: string) => void;
   /** A frame's live document, or null before it has loaded. */

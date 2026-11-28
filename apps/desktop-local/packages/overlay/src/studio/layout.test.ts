@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   breakpointOfWidth,
   breakpointsOf,
+  hits,
   pathOf,
+  placeTag,
   placeToolbar,
   sideBySide,
   sideScale,
+  swapPaths,
 } from "./layout";
 
 const desktop = { height: 2000, id: "d", name: "Desktop", width: 1280 };
@@ -127,52 +130,123 @@ describe("sideBySide", () => {
 
 describe("placeToolbar", () => {
   const area = { height: 800, left: 0, top: 0, width: 1000 };
+  const frame = { height: 760, left: 20, top: 30, width: 900 };
   const size = { height: 40, width: 300 };
+  const text = (top: number, left = 100, width = 400) => ({
+    box: { height: 20, left, top, width },
+    weight: 6,
+  });
 
-  it("goes above the selection, left edges aligned", () => {
+  it("goes above the selection when that covers nothing", () => {
     const spot = placeToolbar({
       area,
+      frame,
       selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });
-    expect(spot).toEqual({ left: 100, side: "above", top: 230 });
+    expect(spot).toEqual({ left: 100, side: "above", top: 252 });
   });
 
-  it("flips below when there is no room above", () => {
+  it("goes below when text sits above", () => {
     const spot = placeToolbar({
       area,
-      selection: { height: 40, left: 100, top: 10, width: 120 },
+      content: [text(260)],
+      frame,
+      selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });
     expect(spot.side).toBe("below");
   });
 
-  it("avoids covering a sibling above", () => {
+  it("docks above the frame when every near spot covers text", () => {
     const spot = placeToolbar({
       area,
-      avoid: [{ height: 60, left: 100, top: 210, width: 400 }],
+      content: [text(260, 0, 1000), text(350, 0, 1000), text(300, 230, 800)],
+      frame: { ...frame, top: 80 },
       selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });
-    expect(spot.side).toBe("below");
+    expect(spot).toEqual({ left: 100, side: "dock", top: 30 });
   });
 
-  it("goes beside a selection that fills the height", () => {
+  it("covers the least text when the frame edge is off screen", () => {
     const spot = placeToolbar({
       area,
-      selection: { height: 790, left: 100, top: 5, width: 300 },
+      content: [
+        { box: { height: 60, left: 0, top: 240, width: 1000 }, weight: 6 },
+        { box: { height: 60, left: 0, top: 345, width: 1000 }, weight: 2 },
+        text(300, 230, 800),
+      ],
+      frame: { ...frame, top: 0 },
+      selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });
-    expect(spot.side).toBe("right");
+    // One step further up (72 px) is free, as in the prototype.
+    expect(spot).toEqual({ left: 100, side: "above", top: 188 });
   });
 
-  it("slides back inside the canvas horizontally", () => {
+  it("stays inside the canvas horizontally", () => {
     const spot = placeToolbar({
       area,
-      selection: { height: 40, left: 900, top: 300, width: 80 },
+      frame,
+      selection: { height: 40, left: 880, top: 300, width: 30 },
       size,
     });
     expect(spot.left + size.width).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("placeTag", () => {
+  it("tucks inside a box that fills the frame's top", () => {
+    const frame = { height: 760, left: 20, top: 30, width: 900 };
+    const body = {
+      box: { height: 16, left: 20, top: 760, width: 900 },
+      weight: 6,
+    };
+    expect(
+      placeTag({
+        content: [body],
+        frame,
+        selection: { height: 760, left: 20, top: 30, width: 900 },
+        size: { height: 20, width: 120 },
+        toolbar: "dock",
+      })
+    ).toBe("inside");
+  });
+
+  const frame = { height: 760, left: 20, top: 30, width: 900 };
+  const size = { height: 20, width: 120 };
+  const selection = { height: 48, left: 100, top: 300, width: 127 };
+
+  it("hides while the toolbar sits next to the selection", () => {
+    expect(placeTag({ frame, selection, size, toolbar: "below" })).toBe("hide");
+  });
+
+  it("sits above when that covers nothing", () => {
+    expect(placeTag({ frame, selection, size, toolbar: null })).toBe("above");
+  });
+
+  it("flips below, then hides, when it would cover text", () => {
+    const above = {
+      box: { height: 16, left: 90, top: 284, width: 300 },
+      weight: 6,
+    };
+    const below = {
+      box: { height: 16, left: 90, top: 350, width: 300 },
+      weight: 6,
+    };
+    expect(
+      placeTag({ content: [above], frame, selection, size, toolbar: "dock" })
+    ).toBe("below");
+    expect(
+      placeTag({
+        content: [above, below],
+        frame,
+        selection,
+        size,
+        toolbar: null,
+      })
+    ).toBe("hide");
   });
 });
 
@@ -185,4 +259,75 @@ describe("pathOf", () => {
       ["body", "main", "a"]
     );
   });
+});
+
+describe("swapPaths", () => {
+  // Desktop large at 50%, Tablet and Phone thumbnails in the column.
+  const view = { height: 812, left: 56, top: 56, width: 1064 };
+  const before = new Map([
+    ["d", { height: 450, left: 84, top: 144, width: 640 }],
+    ["t", { height: 282, left: 748, top: 144, width: 184 }],
+    ["p", { height: 470, left: 748, top: 470, width: 160 }],
+  ]);
+
+  const mid = (path: { steps: [unknown, number][] }, at: number) =>
+    path.steps.find(([, o]) => o === at)?.[0] as {
+      height: number;
+      left: number;
+      top: number;
+      width: number;
+    };
+
+  for (const [clicked, index, after] of [
+    [
+      "t",
+      0,
+      new Map([
+        ["t", { height: 500, left: 84, top: 144, width: 560 }],
+        ["d", { height: 130, left: 668, top: 144, width: 230 }],
+        ["p", { height: 470, left: 668, top: 320, width: 160 }],
+      ]),
+    ],
+    [
+      "p",
+      1,
+      new Map([
+        ["p", { height: 700, left: 84, top: 144, width: 351 }],
+        ["t", { height: 282, left: 459, top: 144, width: 184 }],
+        ["d", { height: 130, left: 459, top: 470, width: 230 }],
+      ]),
+    ],
+  ] as const) {
+    it(`never crosses pages when ${clicked} becomes large`, () => {
+      const paths = swapPaths({
+        bp: clicked,
+        first: before,
+        index,
+        last: after,
+        parked: ["t", "p"].filter((id) => id !== clicked),
+        previous: "d",
+        view,
+      });
+      if (!paths) {
+        throw new Error("no paths");
+      }
+      const incoming = paths.get(clicked);
+      const outgoing = paths.get("d");
+      if (!(incoming && outgoing)) {
+        throw new Error("missing path");
+      }
+      const parkedId = clicked === "t" ? "p" : "t";
+      for (const at of [0.3, 0.68]) {
+        const a = mid(incoming, at);
+        const b = mid(outgoing, at);
+        expect(hits(a, b)).toBe(false);
+        const parked = at === 0.3 ? before.get(parkedId) : after.get(parkedId);
+        if (parked) {
+          expect(hits(a, parked)).toBe(false);
+          expect(hits(b, parked)).toBe(false);
+        }
+      }
+      expect(incoming.steps.at(-1)?.[0]).toEqual(after.get(clicked));
+    });
+  }
 });

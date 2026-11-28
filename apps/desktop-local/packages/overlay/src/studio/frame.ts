@@ -2,6 +2,7 @@ import type { PseudoState } from "@airship/protocol";
 import { cls, el } from "../dom";
 import { type IconName, icon } from "../icons";
 import { tip } from "../keys/registry";
+import { setSelectionTagPolicy } from "../picker";
 import { createMenu, type MenuEntry } from "../popover-host";
 import { toast } from "../toast";
 import type { StudioCanvas } from "./canvas-api";
@@ -10,9 +11,15 @@ import {
   type BreakpointId,
   breakpointOfWidth,
   breakpointsOf,
+  type Content,
   fitScale,
   pathOf,
+  placeTag,
   placeToolbar,
+  SWAP_MS,
+  swapPaths,
+  type TagPlace,
+  type ToolbarSpot,
 } from "./layout";
 
 /**
@@ -91,6 +98,8 @@ export interface StudioFrameHost {
   setState: (state: PseudoState | undefined) => void;
   showLeft: (tab: StudioLeftTab | null) => void;
   state: () => PseudoState | undefined;
+  /** A rect in `node`'s own document, in screen px. */
+  toScreen: (node: Element, rect: Box) => Box | null;
   undo: () => void;
 }
 
@@ -155,6 +164,12 @@ function bpIcon(id: BreakpointId): HTMLElement {
 /** Tags whose own colour is their text colour, not a fill. */
 const TEXT_TAG = /^h[1-6]$|^p$|^span$|^label$|^li$/;
 const PRESS_TAG = /^(a|button)$/;
+/** Text that must stay readable next to the toolbar. */
+const TEXT_SELECTOR =
+  "h1,h2,h3,h4,h5,h6,p,li,blockquote,label,figcaption,span,small,strong,em,td,th,dt,dd,a,button";
+/** Things you press, and pictures, by their whole box. */
+const PRESS_OR_MEDIA = "a,button,input,select,textarea,img,svg,picture,video";
+const MEDIA_TAG = /^(img|svg|picture|video)$/i;
 
 function reducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -223,6 +238,8 @@ export class StudioFrame {
   private readonly zoomBtn: HTMLElement;
   private readonly railBtns = new Map<string, HTMLElement>();
   private side = false;
+  /** Side by side's thumbnail order, top first. */
+  private slots: string[] = [];
   /** The Navigator was open when Side by side folded it, so it comes back. */
   private navFolded: StudioLeftTab | null = null;
   private toolbarHeld = false;
@@ -372,12 +389,17 @@ export class StudioFrame {
     );
     this.watchTheme();
     this.watchPointer();
+    // The selection's name tag follows the same rules as the toolbar.
+    setSelectionTagPolicy(
+      (node, box) => this.placement(node, box)?.tag ?? null
+    );
+    this.disposers.push(() => setSelectionTagPolicy(null));
     host.canvas.onChange(() => this.schedule());
     const onResize = (): void => {
       if (this.side) {
         this.foldNavForSide();
         this.host.onLayout();
-        this.host.canvas.arrange(true, this.host.canvas.activeId());
+        this.host.canvas.arrange(true, this.host.canvas.activeId(), this.slots);
       }
       this.schedule();
     };
@@ -632,7 +654,7 @@ export class StudioFrame {
   private afterLayout(): void {
     this.host.onLayout();
     if (this.side) {
-      this.host.canvas.arrange(true, this.host.canvas.activeId());
+      this.host.canvas.arrange(true, this.host.canvas.activeId(), this.slots);
     }
     this.schedule();
   }
@@ -674,9 +696,17 @@ export class StudioFrame {
       this.host.showLeft(this.navFolded);
       this.navFolded = null;
     }
-    this.host.onLayout();
     const working = this.workingId();
-    this.flip(() => this.host.canvas.arrange(on, working));
+    if (on) {
+      this.slots = this.host.canvas
+        .frames()
+        .map((f) => f.id)
+        .filter((id) => id !== working);
+    }
+    this.host.onLayout();
+    this.morph(working, () =>
+      this.host.canvas.arrange(on, working, this.slots)
+    );
     this.schedule();
   }
 
@@ -716,7 +746,14 @@ export class StudioFrame {
       return;
     }
     const twin = this.twinIn(frameId);
-    this.flip(() => this.host.canvas.arrange(true, frameId));
+    const previous = this.host.canvas.activeId();
+    const index = this.slots.indexOf(frameId);
+    if (previous && index !== -1) {
+      this.slots = this.slots.map((id) => (id === frameId ? previous : id));
+    }
+    this.choreograph(frameId, previous, index, () =>
+      this.host.canvas.arrange(true, frameId, this.slots)
+    );
     if (twin) {
       this.host.select(twin);
     }
@@ -751,57 +788,75 @@ export class StudioFrame {
     return found && found.tagName === node.tagName ? found : null;
   }
 
-  /**
-   * FLIP: measure every frame, change the arrangement, then play each frame
-   * from where it was to where it is now. 240 ms, and a plain cut under
-   * reduced motion. The selection toolbar and frame labels stay hidden while
-   * frames are moving, so nothing points at a box mid-flight.
-   */
-  private flip(change: () => void): void {
-    const ids = this.host.canvas.frames().map((f) => f.id);
-    const before = new Map<string, Box>();
-    for (const id of ids) {
-      const r = this.host.canvas.frameRect(id);
+  // -- Frame motion ----------------------------------------------------------
+
+  /** Screen rects of every frame, by id. */
+  private frameRects(): Map<string, Box> {
+    const out = new Map<string, Box>();
+    for (const f of this.host.canvas.frames()) {
+      const r = this.host.canvas.frameRect(f.id);
       if (r) {
-        before.set(id, r);
+        out.set(f.id, r);
       }
     }
-    change();
-    if (reducedMotion()) {
-      this.host.redraw();
-      return;
-    }
-    this.host.root.toggleAttribute("data-studio-moving", true);
-    const els = Array.from(
-      document.querySelectorAll<HTMLElement>(".__airship-frame")
+    return out;
+  }
+
+  private frameEl(id: string): HTMLElement | null {
+    return (
+      Array.from(
+        document.querySelectorAll<HTMLElement>(".__airship-frame")
+      ).find((n) => n.dataset.frame === id) ?? null
     );
-    const anims: Animation[] = [];
-    const zoom = this.host.canvas.scale() || 1;
-    for (const id of ids) {
-      const a = before.get(id);
-      const b = this.host.canvas.frameRect(id);
-      const node = els.find((n) => n.dataset.frame === id) ?? null;
-      if (!(a && b && node && b.width > 0)) {
-        continue;
-      }
-      const dx = a.left - b.left;
-      const dy = a.top - b.top;
-      const s = a.width / b.width;
-      const end = node.style.transform || "none";
-      const base = end === "none" ? "" : end;
-      anims.push(
-        node.animate(
-          [
-            {
-              transform: `translate(${dx / zoom}px, ${dy / zoom}px) ${base} scale(${s})`,
-            },
-            { transform: end },
-          ],
-          { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" }
-        )
-      );
+  }
+
+  /**
+   * Play one frame along screen rects to where it now is. Each step is
+   * `[rect, offset]`; the frame keeps its own scale underneath, so a step
+   * is a translate in the canvas's space plus a stretch to the step's size.
+   */
+  private pathAnim(
+    id: string,
+    steps: readonly [Box, number][],
+    end: Box,
+    duration: number,
+    easing: string
+  ): Animation | null {
+    const node = this.frameEl(id);
+    if (!(node && end.width > 0 && end.height > 0)) {
+      return null;
     }
-    Promise.all(anims.map((x) => x.finished.catch(() => undefined))).then(
+    const zoom = this.host.canvas.scale() || 1;
+    // Steps are measured from the frame's top-left corner, so they must
+    // scale from it too. A frame at full size has no origin of its own.
+    node.style.transformOrigin = "0 0";
+    const last = node.style.transform || "none";
+    const base = last === "none" ? "" : last;
+    return node.animate(
+      steps.map(([r, offset]) => ({
+        offset,
+        transform: `translate(${(r.left - end.left) / zoom}px, ${(r.top - end.top) / zoom}px) ${base} scale(${r.width / end.width}, ${r.height / end.height})`,
+      })),
+      { duration, easing }
+    );
+  }
+
+  private fade(
+    id: string,
+    from: number,
+    to: number,
+    opts: KeyframeAnimationOptions
+  ) {
+    return (
+      this.frameEl(id)?.animate([{ opacity: from }, { opacity: to }], opts) ??
+      null
+    );
+  }
+
+  /** Hide outlines and labels while frames move; redraw once they land. */
+  private moving(anims: (Animation | null)[]): void {
+    this.host.root.toggleAttribute("data-studio-moving", true);
+    Promise.all(anims.map((a) => a?.finished.catch(() => undefined))).then(
       () => {
         if (!this.toolbarHeld) {
           this.host.root.toggleAttribute("data-studio-moving", false);
@@ -810,6 +865,119 @@ export class StudioFrame {
         this.schedule();
       }
     );
+  }
+
+  /**
+   * Entering or leaving Side by side, as the prototype does it: the frame you
+   * work in morphs from where it was to where it lands (200 ms), and the
+   * other frames fade in once it has (150 ms after a 220 ms wait). Leaving
+   * fades the thumbnails out first. Reduced motion is a plain cut.
+   */
+  private morph(working: string | null, change: () => void): void {
+    if (reducedMotion()) {
+      change();
+      this.host.redraw();
+      return;
+    }
+    const others = this.host.canvas
+      .frames()
+      .map((f) => f.id)
+      .filter((id) => id !== working);
+    const run = (): void => {
+      const first = this.frameRects();
+      change();
+      const last = this.frameRects();
+      const anims: (Animation | null)[] = [];
+      const a = working ? first.get(working) : undefined;
+      const b = working ? last.get(working) : undefined;
+      if (working && a && b) {
+        anims.push(
+          this.pathAnim(
+            working,
+            [
+              [a, 0],
+              [b, 1],
+            ],
+            b,
+            200,
+            "cubic-bezier(.2,.8,.2,1)"
+          )
+        );
+      }
+      for (const id of others) {
+        anims.push(
+          this.fade(id, 0, 1, {
+            delay: 220,
+            duration: 150,
+            easing: "ease-out",
+            fill: "backwards",
+          })
+        );
+      }
+      this.moving(anims);
+    };
+    if (this.side) {
+      run();
+      return;
+    }
+    // Leaving: the thumbnails and the cascade line go first.
+    this.host.root.toggleAttribute("data-studio-moving", true);
+    const outs = others.map((id) =>
+      this.fade(id, 1, 0, {
+        duration: 150,
+        easing: "ease-out",
+        fill: "forwards",
+      })
+    );
+    Promise.all(outs.map((o) => o?.finished.catch(() => undefined))).then(
+      () => {
+        run();
+        for (const o of outs) {
+          o?.cancel();
+        }
+      }
+    );
+  }
+
+  /**
+   * The approved shared-element swap between a thumbnail and the large frame
+   * (220 ms, ease-out). The two pages pass in separate lanes on the same side
+   * of the parked thumbnail: each reaches its lane by 30%, crosses by 68%,
+   * and settles into place by the end, so they never slide across each other
+   * or across the parked thumbnail. When both fit at thumbnail size the
+   * incoming page crosses at its thumbnail size and only grows once it has
+   * arrived. Ported from the prototype's `switchCompareFrame`.
+   */
+  private choreograph(
+    bp: string,
+    previous: string | null,
+    index: number,
+    change: () => void
+  ): void {
+    const first = this.frameRects();
+    change();
+    if (reducedMotion() || !previous) {
+      this.host.redraw();
+      return;
+    }
+    const paths = swapPaths({
+      bp,
+      first,
+      index,
+      last: this.frameRects(),
+      parked: this.slots.filter((id) => id !== previous),
+      previous,
+      view: this.canvasArea(),
+    });
+    if (!paths) {
+      this.host.redraw();
+      return;
+    }
+    const anims: (Animation | null)[] = [];
+    for (const [id, { end, steps }] of paths) {
+      anims.push(this.pathAnim(id, steps, end, SWAP_MS, "ease-out"));
+    }
+    this.moving(anims);
   }
 
   /**
@@ -931,6 +1099,18 @@ export class StudioFrame {
   // -- Selection toolbar ---------------------------------------------------
 
   private syncToolbar(): void {
+    this.syncToolbarInner();
+    // The name tag reads the toolbar's spot; redraw it when that changed.
+    const key = `${this.toolbar.hasAttribute("data-shown")}|${this.toolbar.dataset.side ?? ""}|${this.toolbarHeld}`;
+    if (key !== this.tagKey) {
+      this.tagKey = key;
+      this.host.redraw();
+    }
+  }
+
+  private tagKey = "";
+
+  private syncToolbarInner(): void {
     const node = this.host.selection();
     const rect = node ? this.host.screenRect(node) : null;
     const show =
@@ -950,45 +1130,176 @@ export class StudioFrame {
       this.toolbar.toggleAttribute("data-shown", false);
       return;
     }
-    const avoid: Box[] = [];
-    for (const near of this.neighbours(node)) {
-      const r = this.host.screenRect(near);
-      if (r) {
-        avoid.push(r);
-      }
+    const spot = this.placement(node, rect)?.spot;
+    if (!spot) {
+      this.toolbar.toggleAttribute("data-shown", false);
+      return;
     }
-    const spot = placeToolbar({
-      area,
-      avoid,
-      selection: rect,
-      size: {
-        height: this.toolbar.offsetHeight || 40,
-        width: this.toolbar.offsetWidth || 300,
-      },
-    });
     this.toolbar.style.left = `${Math.round(spot.left)}px`;
     this.toolbar.style.top = `${Math.round(spot.top)}px`;
     this.toolbar.dataset.side = spot.side;
   }
 
   /**
-   * What the toolbar must not cover: the selection's siblings and its
-   * parent's siblings, so text near the selection stays readable.
+   * What must stay readable around the selection, as the prototype weighs
+   * it: the letters of nearby text and buttons (6), pictures (2). Empty
+   * padding is free space. Only things within reach of the toolbar count.
    */
-  private neighbours(node: Element): Element[] {
-    const out: Element[] = [];
-    for (const level of [node, node.parentElement]) {
-      const parent = level?.parentElement;
-      if (!(level && parent) || parent === node.ownerDocument.body) {
+  private contentNear(node: Element, rect: Box): Content[] {
+    const reach = 360;
+    const near = (b: Box): boolean =>
+      b.top < rect.top + rect.height + reach &&
+      b.top + b.height > rect.top - reach;
+    const skip = (n: Element): boolean =>
+      n === node || node.contains(n) || n.contains(node);
+    return [
+      ...this.textRects(node.ownerDocument, skip, near),
+      ...this.boxRects(node.ownerDocument, skip, near),
+      ...this.paintedRects(node.ownerDocument, skip, near),
+    ];
+  }
+
+  /** The lines of nearby text, letter boxes only. */
+  private textRects(
+    doc: Document,
+    skip: (n: Element) => boolean,
+    near: (b: Box) => boolean
+  ): Content[] {
+    const out: Content[] = [];
+    for (const n of Array.from(doc.querySelectorAll(TEXT_SELECTOR))) {
+      if (out.length > 300) {
+        break;
+      }
+      if (skip(n) || !hasOwnText(n)) {
         continue;
       }
-      for (const sib of Array.from(parent.children)) {
-        if (sib !== level && out.length < 24) {
-          out.push(sib);
+      const range = doc.createRange();
+      range.selectNodeContents(n);
+      for (const q of Array.from(range.getClientRects())) {
+        const b = this.host.toScreen(n, q);
+        if (b && near(b)) {
+          out.push({ box: b, weight: 6 });
         }
       }
     }
     return out;
+  }
+
+  /**
+   * Boxes painted with a background image: on real sites, most pictures.
+   * Only boxes near the selection are styled-checked, and at most 600.
+   */
+  private paintedRects(
+    doc: Document,
+    skip: (n: Element) => boolean,
+    near: (b: Box) => boolean
+  ): Content[] {
+    const out: Content[] = [];
+    const win = doc.defaultView;
+    if (!win) {
+      return out;
+    }
+    const all = Array.from(doc.body?.querySelectorAll("*") ?? []).slice(0, 600);
+    for (const n of all) {
+      if (skip(n) || MEDIA_TAG.test(n.tagName)) {
+        continue;
+      }
+      const b = this.host.screenRect(n);
+      if (!(b && b.width > 0 && b.height > 0 && near(b))) {
+        continue;
+      }
+      if (win.getComputedStyle(n).backgroundImage !== "none") {
+        out.push({ box: b, weight: 2 });
+      }
+    }
+    return out;
+  }
+
+  /** Buttons, links and pictures, by their whole box. */
+  private boxRects(
+    doc: Document,
+    skip: (n: Element) => boolean,
+    near: (b: Box) => boolean
+  ): Content[] {
+    const out: Content[] = [];
+    for (const n of Array.from(doc.querySelectorAll(PRESS_OR_MEDIA))) {
+      if (out.length > 60) {
+        break;
+      }
+      const b = skip(n) ? null : this.host.screenRect(n);
+      if (b && b.width > 0 && near(b)) {
+        out.push({ box: b, weight: MEDIA_TAG.test(n.tagName) ? 2 : 6 });
+      }
+    }
+    return out;
+  }
+
+  private placed: {
+    key: string;
+    node: Element;
+    result: { spot: ToolbarSpot; tag: TagPlace } | null;
+  } | null = null;
+
+  /**
+   * The toolbar's spot and the name tag's place, decided together. Kept
+   * while the canvas pans or zooms (nothing is shown then), and recomputed
+   * once the selection's box, the toolbar or the frame settles.
+   */
+  private placement(
+    node: Element,
+    rect: Box
+  ): { spot: ToolbarSpot; tag: TagPlace } | null {
+    const key = [
+      Math.round(rect.left),
+      Math.round(rect.top),
+      Math.round(rect.width),
+      Math.round(rect.height),
+      this.toolbar.hasAttribute("data-shown"),
+      this.toolbarHeld,
+      this.toolbar.offsetWidth,
+    ].join("|");
+    const last = this.placed;
+    if (last?.node === node && (last.key === key || this.host.isGesturing())) {
+      return last.result;
+    }
+    const result = this.computePlacement(node, rect);
+    this.placed = { key, node, result };
+    return result;
+  }
+
+  private computePlacement(
+    node: Element,
+    rect: Box
+  ): { spot: ToolbarSpot; tag: TagPlace } | null {
+    const frameId = this.host.canvas.frameOf(node);
+    const frame = frameId ? this.host.canvas.frameRect(frameId) : null;
+    if (!frame) {
+      return null;
+    }
+    const content = this.contentNear(node, rect);
+    const shown =
+      this.toolbar.hasAttribute("data-shown") && this.host.editing();
+    const spot = placeToolbar({
+      area: this.canvasArea(),
+      content,
+      frame,
+      selection: rect,
+      size: {
+        height: this.toolbar.offsetHeight || 40,
+        width: this.toolbar.offsetWidth || 340,
+      },
+    });
+    const tag = placeTag({
+      content,
+      frame,
+      selection: rect,
+      size: {
+        height: 20,
+        width: Math.min(260, nodeLabel(node).length * 7 + 80),
+      },
+      toolbar: shown && !this.toolbarHeld ? spot.side : null,
+    });
+    return { spot, tag };
   }
 
   /** The canvas between the bars and panels, in screen px. */
