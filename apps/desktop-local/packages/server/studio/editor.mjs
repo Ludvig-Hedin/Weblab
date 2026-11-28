@@ -232,7 +232,8 @@ export async function save(
   request,
   verifyRoot,
   signal,
-  jobId
+  jobId,
+  historyDir
 ) {
   if (existsSync(join(profile, "save-through-agent"))) {
     throw new Error("Save through agent is on.");
@@ -268,7 +269,16 @@ export async function save(
     const patch = createPatch(file, before, after);
     let ref;
     try {
-      ref = replace(root, profile, file, before, after, verifyRoot, jobId);
+      ref = replace(
+        root,
+        profile,
+        file,
+        before,
+        after,
+        verifyRoot,
+        jobId,
+        historyDir
+      );
     } catch (err) {
       if (err instanceof RevisionChanged && attempt === 0) {
         continue;
@@ -303,7 +313,14 @@ export async function save(
   }
 }
 
-export async function undo(project, profile, diff, verifyRoot, signal) {
+export async function undo(
+  project,
+  profile,
+  diff,
+  verifyRoot,
+  signal,
+  historyDir
+) {
   const root = realpathSync(project);
   await quiet(root, diff.file, signal);
   if (readSource(root, diff.file) !== diff.after) {
@@ -311,5 +328,14 @@ export async function undo(project, profile, diff, verifyRoot, signal) {
       "The file changed after Save. Its current contents have been kept."
     );
   }
-  replace(root, profile, diff.file, diff.after, diff.before, verifyRoot);
+  replace(
+    root,
+    profile,
+    diff.file,
+    diff.after,
+    diff.before,
+    verifyRoot,
+    undefined,
+    historyDir
+  );
 }

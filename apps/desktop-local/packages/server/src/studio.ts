@@ -13,6 +13,8 @@ import type {
 } from "@airship/protocol";
 import { resolveServerSource } from "@airship/source/server";
 
+import { repoDir } from "./history";
+
 type Preview = Extract<ClientMessage, { type: "studio:preview" }>;
 interface Engine {
   capture: (
@@ -35,14 +37,16 @@ interface Engine {
     request: CreateJobRequest,
     verify: () => void,
     signal: AbortSignal,
-    jobId: string
+    jobId: string,
+    historyDir: string
   ) => Promise<RunEditResult>;
   undo: (
     root: string,
     profile: string,
     diff: FileDiff,
     verify: () => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    historyDir: string
   ) => Promise<void>;
 }
 
@@ -152,14 +156,15 @@ export async function loadStudio(root: string, verify: () => void) {
         request,
         verify,
         signal,
-        jobId
+        jobId,
+        repoDir(root)
       );
     },
     async undo(diff: FileDiff, signal: AbortSignal) {
       if (!engine) {
         throw new Error("Studio's local style engine is unavailable.");
       }
-      await engine.undo(root, profile, diff, verify, signal);
+      await engine.undo(root, profile, diff, verify, signal, repoDir(root));
     },
     async undoRecovered(jobId: string, signal: AbortSignal) {
       const dir = engine?.findRecoveryDirectory(root, profile, jobId);
@@ -179,7 +184,7 @@ export async function loadStudio(root: string, verify: () => void) {
         isNew: false,
         patch: "",
       };
-      await engine.undo(root, profile, diff, verify, signal);
+      await engine.undo(root, profile, diff, verify, signal, repoDir(root));
       return true;
     },
   };

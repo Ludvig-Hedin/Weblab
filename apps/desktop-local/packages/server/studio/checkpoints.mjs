@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
+  fsyncSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -10,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const prefix = "refs/weblab-studio/checkpoints/";
 const jobUuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
@@ -70,18 +73,62 @@ function git(cwd, args, input, extraEnv) {
   }).trimEnd();
 }
 
-// A Save job can use raw recovery by ID even if neither history write succeeds.
-// Legacy records without an explicit owner field cannot prove they are free.
-function unreferenced(dir) {
-  if (
-    !existsSync(join(dir, "complete")) ||
-    existsSync(join(dir, "undo-receipt.json"))
-  ) {
+// Verify the independent normal receipt at the point of eviction. A fallback
+// receipt lives inside the directory being pruned and cannot release this pin.
+function durableReceipt(historyDir, jobId, ref, dir, file) {
+  if (!(historyDir && jobUuid.test(jobId))) {
+    return false;
+  }
+  const fd = openSync(join(historyDir, `${jobId}.json`), "r");
+  try {
+    const receipt = JSON.parse(readFileSync(fd, "utf8"));
+    const diff = receipt.diffs?.[0];
+    if (
+      receipt.jobId !== jobId ||
+      receipt.checkpointId !== ref ||
+      receipt.status !== "done" ||
+      receipt.diffs?.length !== 1 ||
+      diff?.file !== file ||
+      diff.before !== readFileSync(join(dir, "before"), "utf8") ||
+      diff.after !== readFileSync(join(dir, "intended"), "utf8")
+    ) {
+      return false;
+    }
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  // Persist the directory entries as well, including a newly created history
+  // directory in the Studio profile. A sync error leaves raw recovery pinned.
+  for (const parent of [
+    historyDir,
+    dirname(historyDir),
+    dirname(dirname(historyDir)),
+  ]) {
+    const parentFd = openSync(parent, "r");
+    try {
+      fsyncSync(parentFd);
+    } finally {
+      closeSync(parentFd);
+    }
+  }
+  return true;
+}
+
+function unreferenced(dir, id, historyDir) {
+  if (!existsSync(join(dir, "complete"))) {
     return false;
   }
   try {
     const record = JSON.parse(readFileSync(join(dir, "source.json"), "utf8"));
-    return record.undoJobId === null;
+    if (record.undoJobId === null) {
+      return !existsSync(join(dir, "undo-receipt.json"));
+    }
+    const jobId = id.slice(14);
+    if (record.undoJobId !== undefined && record.undoJobId !== jobId) {
+      return false;
+    }
+    return durableReceipt(historyDir, jobId, prefix + id, dir, record.file);
   } catch {
     return false;
   }
@@ -89,7 +136,7 @@ function unreferenced(dir) {
 
 // The project turn lock covers this per-project bare repository as well.
 // An incomplete record can be crash or conflict evidence. Keep it indefinitely.
-function prune(store, recovery) {
+function prune(store, recovery, historyDir) {
   const cutoff = Date.now() - week;
   const ids = readdirSync(recovery)
     .filter((id) => checkpointName.test(id))
@@ -99,7 +146,8 @@ function prune(store, recovery) {
     .slice(50)
     .filter(
       (id) =>
-        Number(id.slice(0, 13)) < cutoff && unreferenced(join(recovery, id))
+        Number(id.slice(0, 13)) < cutoff &&
+        unreferenced(join(recovery, id), id, historyDir)
     );
   if (!expired.length) {
     return;
@@ -122,7 +170,8 @@ export function checkpoint(
   before,
   after,
   mode,
-  undoJobId = null
+  undoJobId = null,
+  historyDir = null
 ) {
   const jobId = undoJobId ?? randomUUID();
   if (!jobUuid.test(jobId)) {
@@ -217,7 +266,7 @@ export function checkpoint(
     );
     git(store, ["update-ref", ref, commit, ""]);
     recorded = true;
-    prune(store, recovery);
+    prune(store, recovery, historyDir);
     return { dir, ref, store };
   } catch (err) {
     if (recorded) {

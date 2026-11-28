@@ -101,7 +101,8 @@ export function replace(
   expected,
   after,
   verifyRoot,
-  jobId
+  jobId,
+  historyDir
 ) {
   verifyRoot();
   const abs = location(root, file);
@@ -118,7 +119,8 @@ export function replace(
     expected,
     after,
     mode,
-    jobId
+    jobId,
+    historyDir
   );
   const { ref, dir } = snapshot;
   let fd;

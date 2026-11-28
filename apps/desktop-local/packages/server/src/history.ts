@@ -40,7 +40,7 @@ function hashDir(key: string): string {
  * upgrade. Only read from: once anything is written under the canonical key,
  * that is the one directory in play.
  */
-function repoDir(cwd: string): string {
+export function repoDir(cwd: string): string {
   const canonical = hashDir(pathKey(cwd));
   if (existsSync(canonical)) {
     return canonical;

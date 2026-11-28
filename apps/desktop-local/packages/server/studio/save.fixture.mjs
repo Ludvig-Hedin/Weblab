@@ -26,7 +26,6 @@ import {
   verifyRuntimeId,
 } from "../../../apps/desktop/.runtime/studio/context.mjs";
 import { startServer } from "../dist/index.js";
-import { replace } from "./files.mjs";
 
 const recoveredHistory = /history.*recovery/i;
 const checkpointRef = /^refs\/weblab-studio\/checkpoints\//;
@@ -286,24 +285,23 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
     for (let n = 0; n < 50; n += 1) {
       mkdirSync(join(recovery, `${future - n}-${randomUUID()}`));
     }
-    const clock = mock.method(Date, "now", () => future);
+    await open();
+    const realNow = Date.now;
+    const clock = mock.method(Date, "now", () => realNow() + future - now);
     try {
-      replace(
-        cwd,
-        profile,
-        cssFile,
-        newer,
-        `${newer}/* next batch */`,
-        () => undefined
-      );
+      send({ jobId: failedReceipt.jobId, type: "undo" });
+      assert.equal((await next("undo:result")).ok, true);
+      assert.equal(readFileSync(join(cwd, file), "utf8"), src);
     } finally {
       clock.mock.restore();
     }
-    for (const ref of [
-      bundle.checkpointId,
-      cssDone.bundle.checkpointId,
-      failedReceipt.checkpointId,
-    ]) {
+    const healthyRef = cssDone.bundle.checkpointId;
+    assert.equal(
+      git(["--git-dir", privateGit, "for-each-ref", healthyRef]),
+      ""
+    );
+    assert.ok(!fs.existsSync(join(recovery, healthyRef.split("/").at(-1))));
+    for (const ref of [bundle.checkpointId, failedReceipt.checkpointId]) {
       git(["--git-dir", privateGit, "show-ref", "--verify", ref]);
     }
     assert.equal(
@@ -315,10 +313,17 @@ test("Studio Save, checkpoint and exact Undo across daemon restart", {
       ]),
       src
     );
+    ws.terminate();
+    await server.close();
     await open();
+    writeFileSync(join(cwd, file), failedReceipt.diffs[0].after);
     send({ jobId: failedReceipt.jobId, type: "undo" });
     assert.equal((await next("undo:result")).ok, true);
     assert.equal(readFileSync(join(cwd, file), "utf8"), src);
+    writeFileSync(join(cwd, cssFile), css.replace("red", "blue"));
+    send({ jobId: cssDone.bundle.jobId, type: "undo" });
+    assert.equal((await next("undo:result")).ok, true);
+    assert.equal(readFileSync(join(cwd, cssFile), "utf8"), css);
   } finally {
     ws?.terminate();
     await server?.close();
