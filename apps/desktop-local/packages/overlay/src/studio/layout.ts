@@ -412,6 +412,9 @@ export function hits(a: Box, b: Box, margin = 2): boolean {
  */
 export function placeToolbar(opts: {
   area: Box;
+  /** Editor chrome the toolbar must never cover (frame names, the cascade
+   * line). */
+  avoid?: readonly Box[];
   content?: readonly Content[];
   /** The frame the selection is in, screen px. */
   frame: Box;
@@ -432,8 +435,15 @@ export function placeToolbar(opts: {
     return content.reduce((sum, b) => sum + overlaps(box, b.box) * b.weight, 0);
   };
   const okY = (y: number): boolean => y >= top0 && y + th <= bot0;
-  const onSelection = (c: ToolbarSpot): boolean =>
-    hits({ height: th, left: c.left, top: c.top, width: tw }, r);
+  const at = (c: ToolbarSpot): Box => ({
+    height: th,
+    left: c.left,
+    top: c.top,
+    width: tw,
+  });
+  const onSelection = (c: ToolbarSpot): boolean => hits(at(c), r);
+  const onChrome = (c: ToolbarSpot): boolean =>
+    (opts.avoid ?? []).some((b) => hits(at(c), b));
   const minX = area.left + 4;
   const maxX = area.left + area.width - 4;
   const xl = Math.max(
@@ -486,13 +496,31 @@ export function placeToolbar(opts: {
     }
     return true;
   });
-  const free = near.find((c) => okY(c.top) && cost(c) < 1 && !onSelection(c));
+  const free = near.find(
+    (c) => okY(c.top) && cost(c) < 1 && !onSelection(c) && !onChrome(c)
+  );
   if (free) {
     return free;
   }
-  const dockY = fr.top - th - 10;
-  if (dockY >= area.top + 4) {
-    return { left: xl, side: "dock", top: dockY };
+  // Docked at the frame's top edge: beside the frame's name if there is
+  // room, otherwise above it. Never on the name or the cascade line.
+  const labelRow = 24;
+  const docks: ToolbarSpot[] = [
+    { left: xf, side: "dock", top: fr.top - th - 6 },
+    { left: xl, side: "dock", top: fr.top - th - 6 },
+    { left: xf, side: "dock", top: fr.top - labelRow - th - 6 },
+    { left: xl, side: "dock", top: fr.top - labelRow - th - 6 },
+  ];
+  const dock = docks.find(
+    (c) =>
+      c.top >= area.top + 4 &&
+      c.left >= minX &&
+      c.left + tw <= maxX &&
+      !onChrome(c) &&
+      cost(c) < 1
+  );
+  if (dock) {
+    return dock;
   }
   const cy = (v: number): number =>
     Math.min(bot0 - th, Math.max(area.top + 4, v));
@@ -503,7 +531,7 @@ export function placeToolbar(opts: {
     { left: xl, side: "below", top: cy(r.top + r.height + 72) },
   ];
   const weight = (c: ToolbarSpot): number =>
-    cost(c) + (onSelection(c) ? 10_000 : 0);
+    cost(c) + (onSelection(c) ? 10_000 : 0) + (onChrome(c) ? 10_000 : 0);
   return [...near.filter((c) => okY(c.top)), ...extra].sort(
     (a, b) => weight(a) - weight(b)
   )[0];

@@ -690,23 +690,27 @@ export class StudioFrame {
     }
     this.side = on;
     this.host.root.toggleAttribute("data-studio-side", on);
-    if (on) {
-      this.foldNavForSide();
-    } else if (this.navFolded) {
-      this.host.showLeft(this.navFolded);
-      this.navFolded = null;
-    }
     const working = this.workingId();
     if (on) {
+      this.foldNavForSide();
       this.slots = this.host.canvas
         .frames()
         .map((f) => f.id)
         .filter((id) => id !== working);
+      this.host.onLayout();
     }
-    this.host.onLayout();
-    this.morph(working, () =>
-      this.host.canvas.arrange(on, working, this.slots)
-    );
+    this.morph(working, () => {
+      // Leaving: the Navigator comes back as the frame starts to move, not
+      // while the thumbnails are still fading out.
+      if (!on && this.navFolded) {
+        this.host.showLeft(this.navFolded);
+        this.navFolded = null;
+      }
+      if (!on) {
+        this.host.onLayout();
+      }
+      this.host.canvas.arrange(on, working, this.slots);
+    });
     this.schedule();
   }
 
@@ -1234,6 +1238,25 @@ export class StudioFrame {
     return out;
   }
 
+  /** Editor chrome the toolbar must leave readable: frame names and the
+   * cascade line above Side by side. */
+  private chromeRects(): Box[] {
+    const boxes = Array.from(
+      document.querySelectorAll<HTMLElement>(".__airship-fc-label")
+    ).map((n) => n.getBoundingClientRect());
+    if (this.side) {
+      boxes.push(this.flowLine.getBoundingClientRect());
+    }
+    return boxes
+      .filter((b) => b.width > 0 && b.height > 0)
+      .map((b) => ({
+        height: b.height,
+        left: b.left,
+        top: b.top,
+        width: b.width,
+      }));
+  }
+
   private placed: {
     key: string;
     node: Element;
@@ -1281,6 +1304,7 @@ export class StudioFrame {
       this.toolbar.hasAttribute("data-shown") && this.host.editing();
     const spot = placeToolbar({
       area: this.canvasArea(),
+      avoid: this.chromeRects(),
       content,
       frame,
       selection: rect,

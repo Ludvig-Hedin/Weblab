@@ -166,7 +166,32 @@ describe("placeToolbar", () => {
       selection: { height: 40, left: 100, top: 300, width: 120 },
       size,
     });
-    expect(spot).toEqual({ left: 100, side: "dock", top: 30 });
+    expect(spot).toEqual({ left: 616, side: "dock", top: 34 });
+  });
+
+  it("docks clear of the frame's name and the cascade line", () => {
+    const content = [
+      text(260, 0, 1000),
+      text(350, 0, 1000),
+      text(300, 230, 800),
+    ];
+    const selection = { height: 40, left: 100, top: 300, width: 120 };
+    const fr = { ...frame, top: 160 };
+    // The frame's name runs across the label row; the cascade line above it.
+    const name = { height: 22, left: 20, top: 136, width: 900 };
+    const line = { height: 22, left: 20, top: 66, width: 900 };
+    const spot = placeToolbar({
+      area,
+      avoid: [name, line],
+      content,
+      frame: fr,
+      selection,
+      size,
+    });
+    expect(spot.side).toBe("dock");
+    const box = { ...size, left: spot.left, top: spot.top };
+    expect(hits(box, name)).toBe(false);
+    expect(hits(box, line)).toBe(false);
   });
 
   it("covers the least text when the frame edge is off screen", () => {
