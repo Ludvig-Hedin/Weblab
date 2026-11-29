@@ -72,6 +72,12 @@ ${S} .${P}-sf-status {
 }
 ${S} .${P}-sf-status[hidden] { display: none; }
 
+/* In Preview the breakpoint controls rest; Edit brings them back. */
+${S} .${P}-sf-btn[aria-disabled] { opacity: 0.4; cursor: default; }
+${S} .${P}-sf-btn[aria-disabled]:hover { background: none; }
+${S} .${P}-sf-seg[data-inactive] { opacity: 0.4; }
+${S} .${P}-sf-seg[data-inactive] .${P}-sf-seg-btn { cursor: default; }
+
 /* Segmented control with a sliding plate (breakpoints) */
 ${S} .${P}-sf-seg {
   position: relative; display: flex; gap: 2px; padding: 2px; border-radius: 8px;

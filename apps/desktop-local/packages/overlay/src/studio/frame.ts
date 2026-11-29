@@ -313,7 +313,12 @@ export class StudioFrame {
         "aria-pressed": "false",
         class: `${cls("sf-btn")} ${cls("sf-side")}`,
         ...tip("Show every breakpoint side by side"),
-        onClick: () => this.setSide(!this.side),
+        onClick: () => {
+          // In Preview the page is the live site; breakpoints are an edit tool.
+          if (this.host.editing()) {
+            this.setSide(!this.side);
+          }
+        },
         type: "button",
       },
       [icon("grid-columns", "sm"), el("span", { text: "Side by side" })]
@@ -667,11 +672,16 @@ export class StudioFrame {
     );
     this.saveState.classList.toggle(cls("sf-save-pending"), n > 0);
     this.sideBtn.setAttribute("aria-pressed", String(this.side));
+    const editing = this.host.editing();
+    this.sideBtn.toggleAttribute("aria-disabled", !editing);
+    this.bpGroup.toggleAttribute("data-inactive", !editing);
+    this.sideBtn.dataset.tip = editing
+      ? "Show every breakpoint side by side"
+      : "Back to Edit to compare breakpoints";
     const preview = this.top.querySelector<HTMLElement>(
       `.${cls("sf-preview")}`
     );
     if (preview) {
-      const editing = this.host.editing();
       preview.replaceChildren(
         icon(editing ? "play" : "edit", "sm"),
         el("span", { text: editing ? "Preview" : "Edit" })
@@ -700,6 +710,9 @@ export class StudioFrame {
           "data-bp": slot.id,
           "data-tip": label,
           onClick: () => {
+            if (!this.host.editing()) {
+              return;
+            }
             if (!slot.frame) {
               toast(
                 `No ${BP_LABEL[slot.id]} frame yet. Add one from the frame menu.`,
@@ -1162,7 +1175,7 @@ export class StudioFrame {
    * order, the active one marked, and where its changes go.
    */
   private syncFlowLine(): void {
-    if (!this.side) {
+    if (!(this.side && this.host.editing())) {
       this.flowLine.replaceChildren();
       return;
     }
@@ -1202,7 +1215,7 @@ export class StudioFrame {
   }
 
   private syncThumbs(): void {
-    if (!this.side) {
+    if (!(this.side && this.host.editing())) {
       this.thumbs.replaceChildren();
       return;
     }
