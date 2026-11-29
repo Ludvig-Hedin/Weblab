@@ -755,3 +755,12 @@
 .inline-content > button {
   flex-shrink: 0;
 }
+
+/* Weblab Studio: the editor's own bar is the window's bar, so the still
+   picture covers the whole window and panels open under the 56 px bar. */
+html[data-studio] .pub-layer {
+  inset: 0;
+}
+html[data-studio] .pub-panel {
+  top: 62px;
+}

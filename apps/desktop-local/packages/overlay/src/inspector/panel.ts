@@ -161,7 +161,7 @@ export interface DesignPanelDeps {
   structureSet: StructureSet;
 }
 
-type Tab = "edit" | "css" | "agent";
+type Tab = "edit" | "css" | "agent" | "settings" | "interactions";
 type DropPos = "before" | "after" | "inside";
 
 interface TreeDrag {
@@ -2844,6 +2844,20 @@ export class DesignPanel {
         },
         [icon(iconName, "sm"), el("span", { text: label })]
       );
+    if (this.studio) {
+      // Weblab Studio's approved order: Style, Settings, Interactions, then
+      // the agent chat, which Studio keeps; the code toggle stays at the end.
+      this.tabsEl.append(
+        mk("edit", "Style", "design", "Colours, size, spacing and type"),
+        mk("settings", "Settings", "settings", "Tag, ID and element settings"),
+        mk("interactions", "Interactions", "proto-click", "Animations"),
+        mk("agent", "Agent", "comment-message", "Ask Weblab to change it"),
+        mk("css", "Code", "code", "Show the code (CSS)"),
+        this.tabExtras
+      );
+      this.syncTabs();
+      return;
+    }
     this.tabsEl.append(
       // "Edit", not "Design" — the dock this lives in is already called Design
       // (see `app.ts`), and a Design tab inside the Design panel names the same
@@ -2862,6 +2876,70 @@ export class DesignPanel {
       this.tabExtras
     );
     this.syncTabs();
+  }
+
+  /**
+   * Weblab Studio's tab row and Style header. Off for the public flavor.
+   * `head` builds the block above the Style sections (classes, scope, where
+   * edits go); null leaves the panel as it was.
+   */
+  setStudio(on: boolean, head?: (node: Element) => HTMLElement | null): void {
+    if (on === this.studio) {
+      return;
+    }
+    this.studio = on;
+    this.studioHead = on ? (head ?? null) : null;
+    for (const child of Array.from(this.tabsEl.children)) {
+      if (child !== this.tabExtras) {
+        child.remove();
+      }
+    }
+    this.tabExtras.remove();
+    if (!on && (this.tab === "settings" || this.tab === "interactions")) {
+      this.tab = "edit";
+    }
+    this.buildTabs();
+    this.renderBody();
+  }
+
+  /** The simulated state Style edits go to; undefined is Default. */
+  get editState(): PseudoState | undefined {
+    return this.editTarget.state;
+  }
+
+  /** Enter a state from outside the panel (Studio's selection toolbar). */
+  setEditState(state: PseudoState | undefined): void {
+    this.setState(state);
+  }
+
+  /** Jump the Style tab to a section and hand back its element. */
+  revealSection(id: string): HTMLElement | null {
+    if (this.tab !== "edit") {
+      this.selectTab("edit");
+    }
+    const sect = this.bodyEl.querySelector<HTMLElement>(
+      `[data-section="${id}"]`
+    );
+    sect?.scrollIntoView({ block: "nearest" });
+    return sect;
+  }
+
+  private studio = false;
+  private studioHead: ((node: Element) => HTMLElement | null) | null = null;
+
+  /** Studio's Settings and Interactions tabs, until their editors ship. */
+  private studioLaterNote(tab: "settings" | "interactions"): HTMLElement {
+    const settings = tab === "settings";
+    const note = emptyState({
+      body: settings
+        ? "Tag, ID and visibility per breakpoint."
+        : "Imported Webflow interactions still run.",
+      title: settings ? "Element settings" : "Interactions",
+    });
+    note.append(
+      el("span", { class: cls("studio-badge"), text: "Later release" })
+    );
+    return note;
   }
 
   /** The tab showing now. */
@@ -3021,7 +3099,15 @@ export class DesignPanel {
       this.restoreView(scrollTop, focus);
       return;
     }
+    if (this.tab === "settings" || this.tab === "interactions") {
+      this.bodyEl.append(this.studioLaterNote(this.tab));
+      return;
+    }
     const { node } = this.selection;
+    const studioHead = this.studioHead?.(node);
+    if (studioHead) {
+      this.bodyEl.append(studioHead);
+    }
     const select = this.dropdownFor(node);
     if (select) {
       this.renderDropdownControls(select);
@@ -3049,11 +3135,14 @@ export class DesignPanel {
       onState: (state) => this.setState(state),
       value: this.editTarget,
     });
-    if (scopeRow) {
+    // Studio's head above carries scope and state, so the older row would
+    // be a second switch for the same choice.
+    if (scopeRow && !this.studioHead) {
       this.bodyEl.append(scopeRow);
     }
     this.renderSections(node);
     this.restoreView(scrollTop, focus);
+    this.markStudioChanged();
   }
 
   /** Which field had the caret, and where in it. */
@@ -3564,7 +3653,10 @@ export class DesignPanel {
       header.append(bar);
     }
     header.append(chevron);
-    return el("div", { class: cls("sect") }, [header, body]);
+    return el("div", { class: cls("sect"), "data-section": id }, [
+      header,
+      body,
+    ]);
   }
 
   /** A small ghost button for a section header (the `+` on repeatable lists). */
@@ -3882,7 +3974,32 @@ export class DesignPanel {
   /** Ping the app so it can re-render the composer's pending-tweaks pill from
    * the shared ChangeSet/MoveSet counts. */
   private notifyChanged(): void {
+    this.markStudioChanged();
     this.deps.onChanged?.();
+  }
+
+  /**
+   * Studio, in a state: mark the fields changed for that state, and only
+   * those (the approved orange mark). Nothing outside a state, nothing in
+   * the public flavor.
+   */
+  private markStudioChanged(): void {
+    const node = this.selection?.node;
+    const changed = new Set<string>();
+    if (this.studio && node && this.editTarget.state) {
+      for (const c of this.deps.changeSet.allChangesFor(
+        node,
+        this.editTarget
+      )) {
+        changed.add(c.property);
+      }
+    }
+    for (const control of this.controls) {
+      const marked = Boolean(
+        control.properties?.some((prop) => changed.has(prop))
+      );
+      control.element.classList.toggle(cls("studio-changed"), marked);
+    }
   }
 }
 

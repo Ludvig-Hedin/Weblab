@@ -11,3 +11,5 @@ export type { EditorDesign } from "./editor";
 export { editor } from "./editor";
 export type { Design } from "./generated/editor";
 export { design } from "./generated/editor";
+export type { StudioTheme } from "./studio";
+export { buildStudioCss, studioFrame, studioLight } from "./studio";

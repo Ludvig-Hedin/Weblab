@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildCss, design } from "@airship/editor-tokens";
+import { buildCss, buildStudioCss, design } from "@airship/editor-tokens";
 import { describe, expect, it } from "vitest";
 import { overlayCss } from "./index";
 
@@ -11,6 +11,11 @@ const CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
 function declared(): Set<string> {
   const out = new Set<string>();
   for (const match of buildCss().matchAll(VAR_DECL)) {
+    out.add(match[1]);
+  }
+  // Weblab Studio's frame-only variables, declared for both of its themes.
+  // Only rules under the Studio attribute read them.
+  for (const match of buildStudioCss([":root"]).matchAll(VAR_DECL)) {
     out.add(match[1]);
   }
   return out;

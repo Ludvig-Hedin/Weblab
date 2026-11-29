@@ -278,6 +278,40 @@ interface ResizeState {
  * inline overlay resolves to a surface that does the same thing at 1:1, so both
  * modes run this one code path.
  */
+/**
+ * Where the selection's name tag goes, when a flavor wants a say. Weblab
+ * Studio sets one so the tag never sits on the page's text (see
+ * `studio/layout.ts` `placeTag`); null keeps the default above-or-below.
+ */
+export type SelectionTagPlace = "above" | "below" | "inside" | "hide";
+let selectionTagPolicy:
+  | ((node: Element, box: Rect) => SelectionTagPlace | null)
+  | null = null;
+
+export function setSelectionTagPolicy(
+  policy: ((node: Element, box: Rect) => SelectionTagPlace | null) | null
+): void {
+  selectionTagPolicy = policy;
+}
+
+function applyTagPlace(
+  label: HTMLElement,
+  box: Rect,
+  where: SelectionTagPlace
+): void {
+  if (where === "hide") {
+    label.style.display = "none";
+    return;
+  }
+  if (where === "above") {
+    label.style.top = `${box.top}px`;
+    label.toggleAttribute("data-flip", false);
+    return;
+  }
+  label.style.top = `${where === "below" ? box.top + box.height : box.top}px`;
+  label.toggleAttribute("data-flip", true);
+}
+
 export class SelectionController {
   readonly guard: EditGuard;
 
@@ -775,6 +809,10 @@ export class SelectionController {
       })
     );
     placeLabel(this.selLabel, box, surface.bounds()?.top ?? 0);
+    const tagPlace = selectionTagPolicy?.(this.selected, box) ?? null;
+    if (tagPlace) {
+      applyTagPlace(this.selLabel, box, tagPlace);
+    }
     this.drawContext();
   }
 
@@ -1118,6 +1156,7 @@ export class SelectionController {
     const box = surface.toScreen(localRect(node));
     place(this.hoverBox, box, clipToSurface(surface, box));
     placeLabel(this.hoverLabel, box, surface.bounds()?.top ?? 0);
+    this.quietHoverOnSelection(node);
     this.drawMeasure(node, surface);
     this.drawContext();
   }
@@ -1145,6 +1184,16 @@ export class SelectionController {
     this.applyHover(this.pickTarget(this.lastPointer));
   }
 
+  /**
+   * With a tag policy (Weblab Studio), hovering the selected element shows no
+   * second label: the selection's own tag, placed by the policy, is the one.
+   */
+  private quietHoverOnSelection(node: Element): void {
+    if (selectionTagPolicy && node === this.selected) {
+      this.hoverLabel.style.display = "none";
+    }
+  }
+
   /** Draw (or clear) the hover box for a resolved hit. */
   private applyHover(found: { node: Element; surface: Surface } | null): void {
     // Inside the text being edited there is nothing to highlight — you are not
@@ -1167,6 +1216,7 @@ export class SelectionController {
     const box = found.surface.toScreen(localRect(found.node));
     place(this.hoverBox, box, clipToSurface(found.surface, box));
     placeLabel(this.hoverLabel, box, found.surface.bounds()?.top ?? 0);
+    this.quietHoverOnSelection(found.node);
     this.hovered = found.node;
     this.drawMeasure(found.node, found.surface);
     this.drawContext();

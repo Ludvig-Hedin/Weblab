@@ -841,6 +841,10 @@ export class FrameChrome {
         continue;
       }
       place(box, rect);
+      // A frame the arrangement hides (Studio's one-frame view) has no chrome.
+      if (this.deps.frames.isHidden(frame)) {
+        box.style.display = "none";
+      }
       // The chrome box is not clipped to the canvas the way selection chrome is:
       // its own contents are what get clipped, by the layer, so a frame panned
       // half off-screen keeps a correctly-truncated title instead of vanishing.

@@ -82,10 +82,13 @@ const MIN_SAFE_W = 320;
 
 /** What the floating docks are covering, in CSS pixels. */
 export interface SafeInset {
+  bottom?: number;
   /** Breathing room included in `left`/`right` when that side has a dock. */
   gutter?: number;
   left: number;
   right: number;
+  /** Fixed chrome along the top and bottom edges (Studio's bars). */
+  top?: number;
 }
 
 const NO_INSET: SafeInset = { left: 0, right: 0 };
@@ -249,9 +252,15 @@ export class CanvasViewport {
    */
   private get safeRect(): Rect {
     const r = this.rect;
-    const { left, right } = this.deps.getSafeInset?.() ?? NO_INSET;
+    const {
+      left,
+      right,
+      top = 0,
+      bottom = 0,
+    } = this.deps.getSafeInset?.() ?? NO_INSET;
     const width = Math.max(MIN_SAFE_W, r.width - left - right);
-    return { height: r.height, left: r.left + left, top: r.top, width };
+    const height = Math.max(MIN_SAFE_W, r.height - top - bottom);
+    return { height, left: r.left + left, top: r.top + top, width };
   }
 
   /**
@@ -326,6 +335,27 @@ export class CanvasViewport {
       // ever coming to clear it.
       this.endPan();
     }
+  }
+
+  /**
+   * `set`, written to the page before returning rather than on the next
+   * frame. For a caller that measures frames straight after moving the
+   * camera (Studio's side-by-side swap); everything else wants `set`.
+   */
+  setNow(vp: Viewport): void {
+    const clamped = { ...vp, scale: clampScale(vp.scale) };
+    const next = this.deps.constrain?.(clamped) ?? clamped;
+    this.stopGlide();
+    this.vp = next;
+    this.applyNow();
+  }
+
+  /** `fitToRect`, applied now — see `setNow`. */
+  fitToRectNow(bounds: Rect, padding?: number, maxScale?: number): void {
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      return;
+    }
+    this.setNow(this.fitInSafe(bounds, padding, maxScale));
   }
 
   set(vp: Viewport): void {

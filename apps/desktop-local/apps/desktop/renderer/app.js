@@ -9,6 +9,78 @@ if (api.studio) {
   $("#opening-title").textContent = `Opening ${productName}…`;
 }
 
+// Weblab Studio has one bar, the editor's. The window bar stays behind the
+// editor and its buttons are pressed from there; this tells the editor which
+// of them exist and what they say, and presses them when asked.
+if (api.studio && api.hostBar) {
+  document.documentElement.dataset.studio = "";
+  const targets = {
+    branch: ".pub-chip",
+    connect: "#topbar-connect",
+    content: "#content-button",
+    publish: '.pub-btn[data-panel="deploy"]',
+    settings: "#topbar-settings",
+    sites: "#back",
+    update: "#update-available",
+    upload: '.pub-btn[data-panel="upload"]',
+  };
+  const shown = (node) => Boolean(node && !node.closest("[hidden]"));
+  const snapshot = () => {
+    const items = {};
+    for (const [name, selector] of Object.entries(targets)) {
+      const node = $(selector);
+      if (!shown(node)) {
+        continue;
+      }
+      const count = node.querySelector(".pub-count");
+      const dot = node.querySelector(".pub-dot");
+      items[name] = {
+        badge: shown(count) ? count.textContent.trim() : "",
+        dot: shown(dot) ? dot.dataset.state || "on" : "",
+        // The branch chip's name is its text; the rest go by their label.
+        label: (
+          (name === "branch" ? node.textContent : "") ||
+          node.getAttribute("aria-label") ||
+          node.textContent ||
+          ""
+        )
+          .replace(/\s+/g, " ")
+          .trim(),
+      };
+    }
+    return { items, status: $("#status")?.textContent.trim() || "" };
+  };
+  let last = "";
+  const push = () => {
+    const state = snapshot();
+    const json = JSON.stringify(state);
+    if (json !== last) {
+      last = json;
+      api.hostBar.state(state);
+    }
+  };
+  // Absent in the renderer's unit tests, which run without a page.
+  if (globalThis.MutationObserver) {
+    new MutationObserver(push).observe($(".topbar"), {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+  }
+  api.hostBar.onAction((name) => {
+    if (name === "refresh") {
+      last = "";
+      push();
+      return;
+    }
+    const node = $(targets[name]);
+    if (shown(node)) {
+      node.click();
+    }
+  });
+}
+
 let currentSite = null;
 let aiConnected = false;
 let connectReturnSite = null;

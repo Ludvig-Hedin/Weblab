@@ -1,4 +1,4 @@
-import { buildCss } from "@airship/editor-tokens";
+import { buildCss, buildStudioCss } from "@airship/editor-tokens";
 import { PREFIX } from "../dom";
 import { css as assetsPanel } from "./assets-panel.css";
 import { css as base } from "./base.css";
@@ -22,6 +22,7 @@ import { css as panelGrid } from "./panel-grid.css";
 import { css as pop } from "./pop.css";
 import { css as portable } from "./portable.css";
 import { css as saveMenu } from "./save-menu.css";
+import { css as studioFrame } from "./studio-frame.css";
 import { css as toast } from "./toast.css";
 import { css as variables } from "./variables.css";
 
@@ -65,9 +66,17 @@ const FONTS = `
 // `var(--ap-*)` on those elements is invalid-at-computed-value-time and silently
 // drops the declaration. The toast host is listed for the same reason: it is a
 // child of the root today, and that is one refactor away from not being true.
-const VARS = buildCss({
-  scope: `${ROOT}, .${PREFIX}-layer, .${PREFIX}-chrome-layer, .${PREFIX}-canvas-viewport, .${PREFIX}-toast-host`,
-});
+const VARS_SCOPES = [
+  ROOT,
+  `.${PREFIX}-layer`,
+  `.${PREFIX}-chrome-layer`,
+  `.${PREFIX}-canvas-viewport`,
+  `.${PREFIX}-toast-host`,
+];
+const VARS = buildCss({ scope: VARS_SCOPES.join(", ") });
+// Weblab Studio's light theme and frame-only variables, keyed on an attribute
+// only the Studio flavor sets, so the public editor gets nothing from it.
+const STUDIO_VARS = buildStudioCss(VARS_SCOPES);
 
 /**
  * The whole stylesheet, as one string.
@@ -100,6 +109,7 @@ export function overlayCss(): string {
 const CSS = [
   FONTS,
   VARS,
+  STUDIO_VARS,
   base,
   portable,
   canvas,
@@ -140,6 +150,9 @@ const CSS = [
   // After `chrome`: it recolours chrome's boxes and labels for instances.
   components,
   toast,
+  // Weblab Studio's frame, last of the layers: it repositions docks and the
+  // bar, and only applies under the root's data-studio-frame attribute.
+  studioFrame,
   // Last, and it has to be: it overrides the motion every module above declares,
   // and it does so by winning on order rather than on `!important` everywhere.
   motion,

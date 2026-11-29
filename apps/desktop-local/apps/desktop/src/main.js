@@ -24,6 +24,18 @@ const favicon = require("./favicon");
 const updates = require("./updates");
 
 const TOP_BAR = 40;
+/** What Weblab Studio's editor bar may ask the window bar to press. */
+const STUDIO_HOST_ACTIONS = new Set([
+  "branch",
+  "connect",
+  "content",
+  "publish",
+  "refresh",
+  "settings",
+  "sites",
+  "update",
+  "upload",
+]);
 const WEB_LINK = /^https?:/;
 const BG = "#1E1E1E";
 
@@ -214,17 +226,30 @@ function layoutEditor(session) {
     return;
   }
   const [width, height] = session.win.getContentSize();
+  // Weblab Studio has one bar, the editor's own, so the editor fills the
+  // window and the window's bar stays behind it (see STUDIO_HOST_ACTIONS).
+  const top = studio ? 0 : TOP_BAR;
   session.editorView.setBounds({
-    height: Math.max(0, height - TOP_BAR),
+    height: Math.max(0, height - top),
     width,
     x: 0,
-    y: TOP_BAR,
+    y: top,
   });
+}
+
+/** Studio's editor bar is 56 px tall; centre the window buttons in it. */
+function placeWindowButtons(session, inEditor) {
+  if (studio && process.platform === "darwin" && !session.win.isDestroyed()) {
+    session.win.setWindowButtonPosition(
+      inEditor ? { x: 16, y: 21 } : { x: 14, y: 13 }
+    );
+  }
 }
 
 function showEditor(session, url, onShown) {
   hideEditor(session);
   publishIpc?.reset(session);
+  placeWindowButtons(session, true);
   session.editorView = new WebContentsView({
     webPreferences: {
       contextIsolation: true,
@@ -271,6 +296,7 @@ function showEditor(session, url, onShown) {
 
 function hideEditor(session) {
   contentIpc?.reset(session);
+  placeWindowButtons(session, false);
   if (!session.editorView) {
     return;
   }
@@ -1270,6 +1296,26 @@ function registerIpc() {
     }
   });
   // Top-bar buttons for surfaces the editor owns. Only these names pass.
+  // Weblab Studio's editor bar stands in for the window's bar: its buttons
+  // press the window bar's own (All sites, Publish, Upload…), and the window
+  // bar tells it which of them exist right now.
+  ipcMain.handle("editor:hostAction", (e, name) => {
+    const session = sessionFor(e);
+    if (
+      studio &&
+      session &&
+      e.sender === session.editorView?.webContents &&
+      STUDIO_HOST_ACTIONS.has(name)
+    ) {
+      send(session, "host:action", name);
+    }
+  });
+  ipcMain.on("host:state", (e, state) => {
+    const session = sessionFor(e);
+    if (studio && session && e.sender === session.win.webContents) {
+      session.editorView?.webContents.send("host:state", state);
+    }
+  });
   ipcMain.handle("editor:command", (e, name) => {
     const session = sessionFor(e);
     if (

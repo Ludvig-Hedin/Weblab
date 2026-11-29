@@ -85,6 +85,8 @@ const NOT_GESTURES: Readonly<Record<string, string>> = {
   "popover-host.ts": "outside-press to close, which every popover has",
   "shell-app.ts":
     "routes a frame's forwarded wheel to the canvas; the gesture is the canvas's",
+  "studio/frame.ts":
+    "hides the selection toolbar while the canvas moves; it watches, never handles",
   "tooltip.ts": "hover to open a label",
 };
 

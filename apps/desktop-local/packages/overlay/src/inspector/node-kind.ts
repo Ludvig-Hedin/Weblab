@@ -109,9 +109,29 @@ export function nodeKind(node: Element, displayName?: string | null): NodeKind {
  * two classes, which is enough to tell siblings apart without turning the row
  * into a class dump.
  */
+/**
+ * Weblab Studio names layers by class, as Webflow and its approved frame do
+ * (navbar, hero, heading-xl). Off for the public editor, which keeps the
+ * design-tool names below.
+ */
+let classNamedLayers = false;
+
+export function setClassNamedLayers(on: boolean): void {
+  classNamedLayers = on;
+}
+
 export function layerName(node: Element, displayName?: string | null): string {
   if (isComponentName(displayName)) {
     return displayName as string;
+  }
+  if (classNamedLayers) {
+    if (node.tagName.toLowerCase() === "body") {
+      return "Body";
+    }
+    const own = Array.from(node.classList).find((c) => !c.startsWith("__"));
+    if (own) {
+      return own;
+    }
   }
   const tag = node.tagName.toLowerCase();
   const text = node.textContent?.trim();
