@@ -3627,6 +3627,8 @@ export class AirshipApp {
    * detaches all pointer hooks so the page is fully interactive. Entering view
    * drops the current selection and any inspector drag modes. */
   private setEditing(on: boolean): void {
+    // Studio's bar reads "Preview" while editing and "Edit" while previewing.
+    this.studioFrame?.schedule();
     if (on === this.editing) {
       return;
     }

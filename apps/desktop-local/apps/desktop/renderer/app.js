@@ -37,7 +37,13 @@ if (api.studio && api.hostBar) {
       items[name] = {
         badge: shown(count) ? count.textContent.trim() : "",
         dot: shown(dot) ? dot.dataset.state || "on" : "",
-        label: (node.getAttribute("aria-label") || node.textContent || "")
+        // The branch chip's name is its text; the rest go by their label.
+        label: (
+          (name === "branch" ? node.textContent : "") ||
+          node.getAttribute("aria-label") ||
+          node.textContent ||
+          ""
+        )
           .replace(/\s+/g, " ")
           .trim(),
       };
