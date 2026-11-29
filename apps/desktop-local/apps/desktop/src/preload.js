@@ -175,6 +175,13 @@ contextBridge.exposeInMainWorld("weblab", {
     reveal: (id) => ipcRenderer.invoke("sites:reveal", id),
   },
   studio,
+  // Weblab Studio: the editor's bar presses the window bar's buttons.
+  ...(studio && {
+    hostBar: {
+      onAction: on("host:action"),
+      state: (state) => ipcRenderer.send("host:state", state),
+    },
+  }),
   updates: {
     download: () => ipcRenderer.invoke("updates:download"),
     onAvailable: on("updates:available"),

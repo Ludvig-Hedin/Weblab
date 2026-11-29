@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   breakpointOfWidth,
   breakpointsOf,
+  frameNames,
   hits,
   pathOf,
   placeTag,
   placeToolbar,
   sideBySide,
   sideScale,
+  singleFrame,
   swapPaths,
 } from "./layout";
 
@@ -355,4 +357,57 @@ describe("swapPaths", () => {
       expect(incoming.steps.at(-1)?.[0]).toEqual(after.get(clicked));
     });
   }
+});
+
+describe("singleFrame", () => {
+  const frames = [
+    { height: 2000, id: "d", name: "Desktop", width: 1440 },
+    { height: 2400, id: "t", name: "Tablet", width: 991 },
+    { height: 2600, id: "l", name: "Phone landscape", width: 767 },
+    { height: 3000, id: "p", name: "Phone", width: 479 },
+  ];
+
+  it("shows only the active frame, at 50% or more on a 1280 window", () => {
+    // 1280 window, Navigator folded: rail 56, inspector 320, gutter 8.
+    const layout = singleFrame({
+      activeId: "d",
+      frames,
+      safe: { height: 700, width: 1280 - 56 - 8 - 320 - 8 },
+    });
+    expect(layout?.scale).toBeGreaterThanOrEqual(0.5);
+    expect(layout?.placements.get("d")?.hidden).toBeFalsy();
+    for (const id of ["t", "l", "p"]) {
+      expect(layout?.placements.get(id)?.hidden).toBe(true);
+    }
+  });
+
+  it("caps each breakpoint and centres the frame", () => {
+    const layout = singleFrame({
+      activeId: "p",
+      frames,
+      safe: { height: 900, width: 1200 },
+    });
+    expect(layout?.scale).toBe(0.9);
+    const left = layout?.offset.x ?? 0;
+    expect(left + 479 * 0.9 + left).toBeCloseTo(1200);
+  });
+});
+
+describe("frameNames", () => {
+  it("names a Webflow-style site's four breakpoints", () => {
+    expect(frameNames([1440, 991, 767, 479])).toEqual([
+      "Desktop",
+      "Tablet",
+      "Phone landscape",
+      "Phone",
+    ]);
+  });
+
+  it("adds the width only when two frames share a name", () => {
+    expect(frameNames([1920, 1440, 390])).toEqual([
+      "Desktop 1920",
+      "Desktop 1440",
+      "Phone",
+    ]);
+  });
 });

@@ -49,6 +49,30 @@ export function breakpointOfWidth(width: number): BreakpointId {
   return "phone";
 }
 
+/**
+ * Names for a site's breakpoint frames, as Webflow and the approved design
+ * name them: Desktop, Tablet, Phone landscape, Phone. Two frames that would
+ * share a name both get their width added, so no name is ever ambiguous.
+ */
+export function frameNames(widths: readonly number[]): string[] {
+  const word = (w: number): string => {
+    if (w >= 1024) {
+      return "Desktop";
+    }
+    if (w >= 768) {
+      return "Tablet";
+    }
+    if (w >= 568) {
+      return "Phone landscape";
+    }
+    return "Phone";
+  };
+  const words = widths.map(word);
+  return words.map((w, i) =>
+    words.filter((x) => x === w).length > 1 ? `${w} ${widths[i]}` : w
+  );
+}
+
 export interface BreakpointSlot extends BreakpointDef {
   /** The frame that stands for this breakpoint, or null when there is none. */
   frame: FrameLike | null;
@@ -88,6 +112,7 @@ export interface SideBySideInput {
 }
 
 export interface Placement {
+  hidden?: boolean;
   scale: number;
   x: number;
   y: number;
@@ -191,6 +216,50 @@ export function sideBySide(input: SideBySideInput): SideBySideLayout | null {
     placements,
     scale,
     thumbWidth: column,
+  };
+}
+
+/**
+ * Studio outside Side by side, as the prototype draws it: only the frame you
+ * work in, centred, as large as the canvas allows up to the breakpoint's cap
+ * (desktop 70%, tablet 84%, phone 90%). The other frames stay live but are
+ * not drawn.
+ */
+export function singleFrame(input: {
+  activeId: string;
+  frames: readonly FrameLike[];
+  /** Room for the frame's name above it, screen px. */
+  labelRoom?: number;
+  safe: { height: number; width: number };
+}): SideBySideLayout | null {
+  const active = input.frames.find((f) => f.id === input.activeId);
+  if (!active || active.width <= 0) {
+    return null;
+  }
+  const { pad } = DEFAULTS;
+  const labelRoom = input.labelRoom ?? 48;
+  const cw = input.safe.width - pad * 2;
+  const scale = Math.max(
+    0.05,
+    Math.min(SIDE_MAX_ZOOM[breakpointOfWidth(active.width)], cw / active.width)
+  );
+  const placements = new Map<string, Placement>();
+  for (const f of input.frames) {
+    placements.set(
+      f.id,
+      f.id === active.id
+        ? { scale: 1, x: 0, y: 0 }
+        : { hidden: true, scale: 1, x: 0, y: 0 }
+    );
+  }
+  return {
+    offset: {
+      x: Math.max(pad, (input.safe.width - active.width * scale) / 2),
+      y: labelRoom,
+    },
+    placements,
+    scale,
+    thumbWidth: 0,
   };
 }
 

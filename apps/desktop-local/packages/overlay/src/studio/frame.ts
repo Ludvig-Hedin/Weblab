@@ -54,6 +54,38 @@ export function stateLabel(state: PseudoState | undefined): string {
   return STUDIO_STATES.find((s) => s.state === state)?.label ?? "Default";
 }
 
+/** One button of the Mac window's bar, as Studio's bar re-draws it. */
+export interface HostBarItem {
+  badge: string;
+  dot: string;
+  label: string;
+}
+
+export type HostAction =
+  | "branch"
+  | "connect"
+  | "content"
+  | "publish"
+  | "settings"
+  | "sites"
+  | "update"
+  | "upload";
+
+export interface HostBarState {
+  items: Partial<Record<HostAction, HostBarItem>>;
+  status: string;
+}
+
+/**
+ * The Mac app's window bar, reached from Studio's bar. In Studio the window
+ * bar sits behind the editor, so its buttons (All sites, Publish, Upload…)
+ * are pressed from here; `onState` says which exist and what they read.
+ */
+export interface StudioHostBar {
+  onState: (cb: (state: HostBarState) => void) => () => void;
+  run: (name: HostAction | "refresh") => void;
+}
+
 export interface StudioFrameHost {
   // Actions the frame wires to
   addElement: () => void;
@@ -66,6 +98,8 @@ export interface StudioFrameHost {
   contextMenu: (anchor: HTMLElement) => void;
   editing: () => boolean;
   editText: () => void;
+  /** The Mac window bar's buttons, when Studio's bar replaces that bar. */
+  hostBar?: StudioHostBar;
   /** Inside the Mac app, whose own window bar already has Edit and Preview. */
   hosted: boolean;
   isGesturing: () => boolean;
@@ -121,6 +155,20 @@ const RAIL: readonly {
   { icon: "database", id: "cms", label: "CMS", later: "CMS collections" },
   { icon: "image", id: "assets", label: "Assets" },
   { icon: "var-color", id: "variables", label: "Variables" },
+];
+
+/** The window bar's other buttons, in the order Studio's More menu lists them. */
+const MORE_ITEMS: readonly {
+  icon: IconName;
+  label: string;
+  name: HostAction;
+}[] = [
+  { icon: "save", label: "Upload", name: "upload" },
+  { icon: "version-branch", label: "Branch", name: "branch" },
+  { icon: "layer-text", label: "Content", name: "content" },
+  { icon: "settings", label: "Site settings", name: "settings" },
+  { icon: "claude", label: "Connect Claude", name: "connect" },
+  { icon: "rotate-ccw", label: "Update available", name: "update" },
 ];
 
 const LEFT_LABEL: Record<StudioLeftTab, string> = {
@@ -235,6 +283,11 @@ export class StudioFrame {
   private readonly undoBtn: HTMLButtonElement;
   private readonly redoBtn: HTMLButtonElement;
   private readonly saveState: HTMLElement;
+  private readonly hostStatus: HTMLElement;
+  private readonly sitesBtn: HTMLElement;
+  private readonly publishBtn: HTMLElement;
+  private readonly moreBtn: HTMLButtonElement;
+  private hostItems: HostBarState["items"] = {};
   private readonly zoomBtn: HTMLElement;
   private readonly railBtns = new Map<string, HTMLElement>();
   private side = false;
@@ -278,14 +331,49 @@ export class StudioFrame {
       "history.redo"
     );
     this.saveState = el("span", { class: cls("sf-save") });
+    this.hostStatus = el("span", { class: cls("sf-status"), hidden: "" });
+    this.sitesBtn = el(
+      "button",
+      {
+        class: `${cls("sf-btn")} ${cls("sf-sites")}`,
+        "data-host": "sites",
+        hidden: "",
+        ...tip("Back to all your sites"),
+        onClick: () => host.hostBar?.run("sites"),
+        type: "button",
+      },
+      [icon("chev-right", "sm"), el("span", { text: "All sites" })]
+    );
+    this.publishBtn = el(
+      "button",
+      {
+        class: `${cls("sf-btn")} ${cls("sf-btn-primary")}`,
+        "data-host": "publish",
+        hidden: "",
+        ...tip("Publish your site"),
+        onClick: () => host.hostBar?.run("publish"),
+        type: "button",
+      },
+      [el("span", { text: "Publish" }), el("span", { class: cls("sf-dot") })]
+    );
+    this.moreBtn = this.iconBtn(
+      "more",
+      "More",
+      () => this.openHostMenu(),
+      undefined,
+      "sf-more"
+    );
+    this.moreBtn.hidden = true;
     const right: HTMLElement[] = [this.undoBtn, this.redoBtn];
-    if (!host.hosted) {
+    // In the Mac app the window bar holds Edit and Preview, unless Studio's
+    // bar has taken that bar's place.
+    if (!host.hosted || host.hostBar) {
       right.push(
         el("span", { class: cls("sf-sep") }),
         el(
           "button",
           {
-            class: `${cls("sf-btn")} ${cls("sf-btn-outline")}`,
+            class: `${cls("sf-btn")} ${cls("sf-btn-outline")} ${cls("sf-preview")}`,
             ...tip("Use the page as a visitor would"),
             onClick: () => host.setEditing(!host.editing()),
             type: "button",
@@ -294,14 +382,17 @@ export class StudioFrame {
         )
       );
     }
+    right.push(this.publishBtn, this.moreBtn);
     this.top = el(
       "header",
       { "aria-label": "Editor bar", class: cls("sf-top") },
       [
         el("div", { class: cls("sf-top-l") }, [
+          this.sitesBtn,
           el("span", { class: cls("sf-brand") }, [icon("logo", "md")]),
           el("span", { class: cls("sf-title"), text: "Weblab Studio" }),
           this.saveState,
+          this.hostStatus,
         ]),
         el("div", { class: cls("sf-top-mid") }, [
           this.bpGroup,
@@ -389,6 +480,13 @@ export class StudioFrame {
     );
     this.watchTheme();
     this.watchPointer();
+    if (host.hostBar) {
+      host.root.toggleAttribute("data-studio-hostbar", true);
+      this.disposers.push(
+        host.hostBar.onState((state) => this.paintHostBar(state))
+      );
+      host.hostBar.run("refresh");
+    }
     // The selection's name tag follows the same rules as the toolbar.
     setSelectionTagPolicy(
       (node, box) => this.placement(node, box)?.tag ?? null
@@ -398,9 +496,13 @@ export class StudioFrame {
     const onResize = (): void => {
       if (this.side) {
         this.foldNavForSide();
-        this.host.onLayout();
-        this.host.canvas.arrange(true, this.host.canvas.activeId(), this.slots);
       }
+      this.host.onLayout();
+      this.host.canvas.arrange(
+        this.side,
+        this.host.canvas.activeId(),
+        this.slots
+      );
       this.schedule();
     };
     window.addEventListener("resize", onResize);
@@ -430,6 +532,43 @@ export class StudioFrame {
     this.host.root.removeAttribute("data-studio-frame");
     for (const scope of this.themeScopes()) {
       scope.removeAttribute("data-studio-theme");
+    }
+  }
+
+  // -- The Mac window bar, merged into this one ------------------------------
+
+  private paintHostBar(state: HostBarState): void {
+    this.hostItems = state.items;
+    this.sitesBtn.hidden = !state.items.sites;
+    const { publish } = state.items;
+    this.publishBtn.hidden = !publish;
+    const dot = this.publishBtn.querySelector<HTMLElement>(`.${cls("sf-dot")}`);
+    if (dot) {
+      dot.hidden = !publish?.dot;
+      dot.dataset.state = publish?.dot ?? "";
+    }
+    this.moreBtn.hidden = MORE_ITEMS.every((m) => !state.items[m.name]);
+    this.hostStatus.textContent = state.status;
+    this.hostStatus.hidden = !state.status;
+  }
+
+  /** Upload, Content, Branch, Site settings and the rest, in one menu. */
+  private openHostMenu(): void {
+    const entries: MenuEntry[] = [];
+    for (const m of MORE_ITEMS) {
+      const item = this.hostItems[m.name];
+      if (!item) {
+        continue;
+      }
+      entries.push({
+        hint: item.badge || undefined,
+        icon: m.icon,
+        label: m.name === "branch" ? `Branch: ${item.label}` : m.label,
+        run: () => this.host.hostBar?.run(m.name),
+      });
+    }
+    if (entries.length) {
+      createMenu(entries).open(this.moreBtn, "below");
     }
   }
 
@@ -528,6 +667,16 @@ export class StudioFrame {
     );
     this.saveState.classList.toggle(cls("sf-save-pending"), n > 0);
     this.sideBtn.setAttribute("aria-pressed", String(this.side));
+    const preview = this.top.querySelector<HTMLElement>(
+      `.${cls("sf-preview")}`
+    );
+    if (preview) {
+      const editing = this.host.editing();
+      preview.replaceChildren(
+        icon(editing ? "play" : "edit", "sm"),
+        el("span", { text: editing ? "Preview" : "Edit" })
+      );
+    }
     this.sideBtn.classList.toggle(cls("sf-on"), this.side);
   }
 
@@ -609,7 +758,28 @@ export class StudioFrame {
       return;
     }
     const twin = this.twinIn(frameId);
+    const from = this.host.canvas.activeId();
+    const first = from ? this.host.canvas.frameRect(from) : null;
     this.host.canvas.focus(frameId);
+    // The prototype resizes the one frame from the old breakpoint's size to
+    // the new one's (220 ms); a cut under reduced motion.
+    const last = this.host.canvas.frameRect(frameId);
+    if (first && last && from !== frameId && !reducedMotion()) {
+      this.moving([
+        this.pathAnim(
+          frameId,
+          [
+            [first, 0],
+            [last, 1],
+          ],
+          last,
+          SWAP_MS,
+          "cubic-bezier(.2,.8,.2,1)"
+        ),
+      ]);
+    } else {
+      this.host.redraw();
+    }
     if (twin) {
       this.host.select(twin);
     }
@@ -653,9 +823,12 @@ export class StudioFrame {
 
   private afterLayout(): void {
     this.host.onLayout();
-    if (this.side) {
-      this.host.canvas.arrange(true, this.host.canvas.activeId(), this.slots);
-    }
+    // Either view is laid out for the canvas it has; a panel changes that.
+    this.host.canvas.arrange(
+      this.side,
+      this.host.canvas.activeId(),
+      this.slots
+    );
     this.schedule();
   }
 

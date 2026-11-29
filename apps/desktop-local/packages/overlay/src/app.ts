@@ -138,6 +138,7 @@ import {
   LEFT_W as STUDIO_LEFT_W,
   RIGHT_W as STUDIO_RIGHT_W,
   StudioFrame,
+  type StudioHostBar,
   type StudioLeftTab,
   type StudioRightTab,
   TOP_H,
@@ -593,6 +594,8 @@ interface DesktopHost {
   onCommand?: (cb: (name: string) => void) => () => void;
   onMode: (cb: (mode: EditorMode) => void) => () => void;
   setMode: (mode: EditorMode) => void;
+  /** Weblab Studio: the window bar's buttons, pressed from the editor bar. */
+  studioBar?: StudioHostBar;
 }
 
 function desktopHost(): DesktopHost | null {
@@ -5831,12 +5834,15 @@ export class AirshipApp {
     for (const f of canvas.frames()) {
       this.queueStudioSettings(f.width);
     }
-    // Open on the frame you work in at a working zoom, as approved; the
-    // other breakpoints are one click away in the top bar.
-    const first = canvas.activeId();
-    if (first) {
-      canvas.focus(first);
+    // Open as the approved prototype does: the frame you work in alone, at a
+    // working zoom, with the other breakpoints one click away in the top bar
+    // and all of them in Side by side. Below 1366 px the Navigator starts
+    // folded, so Desktop gets 50% or more.
+    if (window.innerWidth < 1366) {
+      this.setLeft(false);
     }
+    canvas.adoptNames();
+    canvas.arrange(false, canvas.activeId());
   }
 
   private studioHost(
@@ -5859,6 +5865,7 @@ export class AirshipApp {
       },
       editing: () => this.editing,
       editText: () => this.editTextOrExplain(),
+      hostBar: desktopHost()?.studioBar,
       hosted: Boolean(desktopHost()),
       isGesturing: () => this.stage.isGesturing?.() ?? false,
       leftOpen: () => this.isVisible("left"),

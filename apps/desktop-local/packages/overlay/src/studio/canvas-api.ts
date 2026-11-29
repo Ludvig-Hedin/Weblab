@@ -7,6 +7,8 @@ import type { Box, FrameLike } from "./layout";
  */
 export interface StudioCanvas {
   activeId: () => string | null;
+  /** Give frames that still carry an automatic name their breakpoint name. */
+  adoptNames: () => void;
   /** Side by side on or off, with `activeId` large. */
   arrange: (
     on: boolean,

@@ -79,4 +79,14 @@ contextBridge.exposeInMainWorld("weblabHost", {
     return () => ipcRenderer.removeListener("editor:setMode", listener);
   },
   setMode: (mode) => ipcRenderer.send("editor:modeChanged", mode),
+  // Weblab Studio's one bar: press the window bar's buttons, and hear which
+  // of them exist. The main process ignores both outside Studio.
+  studioBar: {
+    onState: (callback) => {
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on("host:state", listener);
+      return () => ipcRenderer.removeListener("host:state", listener);
+    },
+    run: (name) => ipcRenderer.invoke("editor:hostAction", name),
+  },
 });

@@ -45,19 +45,23 @@ import { keys } from "./keys/registry";
 import type { Mods, Selection } from "./picker";
 import { isElement } from "./realm";
 import type { StudioCanvas } from "./studio/canvas-api";
-import { breakpointOfWidth, type FrameLike, sideBySide } from "./studio/layout";
-
-const BREAKPOINT_WORDS = {
-  desktop: "Desktop",
-  phone: "Phone",
-  tablet: "Tablet",
-};
-function breakpointWord(width: number): string {
-  return BREAKPOINT_WORDS[breakpointOfWidth(width)];
-}
+import {
+  type FrameLike,
+  frameNames,
+  sideBySide,
+  singleFrame,
+} from "./studio/layout";
 
 import { injectStyles } from "./styles";
 import { CanvasResolver, type SurfaceResolver } from "./surface";
+
+/**
+ * Frame names nobody typed: Studio's earlier "1440 px" and "Tablet 991", and
+ * the breakpoint words themselves. Studio renames these; a name the user
+ * gave is left alone.
+ */
+const AUTO_NAME =
+  /^(?:\d+ px|(?:Desktop|Tablet|Phone|Phone landscape)(?: \d+)?)$/;
 
 /** How long after a page switch the canvas keeps fitting frames as they load. */
 const PAGE_FIT_MS = 2500;
@@ -436,87 +440,119 @@ class CanvasStage implements Stage {
   }
 
   private studioApi?: StudioCanvas;
-  /** Side by side, and which frame is large in it. */
-  private studioSide: {
+  /**
+   * What Studio shows: the frame you work in alone, or Side by side with that
+   * frame large. Null until Studio's frame asks; the public editor never sets
+   * it, so its canvas keeps every frame where the user put it.
+   */
+  private studioView: {
     activeId: string;
     order?: readonly string[];
+    side: boolean;
   } | null = null;
-  /** The frame the breakpoint switcher last brought into view. */
-  private studioFocus: string | null = null;
+  /** The frame ids the view was last laid out for. */
+  private studioShape = "";
 
-  private buildStudioApi(): StudioCanvas {
+  /** Screen size of the canvas no panel or bar covers. */
+  private studioSafe(): { height: number; width: number } {
+    const r = this.canvas.rect;
+    const inset = this.safeInset;
+    return {
+      height: r.height - (inset.top ?? 0) - (inset.bottom ?? 0),
+      width: r.width - inset.left - inset.right,
+    };
+  }
+
+  private studioFrames(): FrameLike[] {
+    return this.frames.all.map((f) => ({
+      height: shownHeight(f),
+      id: f.id,
+      name: f.name,
+      width: f.width,
+    }));
+  }
+
+  /** Lay the Studio view out again, now (no glide): callers measure next. */
+  private relayoutStudio(): void {
+    const view = this.studioView;
+    if (!view) {
+      return;
+    }
     const { frames, canvas } = this;
-    const like = (): FrameLike[] =>
-      frames.all.map((f) => ({
-        height: shownHeight(f),
-        id: f.id,
-        name: f.name,
-        width: f.width,
-      }));
-    const layoutSide = (activeId: string, order?: readonly string[]): void => {
-      const r = canvas.rect;
-      const inset = this.safeInset;
-      const screenW = r.width - inset.left - inset.right;
-      const screenH = r.height - (inset.top ?? 0) - (inset.bottom ?? 0);
-      const layout = sideBySide({
-        activeId,
-        frames: like(),
-        order,
-        safe: { height: screenH, width: screenW },
-      });
-      if (!layout) {
+    if (!frames.byId(view.activeId)) {
+      const [first] = frames.all;
+      if (!first) {
         return;
       }
-      frames.arrange(layout.placements);
-      canvas.setNow({
-        scale: layout.scale,
-        x: inset.left + layout.offset.x,
-        y: (inset.top ?? 0) + layout.offset.y,
-      });
+      view.activeId = first.id;
+    }
+    this.studioShape = frames.all.map((f) => f.id).join(",");
+    const inset = this.safeInset;
+    const safe = this.studioSafe();
+    const layout = view.side
+      ? sideBySide({
+          activeId: view.activeId,
+          frames: this.studioFrames(),
+          order: view.order,
+          safe,
+        })
+      : singleFrame({
+          activeId: view.activeId,
+          frames: this.studioFrames(),
+          safe,
+        });
+    if (!layout) {
+      return;
+    }
+    frames.arrange(layout.placements);
+    canvas.setNow({
+      scale: layout.scale,
+      x: inset.left + layout.offset.x,
+      y: (inset.top ?? 0) + layout.offset.y,
+    });
+  }
+
+  private buildStudioApi(): StudioCanvas {
+    const { frames } = this;
+    const view = (): NonNullable<typeof this.studioView> => {
+      this.studioView ??= {
+        activeId: frames.active?.id ?? frames.all[0]?.id ?? "",
+        side: false,
+      };
+      return this.studioView;
     };
     return {
       // Studio tracks the frame you work in itself rather than selecting the
       // frame: a selected frame draws a full outline the approved design
       // does not have.
       activeId: () =>
-        this.studioSide?.activeId ??
-        (this.studioFocus && frames.byId(this.studioFocus)
-          ? this.studioFocus
+        (this.studioView && frames.byId(this.studioView.activeId)
+          ? this.studioView.activeId
           : null) ??
         frames.active?.id ??
         frames.all[0]?.id ??
         null,
-      arrange: (on, activeId, order) => {
-        const id = activeId ?? frames.active?.id ?? frames.all[0]?.id ?? null;
-        if (!(on && id)) {
-          this.studioSide = null;
-          frames.arrange(new Map());
-          const working = id ? frames.byId(id) : null;
-          if (working) {
-            this.studioFocus = working.id;
-            this.canvas.fitToRectNow(frames.worldRect(working), 48, 1);
-          } else {
-            this.canvas.zoomToFit();
+      adoptNames: () => {
+        const names = frameNames(frames.all.map((f) => f.width));
+        for (const [i, f] of frames.all.entries()) {
+          if (AUTO_NAME.test(f.name) && f.name !== names[i]) {
+            frames.rename(f.id, names[i]);
           }
-          return;
         }
-        this.studioSide = { activeId: id, order };
-        layoutSide(id, order);
+      },
+      arrange: (on, activeId, order) => {
+        const v = view();
+        v.activeId = activeId ?? v.activeId;
+        v.side = on;
+        v.order = order;
+        this.relayoutStudio();
       },
       focus: (id) => {
-        const frame = frames.byId(id);
-        if (!frame) {
+        if (!frames.byId(id)) {
           return;
         }
-        if (this.studioSide) {
-          this.studioSide = { ...this.studioSide, activeId: id };
-          layoutSide(id, this.studioSide.order);
-          return;
-        }
-        this.studioFocus = id;
-        this.canvas.glide(() =>
-          this.canvas.fitToRect(frames.worldRect(frame), 48, 1)
-        );
+        view().activeId = id;
+        this.relayoutStudio();
         this.canvas.save();
       },
       frameDocument: (id) => frames.byId(id)?.doc ?? null,
@@ -525,18 +561,12 @@ class CanvasStage implements Stage {
         const frame = frames.byId(id);
         return frame ? frameScreenRect(frame.el) : null;
       },
-      frames: like,
+      frames: () => this.studioFrames(),
       onChange: (cb) => this.listeners.push(cb),
       scale: () => this.canvas.scale,
       zoomIn: () => this.canvas.glide(() => this.canvas.zoomStep(1)),
       zoomOut: () => this.canvas.glide(() => this.canvas.zoomStep(-1)),
-      zoomToFit: () => {
-        if (this.studioSide) {
-          layoutSide(this.studioSide.activeId, this.studioSide.order);
-          return;
-        }
-        this.canvas.glide(() => this.canvas.zoomToFit());
-      },
+      zoomToFit: () => this.relayoutStudio(),
     };
   }
 
@@ -661,13 +691,11 @@ class CanvasStage implements Stage {
     const hadViewport = this.canvas.restore();
     if (!this.frames.restore()) {
       if (this.defaultFrameWidths?.length) {
-        // Named for the breakpoint each one stands for, as Studio's frame
-        // names them; the width joins the name only when two share one.
-        const words = this.defaultFrameWidths.map(breakpointWord);
+        // Named for the breakpoint each one stands for (Desktop, Tablet,
+        // Phone landscape, Phone), as Studio's frame names them.
+        const names = frameNames(this.defaultFrameWidths);
         for (const [i, width] of this.defaultFrameWidths.entries()) {
-          const word = words[i];
-          const shared = words.filter((w) => w === word).length > 1;
-          this.frames.add({ name: shared ? `${word} ${width}` : word, width });
+          this.frames.add({ name: names[i], width });
         }
       } else {
         this.frames.add({ presetId: "desktop" });
@@ -833,6 +861,10 @@ class CanvasStage implements Stage {
    * minimum zoom in a corner — and is saved as this project's viewport.
    */
   private fitOnceSized(): void {
+    if (this.studioView) {
+      this.relayoutStudio();
+      return;
+    }
     const sized = (): boolean =>
       document.visibilityState === "visible" &&
       window.innerWidth > 200 &&
@@ -847,7 +879,9 @@ class CanvasStage implements Stage {
       }
       window.removeEventListener("resize", retry);
       document.removeEventListener("visibilitychange", retry);
-      requestAnimationFrame(() => this.canvas.zoomToFit());
+      requestAnimationFrame(() =>
+        this.studioView ? this.relayoutStudio() : this.canvas.zoomToFit()
+      );
     };
     window.addEventListener("resize", retry);
     document.addEventListener("visibilitychange", retry);
@@ -1029,6 +1063,15 @@ class CanvasStage implements Stage {
   }
 
   private onFramesChanged(): void {
+    // A frame added or removed under Studio's view: lay the view out again.
+    // (Arranging reports a change too; the shape check stops that looping.)
+    if (
+      this.studioView &&
+      this.frames.all.map((f) => f.id).join(",") !== this.studioShape
+    ) {
+      this.relayoutStudio();
+      return;
+    }
     if (this.pageView) {
       // The page grew or shrank as it loaded: keep the camera inside it.
       this.canvas.set(this.canvas.viewport);
@@ -1245,6 +1288,11 @@ class CanvasStage implements Stage {
    * page to a sliver nobody can read.
    */
   private fitPageTop(): void {
+    // Studio's view decides the camera; a page load only re-lays it out.
+    if (this.studioView) {
+      this.relayoutStudio();
+      return;
+    }
     const bounds = unionRects(this.frames.worldRects());
     const safe = this.canvas.visibleSafeRect;
     if (!bounds || safe.width <= 0) {

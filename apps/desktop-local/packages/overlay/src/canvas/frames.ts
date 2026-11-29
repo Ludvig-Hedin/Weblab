@@ -359,6 +359,8 @@ const MOUNT_MARGIN = 400;
  * back exactly where it was and nothing about the arrangement is saved.
  */
 export interface FramePlacement {
+  /** Kept live but not drawn: Studio shows one frame outside Side by side. */
+  hidden?: boolean;
   scale: number;
   x: number;
   y: number;
@@ -495,6 +497,9 @@ export class FrameManager {
   frameAt(point: Point): Frame | null {
     for (let i = this.frames.length - 1; i >= 0; i -= 1) {
       const f = this.frames[i];
+      if (this.isHidden(f)) {
+        continue;
+      }
       const r = frameScreenRect(f.el);
       if (
         point.x >= r.left &&
@@ -510,7 +515,14 @@ export class FrameManager {
 
   /** World-space rects of every frame, for zoom-to-fit. */
   worldRects(): Rect[] {
-    return this.frames.map((f) => this.worldRect(f));
+    return this.frames
+      .filter((f) => !this.isHidden(f))
+      .map((f) => this.worldRect(f));
+  }
+
+  /** Not drawn under the current arrangement. */
+  isHidden(frame: Frame): boolean {
+    return Boolean(this.placements.get(frame.id)?.hidden);
   }
 
   /** One frame's world-space rect, as drawn: arrangement included. */
@@ -1227,9 +1239,11 @@ export class FrameManager {
     Object.assign(frame.el.style, {
       height: `${shownHeight(frame)}px`,
       left: `${p?.x ?? frame.x}px`,
+      pointerEvents: p?.hidden ? "none" : "",
       top: `${p?.y ?? frame.y}px`,
       transform: scaled ? `scale(${p.scale})` : "",
       transformOrigin: scaled ? "0 0" : "",
+      visibility: p?.hidden ? "hidden" : "",
       width: `${frame.width}px`,
     });
     frame.iframe.title = frame.name;

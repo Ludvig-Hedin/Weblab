@@ -54,6 +54,24 @@ ${S} .${P}-sf-icon {
 ${S} .${P}-sf-icon:hover { background: var(--ap-surface-hover); color: var(--ap-icon-primary); }
 ${S} .${P}-sf-icon:disabled { opacity: 0.4; pointer-events: none; }
 
+/* Inside the Mac app this bar is the window's only bar: it leaves room for
+   the window buttons and drags the window, except where it has controls. */
+${S}[data-studio-hostbar] .${P}-sf-top { padding-left: 84px; -webkit-app-region: drag; }
+${S}[data-studio-hostbar] .${P}-sf-top :is(button, [role="radiogroup"]) { -webkit-app-region: no-drag; }
+${S} .${P}-sf-sites { padding: 0 10px 0 6px; color: var(--ap-text-secondary); }
+${S} .${P}-sf-sites .${P}-ic { transform: rotate(180deg); }
+${S} .${P}-sf-sites[hidden], ${S} .${P}-sf-btn[hidden], ${S} .${P}-sf-icon[hidden] { display: none; }
+${S} .${P}-sf-btn-primary { background: var(--ap-primary); color: var(--ap-text-inverse); position: relative; }
+${S}[data-studio-theme="dark"] .${P}-sf-btn-primary { color: var(--ap-text-primary); }
+${S} .${P}-sf-btn-primary:hover { background: var(--ap-primary-hover); }
+${S} .${P}-sf-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ap-semantic-warning); }
+${S} .${P}-sf-dot[hidden] { display: none; }
+${S} .${P}-sf-status {
+  margin-left: 8px; color: var(--ap-text-tertiary); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; min-width: 0;
+}
+${S} .${P}-sf-status[hidden] { display: none; }
+
 /* Segmented control with a sliding plate (breakpoints) */
 ${S} .${P}-sf-seg {
   position: relative; display: flex; gap: 2px; padding: 2px; border-radius: 8px;
@@ -158,6 +176,10 @@ ${S} .${P}-sf-tb-state .${P}-ic:first-child { color: var(--ap-icon-muted); }
 ${S} .${P}-sf-tb-state.${P}-sf-on { color: var(--ap-studio-mark); }
 ${S} .${P}-sf-tb-state.${P}-sf-on .${P}-ic { color: var(--ap-studio-mark); }
 ${S} .${P}-sf-swatch { width: 16px; height: 16px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ap-border-strong); display: block; }
+
+/* Frame names are never cut down to a letter: the one frame, and the
+   thumbnail column in Side by side, have room beside them. */
+html:has(${S}) .${P}-fc-label { max-width: none; overflow: visible; }
 
 /* Side by side: the cascade line above the frames */
 ${S} .${P}-sf-flow {
