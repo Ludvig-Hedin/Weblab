@@ -63,6 +63,10 @@ later without re-discovering the context.
 - **State:** The backend supports scoped class and one-off writes, guarded class operations, and batch Undo. Studio serializes its own turns. Ludvig accepted the external-write window demonstrated in the macOS fixture. Unverifiable compiled sheets produce an unknown effect. Guarded refusals remain for dynamic JSX, token bindings, incomplete ownership, and detach or extraction that would change contextual styles.
 - **Next step:** Verify installed side-by-side use and settings in disposable profiles. Extend source provenance and add faithful extraction and detach for conditional rules.
 - **Tags:** `#desktop` `#test-gap`
+- **2026-11-29 (Style panel slice):** Base edits, several properties and Default-plus-state targets now save directly with one Undo. Fixed on a real Next.js site: server-component locations, tsconfig without `paths`, the motion-freeze sheet blocking evidence, same-tag siblings on one line. Open:
+  - "May be overridden here" still shows for class rules that contain colours (the browser re-spells `#3a352e` as `rgb(…)`, so `compiledBinding` finds no matching projection), for every "Only this one" save and for states. Normalize declaration values before comparing, or bind by selector and conditions, then re-check the provenance argument.
+  - A save drops the canvas selection, so the next edit needs a reselect.
+  - A base edit the direct writer cannot take still falls back to a Claude turn without asking. In testing before the location fix this ran one turn on the owner's subscription. Consider asking before an agent fallback in Studio.
 
 ### Webflow import editor integration and fidelity checks
 
