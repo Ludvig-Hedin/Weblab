@@ -186,6 +186,8 @@ ${S} .${P}-sf-swatch { width: 16px; height: 16px; border-radius: 4px; box-shadow
 /* Frame names are never cut down to a letter: the one frame, and the
    thumbnail column in Side by side, have room beside them. */
 html:has(${S}) .${P}-fc-label { max-width: none; overflow: visible; }
+/* Side by side names frames only, as the prototype's thumbnails do. */
+html:has(${S}[data-studio-side]) .${P}-fc-size { display: none; }
 
 /* Side by side: the cascade line above the frames */
 ${S} .${P}-sf-flow {
