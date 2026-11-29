@@ -165,6 +165,17 @@ function openingElement(source, line, tagName) {
   return matches[0];
 }
 
+const classWord = /\S+/g;
+// The class words a planned source now carries on the same element, so a
+// second change in one save validates against the first change's result.
+export function literalClasses(source, { line, tagName }) {
+  const opening = openingElement(source, line, tagName);
+  const name = opening.attributes.find((a) => a.name?.name === "className");
+  return name?.value?.type === "StringLiteral"
+    ? [...name.value.value.matchAll(classWord)].map(([word]) => word)
+    : [];
+}
+
 export function staticClasses(source, { line, tagName, classes }) {
   const opening = openingElement(source, line, tagName);
   const attrs = opening.attributes;

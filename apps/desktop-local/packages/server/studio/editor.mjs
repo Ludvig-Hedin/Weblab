@@ -8,6 +8,7 @@ import { quiet, RevisionChanged, readSource, replaceBatch } from "./files.mjs";
 import {
   displayEffect,
   elementTarget,
+  literalClasses,
   planClass,
   planDisplay,
   rebasedLine,
@@ -126,16 +127,31 @@ export function changedTarget() {
 
 const studioStates = new Set(["hover", "focus-visible", "active", "current"]);
 const leadingColon = /^:/;
-function prepare(root, preview, target, direction) {
-  if (!preview || target.changes.length !== 1) {
-    throw new Error("This selection needs an agent.");
-  }
+
+// Studio's class engine knows the project's stylesheets. With it, a base
+// edit goes where the Style panel says: the element's class rule, or a
+// Tailwind one-off when the element has no class. The legacy display swap
+// keeps its exact utility replacement.
+function studioRoute(preview, target, change) {
+  return Boolean(
+    target.breakpoint ||
+      target.studioMode ||
+      target.state ||
+      (target.scope && !preview.sheet) ||
+      (preview.inventory &&
+        !target.scope &&
+        !(change.property === "display" && preview.utility))
+  );
+}
+
+// The checks every target passes before planning, and the context it plans
+// against: the current source, the rebased line, the state, the evidence.
+function targetContext(root, preview, target, direction) {
   const { element, source, file } = preview;
   if (JSON.stringify(element) !== JSON.stringify(target.element)) {
     throw new Error("Selection changed.");
   }
-  const [change] = target.changes;
-  if (change.token || change.hardcode) {
+  if (target.changes.some((change) => change.token || change.hardcode)) {
     throw new Error("Token bindings require an agent.");
   }
   const current = readSource(root, file);
@@ -162,26 +178,81 @@ function prepare(root, preview, target, direction) {
     state === "current" ? currentState : (state ?? "base"),
     target.studioElementContext
   );
-  if (
-    target.breakpoint ||
-    target.studioMode ||
-    target.state ||
-    (target.scope && !preview.sheet)
-  ) {
-    return scopedEdit(
+  return { current, line, selection, state };
+}
+
+function legacyTarget(root, preview, target, context, files) {
+  const { current, line, selection } = context;
+  const [first] = target.changes;
+  if (target.changes.length !== 1 || files.size) {
+    throw new Error("This selection needs an agent.");
+  }
+  const edit = target.scope
+    ? legacyClassEdit(root, preview, target, first, current, line, selection)
+    : displayEdit(root, preview, first, current, line, selection);
+  files.set(edit.file, { after: edit.after, before: edit.before });
+  return [edit];
+}
+
+function prepareTarget(root, preview, target, direction, files) {
+  const context = targetContext(root, preview, target, direction);
+  if (!studioRoute(preview, target, target.changes[0])) {
+    return legacyTarget(root, preview, target, context, files);
+  }
+  const { current, line, selection, state } = context;
+  const { element, file } = preview;
+  const steps = [];
+  for (const change of target.changes) {
+    // Each change validates against the classes the earlier ones left.
+    const jsx = files.get(file)?.after;
+    const classes = jsx
+      ? literalClasses(jsx, { line, tagName: element.tagName })
+      : element.classes;
+    const pending = new Map(
+      [...files].map(([name, entry]) => [name, entry.after])
+    );
+    const step = scopedEdit(
       root,
-      preview,
+      { ...preview, element: { ...element, classes } },
       target,
       change,
       state,
       current,
       line,
-      selection
+      selection,
+      pending
     );
+    const known = files.get(step.file)?.before ?? step.before;
+    if (known !== step.before) {
+      throw changedTarget();
+    }
+    files.set(step.file, { after: step.after, before: step.before });
+    steps.push(step);
   }
-  return target.scope
-    ? legacyClassEdit(root, preview, target, change, current, line, selection)
-    : displayEdit(root, preview, change, current, line, selection);
+  return steps;
+}
+
+// Every target of one save shares the selection receipt, so all of them
+// address the same element: Default and Hover edits, for example.
+function prepare(root, preview, targets, direction) {
+  if (!(preview && targets.length && targets.every((t) => t.changes.length))) {
+    throw new Error("This selection needs an agent.");
+  }
+  const files = new Map();
+  const effects = [];
+  for (const target of targets) {
+    for (const step of prepareTarget(root, preview, target, direction, files)) {
+      effects.push(step.effect);
+    }
+  }
+  const effect =
+    effects.find((outcome) => outcome.effect !== "applies") ?? effects.at(-1);
+  return {
+    changes: [...files]
+      .filter(([, entry]) => entry.before !== entry.after)
+      .map(([file, entry]) => ({ ...entry, file })),
+    effect,
+  };
 }
 
 function legacyClassEdit(
@@ -321,26 +392,20 @@ export async function save(
       historyDir
     );
   }
-  if (request.studioClass || request.visualChanges?.length !== 1) {
+  if (request.studioClass || !request.visualChanges?.length) {
     throw new Error("This batch includes instructions or multiple edits.");
   }
   const root = realpathSync(project);
-  const [target] = request.visualChanges;
-  const first = prepare(root, preview, target, direction);
+  const targets = request.visualChanges;
+  const first = prepare(root, preview, targets, direction);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: A retry must observe a new quiet window.
-    await quiet(root, first.file, signal);
+    await quietAll(root, first.changes, preview.file, signal);
     verifyRoot();
-    const { file, before, after, effect } = prepare(
-      root,
-      preview,
-      target,
-      direction
-    );
+    const { changes, effect } = prepare(root, preview, targets, direction);
     if (existsSync(join(profile, "save-through-agent"))) {
       throw new Error("Save through agent is on.");
     }
-    const changes = before === after ? [] : [{ after, before, file }];
     let ref;
     try {
       signal?.throwIfAborted();
@@ -353,16 +418,28 @@ export async function save(
       }
       throw err;
     }
-    const styleWarning = cascadeNotice(effect);
-    return {
-      ...resultFor(ref, changes),
-      studioEffect: effect.effect,
-      styleWarning,
-      summary: [`Saved ${file} directly.`, styleWarning]
-        .filter(Boolean)
-        .join(" "),
-    };
+    return savedResult(ref, changes, effect, preview.file);
   }
+}
+
+// Wait for each file the save writes to go quiet; with nothing to write,
+// the element's own file still has to settle before a no-op result.
+function quietAll(root, changes, fallback, signal) {
+  const files = changes.length ? changes.map(({ file }) => file) : [fallback];
+  return Promise.all(files.map((file) => quiet(root, file, signal)));
+}
+
+function savedResult(ref, changes, effect, fallback) {
+  const styleWarning = cascadeNotice(effect);
+  const where = changes.map(({ file }) => file).join(" and ") || fallback;
+  return {
+    ...resultFor(ref, changes),
+    studioEffect: effect.effect,
+    styleWarning,
+    summary: [`Saved ${where} directly.`, styleWarning]
+      .filter(Boolean)
+      .join(" "),
+  };
 }
 
 function resultFor(ref, changes) {

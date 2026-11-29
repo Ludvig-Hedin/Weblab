@@ -33,7 +33,8 @@ import type { SectionContext } from "./context";
  */
 export function renderAppearance(
   ctx: SectionContext,
-  node: Element
+  node: Element,
+  extra: HTMLElement | null = null
 ): HTMLElement {
   const body = el("div", { class: cls("sect-body") });
 
@@ -64,6 +65,10 @@ export function renderAppearance(
   ctx.register(corners);
   top.append(labelled("Corner radius", corners.element));
   body.append(top);
+  // Weblab Studio's Overflow and Cursor; nothing in the public flavor.
+  if (extra) {
+    body.append(extra);
+  }
 
   // Blend mode is an icon in the header, as in Figma: it is rarely changed,
   // and a full-width dropdown for it was the heaviest row in the section.

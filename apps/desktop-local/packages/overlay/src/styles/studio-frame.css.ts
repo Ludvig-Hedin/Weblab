@@ -248,6 +248,8 @@ ${S} .${P}-sh-seg-btn[aria-checked="true"] { background: var(--ap-surface-panel)
 ${S} .${P}-sh-seg-btn.${P}-sh-seg-state[aria-checked="true"] { color: var(--ap-studio-mark); }
 ${S} .${P}-sh-dest { display: flex; align-items: flex-start; gap: 6px; color: var(--ap-text-secondary); font-size: 11.5px; line-height: 1.45; }
 ${S} .${P}-sh-dest b { color: var(--ap-text-primary); font-weight: 600; }
+${S} .${P}-sh-legend { display: flex; align-items: flex-start; gap: 6px; color: var(--ap-text-secondary); font-size: 11.5px; line-height: 1.45; }
+${S} .${P}-sh-dot-mark { width: 6px; height: 6px; border-radius: 3px; flex: none; margin-top: 5px; background: var(--ap-studio-mark); }
 ${S} .${P}-sh-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ap-primary); margin-top: 5px; flex: none; }
 .${P}-sh-ask { padding: 2px 8px 6px; min-width: 240px; }
 .${P}-sh-ask .${P}-ctl-input { width: 100%; height: 28px; }
@@ -257,7 +259,11 @@ ${S} .${P}-studio-badge {
   background: var(--ap-surface-hover); color: var(--ap-text-tertiary); font-size: 10.5px; font-weight: 500;
 }
 
-/* In a state, only the fields changed for that state carry the orange mark. */
+/* Studio's Transforms hint: a quiet line, the panel's label size. */
+${S} .${P}-st-hint { margin: 0; color: var(--ap-text-tertiary); font-size: var(--ap-font-size-label); line-height: 16px; }
+${S} .${P}-filter-shadow-head > .${P}-select { flex: 1 1 auto; min-width: 0; }
+
+/* In a state or at a breakpoint, only the fields set there carry the orange mark. */
 ${S} .${P}-studio-changed { box-shadow: inset 2px 0 0 var(--ap-studio-mark); border-radius: 6px; }
 ${S} .${P}-studio-changed input, ${S} .${P}-studio-changed .${P}-ctl-input { color: var(--ap-studio-mark); }
 

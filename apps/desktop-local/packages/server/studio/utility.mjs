@@ -60,8 +60,11 @@ const propertyName = /^(?:--)?[a-z][a-z0-9-]*$/i;
 const unsupportedValue = /[{};[\]"'<>\\&!]/;
 const whitespace = /\s+/g;
 const importantMarker = /^!|!$/g;
+const quotedUrl = /url\((["'])([\w\-./:%?=#~+@,]+)\1\)/g;
 export function utilityFor(property, value) {
-  const clean = value.trim();
+  // A quoted url() is the image control's spelling; a plain address needs no
+  // quotes, and Tailwind's arbitrary values cannot carry them.
+  const clean = value.trim().replace(quotedUrl, "url($2)");
   if (!(propertyName.test(property) && clean) || unsupportedValue.test(clean)) {
     throw new Error(
       "This value cannot be written as a static Tailwind utility."

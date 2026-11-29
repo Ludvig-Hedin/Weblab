@@ -93,10 +93,18 @@ import { moveTo, renderPosition } from "./sections/position";
 import { labelled } from "./sections/row";
 import { renderScopeRow } from "./sections/scope";
 import { renderStroke } from "./sections/stroke";
+import {
+  parentIsGrid,
+  renderGridChild,
+  renderOverflowCursor,
+  renderTransforms,
+  renderTransitions,
+} from "./sections/studio-style";
 import { renderText } from "./sections/text";
 import { renderVector } from "./sections/vector";
 import { SelectOptionsOverlay } from "./select-options";
 import { declaredValue, isFlexChild } from "./sizing";
+import { longhandsSetHere, type MarkScope, propertySet } from "./studio-marks";
 import {
   applyPreview,
   clearPreview,
@@ -830,6 +838,9 @@ export class DesignPanel {
         control.setValue(property, this.reseedValue(node, property));
       }
     }
+    // A save or an agent edit changes which rules exist for this state.
+    this.studioPersisted = null;
+    this.markStudioChanged();
   }
 
   /**
@@ -921,6 +932,8 @@ export class DesignPanel {
       hasFill(this.reader(node), node) ? "F" : "",
       hasStroke(this.reader(node)) ? "S" : "",
       hasBounds(this.reader(node)) ? "M" : "",
+      // Studio's Grid child section exists only under a grid parent.
+      this.studio && parentIsGrid(node) ? "g" : "",
       // The Vector section's Fill/Stroke rows pick a colour row or a
       // read-only paint note from the plan-resolved paint — state that lives
       // on the *children* of an svg root, so nothing else in this key moves
@@ -2883,12 +2896,17 @@ export class DesignPanel {
    * `head` builds the block above the Style sections (classes, scope, where
    * edits go); null leaves the panel as it was.
    */
-  setStudio(on: boolean, head?: (node: Element) => HTMLElement | null): void {
+  setStudio(
+    on: boolean,
+    head?: (node: Element) => HTMLElement | null,
+    breakpoint?: (node: Element) => MarkScope["breakpoint"]
+  ): void {
     if (on === this.studio) {
       return;
     }
     this.studio = on;
     this.studioHead = on ? (head ?? null) : null;
+    this.studioBreakpoint = on ? (breakpoint ?? null) : null;
     for (const child of Array.from(this.tabsEl.children)) {
       if (child !== this.tabExtras) {
         child.remove();
@@ -2926,6 +2944,9 @@ export class DesignPanel {
 
   private studio = false;
   private studioHead: ((node: Element) => HTMLElement | null) | null = null;
+  private studioBreakpoint:
+    | ((node: Element) => MarkScope["breakpoint"])
+    | null = null;
 
   /** Studio's Settings and Interactions tabs, until their editors ship. */
   private studioLaterNote(tab: "settings" | "interactions"): HTMLElement {
@@ -2987,6 +3008,7 @@ export class DesignPanel {
    * because that genuinely is a different page.
    */
   private renderBody(): void {
+    this.studioPersisted = null;
     /*
      * One stylesheet scan for the whole render.
      *
@@ -3819,6 +3841,9 @@ export class DesignPanel {
         resizingOnly: vector,
       })
     );
+    if (this.studio && !vector && parentIsGrid(node)) {
+      this.bodyEl.append(renderGridChild(this.ctx, node));
+    }
     if (!vector) {
       for (const group of GROUPS) {
         if (group.visible && !group.visible(node)) {
@@ -3827,7 +3852,13 @@ export class DesignPanel {
         this.bodyEl.append(renderText(this.ctx, node, group));
       }
     }
-    this.bodyEl.append(renderAppearance(this.ctx, node));
+    this.bodyEl.append(
+      renderAppearance(
+        this.ctx,
+        node,
+        this.studio && !vector ? renderOverflowCursor(this.ctx, node) : null
+      )
+    );
     if (isMedia(node) || hasBackgroundImage(node)) {
       this.bodyEl.append(renderMedia(this.ctx, node));
     }
@@ -3853,6 +3884,12 @@ export class DesignPanel {
       renderFilters(this.ctx, node),
       renderEffects(this.ctx, node)
     );
+    if (this.studio && !vector) {
+      this.bodyEl.append(
+        renderTransforms(this.ctx, node),
+        renderTransitions(this.ctx, node)
+      );
+    }
   }
 
   private renderCssTab(): void {
@@ -3979,27 +4016,77 @@ export class DesignPanel {
   }
 
   /**
-   * Studio, in a state: mark the fields changed for that state, and only
-   * those (the approved orange mark). Nothing outside a state, nothing in
-   * the public flavor.
+   * Studio, in a state or at a breakpoint other than the base: mark the
+   * fields set for exactly that state and breakpoint, and only those (the
+   * approved orange mark). A field showing a value from Desktop or Default
+   * stays plain. "Set" is a stylesheet rule written for this breakpoint and
+   * state, or an edit not saved yet. Nothing on the base Default view, and
+   * nothing in the public flavor.
    */
   private markStudioChanged(): void {
     const node = this.selection?.node;
+    const scope = node ? this.studioMarkScope(node) : null;
     const changed = new Set<string>();
-    if (this.studio && node && this.editTarget.state) {
+    let persisted: Set<string> | null = null;
+    if (node && scope) {
       for (const c of this.deps.changeSet.allChangesFor(
         node,
         this.editTarget
       )) {
         changed.add(c.property);
       }
+      persisted = this.persistedHere(node, scope);
     }
+    const doc = node?.ownerDocument;
     for (const control of this.controls) {
       const marked = Boolean(
-        control.properties?.some((prop) => changed.has(prop))
+        control.properties?.some(
+          (prop) =>
+            changed.has(prop) ||
+            Boolean(persisted && doc && propertySet(doc, persisted, prop))
+        )
       );
       control.element.classList.toggle(cls("studio-changed"), marked);
     }
+  }
+
+  /**
+   * The stylesheet half of the marks, read once per render and per re-seed:
+   * a scrub notifies on every frame and must not walk every sheet each time.
+   */
+  private persistedHere(node: Element, scope: MarkScope): Set<string> | null {
+    const key = `${scope.breakpoint?.direction ?? ""}${scope.breakpoint?.width ?? 0}${scope.state ?? ""}`;
+    const cached = this.studioPersisted;
+    if (cached && cached.node === node && cached.key === key) {
+      return cached.set;
+    }
+    let set: Set<string> | null = null;
+    try {
+      set = longhandsSetHere(node, scope);
+    } catch {
+      set = null;
+    }
+    this.studioPersisted = { key, node, set };
+    return set;
+  }
+
+  private studioPersisted: {
+    key: string;
+    node: Element;
+    set: Set<string> | null;
+  } | null = null;
+
+  /** Where Studio's marks look, or null when there is nothing to mark. */
+  private studioMarkScope(node: Element): MarkScope | null {
+    if (!this.studio) {
+      return null;
+    }
+    const breakpoint = this.studioBreakpoint?.(node) ?? null;
+    const state = this.editTarget.state ?? null;
+    if (!(state || breakpoint?.width)) {
+      return null;
+    }
+    return { breakpoint: breakpoint?.width ? breakpoint : null, state };
   }
 }
 

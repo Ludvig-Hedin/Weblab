@@ -5825,7 +5825,11 @@ export class AirshipApp {
     }
     this.studioFrame = new StudioFrame(this.studioHost(canvas));
     setClassNamedLayers(true);
-    this.panel.setStudio(true, (node) => this.studioHead(node));
+    this.panel.setStudio(
+      true,
+      (node) => this.studioHead(node),
+      (node) => this.studioBreakpointFor(node)
+    );
     this.panel.refresh();
     // Both panels docked at the approved widths; the frame owns placement.
     this.leftOpen = true;
@@ -5975,9 +5979,12 @@ export class AirshipApp {
   /** The approved block above the Style sections. */
   private studioHead(node: Element): HTMLElement | null {
     const width = this.frameWidthOf(node);
+    const breakpoint = this.studioBreakpointFor(node);
     return renderStudioHead({
       breakpointLabel: breakpointWord(width),
+      breakpointScoped: Boolean(breakpoint?.width),
       classes: this.studioClassInfo(node),
+      direction: this.studioDirection,
       onClassMenu: (anchor) => this.openStudioClassMenu(anchor),
       onScope: (scope) => {
         this.studioScope = scope;

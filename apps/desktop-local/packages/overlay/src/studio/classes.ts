@@ -40,7 +40,11 @@ const STATE_TO_STUDIO: Partial<Record<PseudoState, StudioState>> = {
 
 export interface StudioHeadDeps {
   breakpointLabel: string;
+  /** The frame's breakpoint is not the base: values can come from elsewhere. */
+  breakpointScoped?: boolean;
   classes: ClassInfo[];
+  /** Which screens a non-base breakpoint inherits from. */
+  direction?: "max" | "min" | null;
   onClassMenu: (anchor: HTMLElement) => void;
   onScope: (scope: "class" | "only") => void;
   onState: (state: PseudoState | undefined) => void;
@@ -156,7 +160,43 @@ export function renderStudioHead(deps: StudioHeadDeps): HTMLElement {
       ]),
     ])
   );
+  const legend = markLegend(deps);
+  if (legend) {
+    rows.push(
+      el("div", { class: cls("sh-legend") }, [
+        el("span", { class: cls("sh-dot-mark") }),
+        el("span", { text: legend }),
+      ])
+    );
+  }
   return el("div", { class: cls("sh") }, rows);
+}
+
+/**
+ * What the orange mark means, said once under "Edits go to". Shown only
+ * where some fields can be set here while others come from elsewhere.
+ */
+export function markLegend(
+  deps: Pick<
+    StudioHeadDeps,
+    "breakpointLabel" | "breakpointScoped" | "direction" | "state"
+  >
+): string | null {
+  const state = deps.state ? stateLabel(deps.state) : null;
+  const scoped = Boolean(deps.breakpointScoped);
+  if (!(state || scoped)) {
+    return null;
+  }
+  const here = [scoped ? deps.breakpointLabel : null, state]
+    .filter(Boolean)
+    .join(" · ");
+  const screens =
+    deps.direction === "min" ? "smaller screens" : "larger screens";
+  let from = "Default";
+  if (scoped) {
+    from = state ? `Default or ${screens}` : screens;
+  }
+  return `Orange fields are set for ${here}. The rest come from ${from}.`;
 }
 
 export interface ClassMenuDeps {
