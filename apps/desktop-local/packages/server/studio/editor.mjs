@@ -193,7 +193,7 @@ function legacyTarget(root, preview, target, context, files) {
   return [edit];
 }
 
-function prepareTarget(root, preview, target, direction, files) {
+function prepareTarget(root, preview, target, direction, files, classesBy) {
   const context = targetContext(root, preview, target, direction);
   if (!studioRoute(preview, target, target.changes[0])) {
     return legacyTarget(root, preview, target, context, files);
@@ -201,8 +201,9 @@ function prepareTarget(root, preview, target, direction, files) {
   const { current, line, selection, state } = context;
   const { element, file } = preview;
   const steps = [];
-  // Earlier one-offs in this save changed the element's class list.
-  let classes = files.get(file)?.classes ?? element.classes;
+  // Earlier one-offs in this save changed this element's class list.
+  const elementKey = `${file}:${line}:${element.tagName}:${element.classes.join(" ")}`;
+  let classes = classesBy.get(elementKey) ?? element.classes;
   for (const change of target.changes) {
     // Each change validates against the classes the earlier ones left.
     const pending = new Map(
@@ -224,11 +225,8 @@ function prepareTarget(root, preview, target, direction, files) {
       throw changedTarget();
     }
     classes = step.classes ?? classes;
-    files.set(step.file, {
-      after: step.after,
-      before: step.before,
-      ...(step.file === file && { classes }),
-    });
+    classesBy.set(elementKey, classes);
+    files.set(step.file, { after: step.after, before: step.before });
     steps.push(step);
   }
   return steps;
@@ -236,14 +234,36 @@ function prepareTarget(root, preview, target, direction, files) {
 
 // Every target of one save shares the selection receipt, so all of them
 // address the same element: Default and Hover edits, for example.
-function prepare(root, preview, targets, direction) {
-  if (!(preview && targets.length && targets.every((t) => t.changes.length))) {
+// A save can cover several selected elements; each target carries the
+// receipt id of its own selection. A single receipt serves every target.
+function previewFor(previews, target) {
+  return previews instanceof Map
+    ? previews.get(target.source?.studioPreview)
+    : previews;
+}
+
+function prepare(root, previews, targets, direction) {
+  if (
+    !(
+      targets.length &&
+      targets.every((t) => t.changes.length && previewFor(previews, t))
+    )
+  ) {
     throw new Error("This selection needs an agent.");
   }
   const files = new Map();
+  const classesBy = new Map();
   const effects = [];
   for (const target of targets) {
-    for (const step of prepareTarget(root, preview, target, direction, files)) {
+    const preview = previewFor(previews, target);
+    for (const step of prepareTarget(
+      root,
+      preview,
+      target,
+      direction,
+      files,
+      classesBy
+    )) {
       effects.push(step.effect);
     }
   }
@@ -400,9 +420,10 @@ export async function save(
   const root = realpathSync(project);
   const targets = request.visualChanges;
   const first = prepare(root, preview, targets, direction);
+  const primary = previewFor(preview, targets[0]);
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: A retry must observe a new quiet window.
-    await quietAll(root, first.changes, preview.file, signal);
+    await quietAll(root, first.changes, primary.file, signal);
     verifyRoot();
     const { changes, effect } = prepare(root, preview, targets, direction);
     if (existsSync(join(profile, "save-through-agent"))) {
@@ -420,7 +441,7 @@ export async function save(
       }
       throw err;
     }
-    return savedResult(ref, changes, effect, preview.file);
+    return savedResult(ref, changes, effect, primary.file);
   }
 }
 

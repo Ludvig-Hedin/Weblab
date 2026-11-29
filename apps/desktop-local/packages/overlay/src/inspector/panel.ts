@@ -1570,6 +1570,7 @@ export class DesignPanel {
     });
     this.deps.controller.drawOutline();
     this.notifyChanged();
+    this.syncSiblings(cssProperty);
     /*
      * A write is a change of *shape* for the CSS pane however ordinary it is for
      * everything else, because that pane renders its `element.style` block from
@@ -1767,6 +1768,65 @@ export class DesignPanel {
     this.renderBody();
     this.deps.controller.drawOutline();
     this.notifyChanged();
+    this.settleState(node, state);
+  }
+
+  /**
+   * Studio shows some properties twice (Rotation in Position and Rotate in
+   * Transforms, Clip content and Overflow). After an edit, the other controls
+   * for that property read it again once the change has landed (see
+   * `settleState` for why it takes two frames). The control being typed in is
+   * left alone.
+   */
+  private syncSiblings(property: string): void {
+    const node = this.selection?.node;
+    const shown = this.controls.filter((c) => c.properties?.includes(property));
+    // Only a property with two controls has a sibling to keep in step.
+    if (!(this.studio && node && shown.length > 1)) {
+      return;
+    }
+    const win = ownerWindow(node) ?? window;
+    win.requestAnimationFrame(() =>
+      win.requestAnimationFrame(() => {
+        if (this.selection?.node !== node) {
+          return;
+        }
+        const active = this.bodyEl.ownerDocument.activeElement;
+        for (const control of this.controls) {
+          if (
+            control.virtual ||
+            !control.properties?.includes(property) ||
+            (active && control.element.contains(active))
+          ) {
+            continue;
+          }
+          control.setValue(property, this.reseedValue(node, property));
+        }
+      })
+    );
+  }
+
+  /**
+   * Read the state's values again once they have landed.
+   *
+   * Canvas frames turn every style change into a 0.01ms transition (the
+   * motion freeze), so computed style read in the same tick as the state's
+   * previews still reports the previous state: Hover showed Default's values
+   * and Default then showed Hover's. Two frames later the change is done.
+   */
+  private settleState(node: Element, state: PseudoState | undefined): void {
+    const win = ownerWindow(node) ?? window;
+    win.requestAnimationFrame(() =>
+      win.requestAnimationFrame(() => {
+        if (
+          this.selection?.node === node &&
+          this.editTarget.state === state &&
+          !this.deps.history.isBatching
+        ) {
+          this.renderBody();
+        }
+      })
+    );
   }
 
   /**
@@ -3893,8 +3953,8 @@ export class DesignPanel {
     );
     if (this.studio && !vector) {
       this.bodyEl.append(
-        renderTransforms(this.ctx, node),
-        renderTransitions(this.ctx, node)
+        renderTransitions(this.ctx, node),
+        renderTransforms(this.ctx, node)
       );
     }
   }

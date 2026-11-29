@@ -97,7 +97,7 @@ function fixture(run) {
           noRootChange,
           new AbortController().signal
         );
-      await run({ read, saveEdits, undoResult, write });
+      await run({ profile, read, root, saveEdits, undoResult, write });
     } finally {
       rmSync(dir, { force: true, recursive: true });
     }
@@ -369,5 +369,48 @@ test(
       read(page),
       nested("card [grid-column:span_2_/_span_2] hover:[rotate:2deg]")
     );
+  })
+);
+
+test(
+  "one save covers edits on two selected elements",
+  fixture(async ({ read, root, profile, write }) => {
+    write(
+      page,
+      'export default function Page() { return <main className="card flex"><h1 className="title">Hi</h1></main>; }\n'
+    );
+    const card = { classes: ["card", "flex"], tagName: "main" };
+    const title = { classes: ["title"], tagName: "h1" };
+    const previews = new Map([
+      ["a", capture(root, page, 1, { element: card })],
+      ["b", capture(root, page, 1, { element: title })],
+    ]);
+    const result = await save(
+      root,
+      profile,
+      previews,
+      {
+        prompt: "",
+        visualChanges: [
+          {
+            changes: [change("cursor", "pointer")],
+            element: card,
+            source: { studioPreview: "a" },
+          },
+          {
+            changes: [change("rotate", "-2deg")],
+            element: title,
+            source: { studioPreview: "b" },
+            studioMode: "only-this-one",
+          },
+        ],
+      },
+      noRootChange,
+      new AbortController().signal,
+      randomUUID()
+    );
+    assert.deepEqual(result.diffs.map((d) => d.file).sort(), [css, page]);
+    assert.ok(read(css).includes("cursor: pointer"));
+    assert.ok(read(page).includes('className="title [rotate:-2deg]"'));
   })
 );

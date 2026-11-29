@@ -871,7 +871,15 @@ export class AirshipApp {
   /** Weblab Studio's approved editor frame, built when the daemon says Studio. */
   private studioFrame?: StudioFrame;
   /** Studio: "All N with this class" (class) or "Only this one". */
-  private studioScope: "class" | "only" = "class";
+  /**
+   * Studio: "All with this class" or "Only this one", per element. An edit
+   * keeps the choice made for its own element, and selecting another
+   * element shows that element's choice (the class by default).
+   */
+  private readonly studioScopes = new WeakMap<Element, "class" | "only">();
+  private studioScopeOf(node: Element | null): "class" | "only" {
+    return (node && this.studioScopes.get(node)) || "class";
+  }
   /** Studio: what the running save carries; see `studio/carry.ts`. */
   private studioSent: SentSnapshot | null = null;
   /** Studio: class usage across the project, from `studio:classes`. */
@@ -5499,8 +5507,16 @@ export class AirshipApp {
     return built
       ? studioTargetExtras(built, {
           breakpointFor: (node) => this.studioBreakpointFor(node),
-          nodeFor: () => this.selected?.node ?? null,
-          scope: this.studioScope,
+          // Each target is its own element, in its own frame: its breakpoint
+          // comes from that frame, not from whatever is selected now.
+          nodeFor: (i) => {
+            const id = built.visualChanges?.[i]?.source?.studioPreview;
+            const entry = this.changeSet
+              .entries()
+              .find((e) => id && e.source?.studioPreview === id);
+            return entry?.node ?? this.selected?.node ?? null;
+          },
+          scopeFor: (node) => this.studioScopeOf(node),
         })
       : null;
   }
@@ -5998,14 +6014,14 @@ export class AirshipApp {
       direction: this.studioDirection,
       onClassMenu: (anchor) => this.openStudioClassMenu(anchor),
       onScope: (scope) => {
-        this.studioScope = scope;
+        this.studioScopes.set(node, scope);
         this.panel.rebuild();
       },
       onState: (state) => {
         this.panel.setEditState(state);
         this.studioFrame?.schedule();
       },
-      scope: this.studioScope,
+      scope: this.studioScopeOf(node),
       state: this.panel.editState,
     });
   }

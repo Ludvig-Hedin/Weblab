@@ -25,7 +25,9 @@ export const TRANSITION_PROPERTIES: readonly {
 }[] = [
   { label: "All properties", value: "all" },
   { label: "Opacity", value: "opacity" },
-  { label: "Transform", value: "transform" },
+  // `transform` here is the Skew row: Move, Scale and Rotate write their
+  // own properties and have their own entries.
+  { label: "Skew", value: "transform" },
   { label: "Move", value: "translate" },
   { label: "Scale", value: "scale" },
   { label: "Rotate", value: "rotate" },

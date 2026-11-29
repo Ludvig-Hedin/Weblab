@@ -292,7 +292,7 @@ export function studioTargetExtras(
   opts: {
     breakpointFor: (node: Element | null) => StudioBreakpoint | null;
     nodeFor: (index: number) => Element | null;
-    scope: "class" | "only";
+    scopeFor: (node: Element | null) => "class" | "only";
   }
 ): CreateJobRequest {
   const targets = request.visualChanges;
@@ -303,7 +303,8 @@ export function studioTargetExtras(
     ...request,
     visualChanges: targets.map((target, i) => {
       const next = { ...target };
-      const bp = opts.breakpointFor(opts.nodeFor(i));
+      const node = opts.nodeFor(i);
+      const bp = opts.breakpointFor(node);
       if (bp && bp.width > 0) {
         next.breakpoint = bp;
       }
@@ -313,7 +314,7 @@ export function studioTargetExtras(
         next.state = mapped;
       }
       const hasClass = target.element.classes?.some((c) => !c.startsWith("__"));
-      if (hasClass && opts.scope === "only") {
+      if (hasClass && opts.scopeFor(node) === "only") {
         next.studioMode = "only-this-one";
       }
       return next;

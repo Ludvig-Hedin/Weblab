@@ -230,7 +230,17 @@ export async function loadStudio(root: string, verify: () => void) {
         request.studioClass && "source" in request.studioClass
           ? request.studioClass.source.studioPreview
           : request.visualChanges?.[0]?.source?.studioPreview;
-      const receipt = key && cache.get(client)?.get(key);
+      const receipts = cache.get(client);
+      // Edits on several elements: each target names its own selection.
+      const keys = [
+        ...new Set(
+          (request.visualChanges ?? []).map((t) => t.source?.studioPreview)
+        ),
+      ];
+      const receipt =
+        keys.length > 1
+          ? new Map(keys.map((id) => [id, id && receipts?.get(id)]))
+          : key && receipts?.get(key);
       return engine.save(
         root,
         profile,
