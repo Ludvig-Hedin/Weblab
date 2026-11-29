@@ -439,10 +439,17 @@ function transitionRow(
   onDispose: (fn: () => void) => void,
   gestures?: Gestures
 ): HTMLElement {
+  // One live copy: each field edits it, so a later field never writes back
+  // the value an earlier field just replaced.
+  let current = row;
+  const edit = (patch: Partial<TransitionRow>): void => {
+    current = { ...current, ...patch };
+    onEdit(current);
+  };
   const property = createSelect(
     withOption(TRANSITION_PROPERTY, row.property),
     row.property,
-    (_p, value) => onEdit({ ...row, property: value })
+    (_p, value) => edit({ property: value })
   );
   const duration = createNumField(
     {
@@ -461,7 +468,7 @@ function transitionRow(
         ? Number.parseFloat(value)
         : Number.parseFloat(value) * (value.endsWith("s") ? 1000 : 1);
       if (!Number.isNaN(ms)) {
-        onEdit({ ...row, duration: `${Math.max(0, Math.round(ms))}ms` });
+        edit({ duration: `${Math.max(0, Math.round(ms))}ms` });
       }
     },
     gestures
@@ -470,7 +477,7 @@ function transitionRow(
   const easing = createSelect(
     withOption(TRANSITION_EASING, row.easing),
     row.easing,
-    (_p, value) => onEdit({ ...row, easing: value })
+    (_p, value) => edit({ easing: value })
   );
   const head = el("div", { class: cls("filter-shadow-head") }, [
     property.element,

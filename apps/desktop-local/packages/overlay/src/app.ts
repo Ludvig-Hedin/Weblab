@@ -124,6 +124,12 @@ import {
 import { type StructureRecord, StructureSet } from "./structure-set";
 import type { StudioCanvas } from "./studio/canvas-api";
 import {
+  changesSince,
+  restoreLater,
+  type SentSnapshot,
+  snapshotSent,
+} from "./studio/carry";
+import {
   breakpointWord,
   type ClassInfo,
   ownClasses,
@@ -866,6 +872,8 @@ export class AirshipApp {
   private studioFrame?: StudioFrame;
   /** Studio: "All N with this class" (class) or "Only this one". */
   private studioScope: "class" | "only" = "class";
+  /** Studio: what the running save carries; see `studio/carry.ts`. */
+  private studioSent: SentSnapshot | null = null;
   /** Studio: class usage across the project, from `studio:classes`. */
   private studioClasses = new Map<string, number>();
   /** Studio: which way the project's breakpoints cascade. */
@@ -5421,6 +5429,9 @@ export class AirshipApp {
     const target = request.visualChanges?.[0];
     const picked = this.selected;
     this.studioSaveCheck = undefined;
+    // Studio: remember what this save carries, so edits made while it runs
+    // survive the clear that follows it.
+    this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
     if (picked && target) {
       this.prepareStudioSave(picked, target);
     }
@@ -6484,8 +6495,13 @@ export class AirshipApp {
   /** After a visual apply lands in code, drop the inline previews so the
    * HMR-updated DOM (the real code) is what's shown. */
   private reconcileVisual(bundle: JobDiffBundle): void {
+    const later = this.studioSent
+      ? changesSince(this.changeSet, this.studioSent)
+      : [];
+    this.studioSent = null;
     this.changeSet.clearPreviews();
     this.changeSet.clear();
+    restoreLater(this.changeSet, later);
     // The drag reposition was a live preview; the agent's source edit + HMR now
     // own the real DOM, so just drop tracking (don't restore the old position).
     this.moveSet.clear();
