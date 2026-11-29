@@ -3669,7 +3669,14 @@ export class DesignPanel {
       // collapse the section on their way through.
       const bar = el("div", {
         class: cls("sect-actions"),
-        onClick: (e: Event) => e.stopPropagation(),
+        onClick: (e: Event) => {
+          e.stopPropagation();
+          // Studio: a `+` on a folded section unfolds it, so the row it
+          // just added is in view rather than added out of sight.
+          if (this.studio && !open && this.collapsed.has(id)) {
+            setOpen(true);
+          }
+        },
       });
       bar.append(...opts.actions);
       header.append(bar);

@@ -67,8 +67,13 @@ function fixture(run) {
       git("init");
       git("add", "package.json", "app");
       git("commit", "-m", "Fixture");
-      const saveEdits = (classes, targets, direction = "min") => {
-        const element = { classes, tagName: "main" };
+      const saveEdits = (
+        classes,
+        targets,
+        direction = "min",
+        tagName = "main"
+      ) => {
+        const element = { classes, tagName };
         return save(
           root,
           profile,
@@ -116,6 +121,28 @@ test(
     assert.equal(read(page), markup("card flex"));
     await undoResult(result);
     assert.equal(read(css), baseCss);
+  })
+);
+
+test(
+  "a Studio template tsconfig without paths still finds the class rule",
+  fixture(async ({ read, saveEdits, write }) => {
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { jsx: "preserve", module: "esnext", strict: false },
+        include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"],
+      })
+    );
+    const result = await saveEdits(
+      ["card", "flex"],
+      [{ changes: [change("cursor", "pointer")] }]
+    );
+    assert.deepEqual(
+      result.diffs.map((d) => d.file),
+      [css]
+    );
+    assert.ok(read(css).includes("cursor: pointer"));
   })
 );
 
@@ -312,6 +339,35 @@ test(
         [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
       ),
       dynamicReason
+    );
+  })
+);
+
+test(
+  "Only this one finds the right element among same-tag siblings on a line",
+  fixture(async ({ read, saveEdits, write }) => {
+    const nested = (outer) =>
+      `export default function Page() { return <div className="${outer}"><div className="card-title">Lumen</div></div>; }\n`;
+    write(page, nested("card"));
+    await saveEdits(
+      ["card"],
+      [
+        {
+          changes: [change("grid-column", "span 2 / span 2")],
+          studioMode: "only-this-one",
+        },
+        {
+          changes: [change("rotate", "2deg")],
+          state: "hover",
+          studioMode: "only-this-one",
+        },
+      ],
+      "min",
+      "div"
+    );
+    assert.equal(
+      read(page),
+      nested("card [grid-column:span_2_/_span_2] hover:[rotate:2deg]")
     );
   })
 );

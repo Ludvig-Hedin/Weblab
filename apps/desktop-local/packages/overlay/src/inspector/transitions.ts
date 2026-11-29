@@ -46,7 +46,7 @@ export const TRANSITION_EASINGS: readonly { label: string; value: string }[] = [
   { label: "Ease in and out", value: "ease-in-out" },
 ];
 
-const TIME = /^(-?\d*\.?\d+)(ms|s)$/i;
+const TIME = /^(-?\d*\.?\d+(?:e[+-]?\d+)?)(ms|s)$/i;
 const EASING_WORDS = new Set([
   "ease",
   "linear",

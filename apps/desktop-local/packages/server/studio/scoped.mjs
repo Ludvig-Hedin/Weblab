@@ -66,6 +66,14 @@ function hasWebflowCurrent(inventory) {
   );
 }
 
+const missingAttribute = /^ className="(.*)"$/;
+const classWord = /\S+/g;
+
+function patchedClasses(text) {
+  const inner = missingAttribute.exec(text)?.[1] ?? text;
+  return [...inner.matchAll(classWord)].map(([word]) => word);
+}
+
 // A Tailwind one-off on the element itself, for "Only this one" and for an
 // element no class rule covers.
 function oneOffEdit(root, preview, target, change, context) {
@@ -102,6 +110,9 @@ function oneOffEdit(root, preview, target, change, context) {
   return {
     after: edit.after,
     before: context.original,
+    // The element's classes after this one-off, so the next change in the
+    // same save can find it again among same-tag siblings on its line.
+    classes: edit.patch ? patchedClasses(edit.patch.text) : element.classes,
     effect: withFreshness({}, false),
     file,
   };

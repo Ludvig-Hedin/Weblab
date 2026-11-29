@@ -8,7 +8,6 @@ import { quiet, RevisionChanged, readSource, replaceBatch } from "./files.mjs";
 import {
   displayEffect,
   elementTarget,
-  literalClasses,
   planClass,
   planDisplay,
   rebasedLine,
@@ -202,12 +201,10 @@ function prepareTarget(root, preview, target, direction, files) {
   const { current, line, selection, state } = context;
   const { element, file } = preview;
   const steps = [];
+  // Earlier one-offs in this save changed the element's class list.
+  let classes = files.get(file)?.classes ?? element.classes;
   for (const change of target.changes) {
     // Each change validates against the classes the earlier ones left.
-    const jsx = files.get(file)?.after;
-    const classes = jsx
-      ? literalClasses(jsx, { line, tagName: element.tagName })
-      : element.classes;
     const pending = new Map(
       [...files].map(([name, entry]) => [name, entry.after])
     );
@@ -226,7 +223,12 @@ function prepareTarget(root, preview, target, direction, files) {
     if (known !== step.before) {
       throw changedTarget();
     }
-    files.set(step.file, { after: step.after, before: step.before });
+    classes = step.classes ?? classes;
+    files.set(step.file, {
+      after: step.after,
+      before: step.before,
+      ...(step.file === file && { classes }),
+    });
     steps.push(step);
   }
   return steps;
@@ -250,7 +252,7 @@ function prepare(root, preview, targets, direction) {
   return {
     changes: [...files]
       .filter(([, entry]) => entry.before !== entry.after)
-      .map(([file, entry]) => ({ ...entry, file })),
+      .map(([file, { after, before }]) => ({ after, before, file })),
     effect,
   };
 }

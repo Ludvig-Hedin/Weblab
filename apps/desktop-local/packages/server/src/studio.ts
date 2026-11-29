@@ -83,6 +83,23 @@ function studioFrames(projectId = "", widths = "") {
   }
 }
 
+/**
+ * The selected element's source file and line. A Next.js server component
+ * reports its compiled webpack module (`/(rsc)/./app/page.tsx`, line 86),
+ * which is not a file on disk; then the element is found by its tag,
+ * classes and text instead. The engine still verifies the exact opening
+ * element and its static classes at that line before it writes anything.
+ */
+function studioSource(root: string, msg: Preview) {
+  const reported = resolveServerSource(root, { source: msg.source });
+  if (reported?.file && existsSync(join(root, reported.file))) {
+    return reported;
+  }
+  return msg.element
+    ? resolveServerSource(root, { element: msg.element })
+    : reported;
+}
+
 export function studioBreakpoint(
   direction: StudioDirection,
   frameWidth: number
@@ -121,7 +138,7 @@ export async function loadStudio(root: string, verify: () => void) {
       if (!(engine && id && msg.source.line)) {
         return;
       }
-      const source = resolveServerSource(root, { source: msg.source });
+      const source = studioSource(root, msg);
       if (!source?.line) {
         return;
       }

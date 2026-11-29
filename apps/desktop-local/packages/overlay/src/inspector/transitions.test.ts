@@ -88,3 +88,28 @@ describe("transition helpers", () => {
     expect(blankTransition(["all", "opacity"]).property).toBe("transform");
   });
 });
+
+describe("computed time spellings", () => {
+  it("reads exponent times as milliseconds", () => {
+    expect(toMs("1e-05s")).toBe(0);
+    expect(parseTransitions("all 1e-05s ease 0s")).toEqual([]);
+  });
+});
+
+describe("composeTransition", () => {
+  it("zips the four longhands into one value the rows can read", async () => {
+    const { composeTransition } = await import("./sections/studio-style");
+    const css = composeTransition({
+      "transition-delay": "0s",
+      "transition-duration": "0.3s, 150ms",
+      "transition-property": "transform, opacity",
+      "transition-timing-function": "ease-out",
+    });
+    expect(css).toBe("transform 0.3s ease-out 0s, opacity 150ms ease-out 0s");
+    expect(parseTransitions(css)?.map((r) => r.duration)).toEqual([
+      "300ms",
+      "150ms",
+    ]);
+    expect(composeTransition({})).toBe("");
+  });
+});

@@ -14,6 +14,8 @@ import { createNumField } from "../controls/num-field";
 import { createRowList, type RowListHandle } from "../controls/row-list";
 import { createSelect } from "../controls/select";
 import type { Gestures } from "../controls/types";
+import { matchedRules } from "../css-rules";
+import { splitTop } from "../css-value";
 import type { Descriptor } from "../descriptors";
 import { declaredValue } from "../sizing";
 import { readValue } from "../style-model";
@@ -99,6 +101,27 @@ const CURSOR = select(
   "auto"
 );
 
+/** A registered select without its own label row; the lane labels it. */
+function plainSelect(
+  ctx: SectionContext,
+  node: Element,
+  descriptor: Descriptor
+): HTMLElement {
+  const value = (): string =>
+    readValue(node, descriptor.cssProperty) || descriptor.defaultValue;
+  const control = createSelect(
+    withOption(descriptor, value()),
+    value(),
+    (p, v) => ctx.onChange(p, v)
+  );
+  ctx.register({
+    element: control.element,
+    properties: [descriptor.cssProperty],
+    setValue: (property, next) => control.setValue(property, next),
+  });
+  return control.element;
+}
+
 /** Overflow and Cursor side by side, for the Appearance section. */
 export function renderOverflowCursor(
   ctx: SectionContext,
@@ -106,8 +129,8 @@ export function renderOverflowCursor(
 ): HTMLElement {
   const lane = el("div", { class: cls("lane") });
   lane.append(
-    labelled("Overflow", ctx.fieldCell(OVERFLOW, node)),
-    labelled("Cursor", ctx.fieldCell(CURSOR, node))
+    labelled("Overflow", plainSelect(ctx, node, OVERFLOW)),
+    labelled("Cursor", plainSelect(ctx, node, CURSOR))
   );
   return lane;
 }
@@ -458,13 +481,86 @@ function transitionRow(
   ]);
 }
 
+const TRANSITION_LONGHANDS = [
+  "transition-property",
+  "transition-duration",
+  "transition-timing-function",
+  "transition-delay",
+] as const;
+
+/** The editor's own motion freeze in canvas frames: never page styling. */
+function isMotionFreeze(rule: {
+  decls: { important: boolean }[];
+  selector: string;
+}) {
+  return (
+    rule.selector.trim().startsWith("*") &&
+    rule.selector.includes("::before") &&
+    rule.decls.every((decl) => decl.important)
+  );
+}
+
+/** One `transition` value from its four comma-separated longhands. */
+export function composeTransition(
+  parts: Partial<Record<(typeof TRANSITION_LONGHANDS)[number], string>>
+): string {
+  const list = (value?: string): string[] => (value ? splitTop(value) : []);
+  const properties = list(parts["transition-property"]);
+  const durations = list(parts["transition-duration"]);
+  const easings = list(parts["transition-timing-function"]);
+  const delays = list(parts["transition-delay"]);
+  if (!(properties.length && durations.length)) {
+    return "";
+  }
+  return properties
+    .map((property, i) =>
+      [
+        property,
+        durations[i % durations.length],
+        easings.length ? easings[i % easings.length] : "ease",
+        delays.length ? delays[i % delays.length] : "0s",
+      ].join(" ")
+    )
+    .join(", ");
+}
+
+/**
+ * The transition as written. Canvas frames freeze motion with an
+ * `!important` editor rule, so computed style always reads zero there. An
+ * unsaved edit is on the element's own style; a saved one is the winning
+ * page rule once the freeze is set aside.
+ */
+function authoredTransition(node: Element): string {
+  const inline = (node as HTMLElement).style?.getPropertyValue("transition");
+  if (inline) {
+    return inline.trim();
+  }
+  const parts: Partial<Record<(typeof TRANSITION_LONGHANDS)[number], string>> =
+    {};
+  for (const rule of matchedRules(node).rules) {
+    if (isMotionFreeze(rule)) {
+      continue;
+    }
+    for (const decl of rule.decls) {
+      // The winning rule may say it in one word.
+      if (decl.property === "transition" && !Object.keys(parts).length) {
+        return decl.value.trim();
+      }
+      const name = decl.property as (typeof TRANSITION_LONGHANDS)[number];
+      if (TRANSITION_LONGHANDS.includes(name) && !(name in parts)) {
+        parts[name] = decl.value;
+      }
+    }
+  }
+  return composeTransition(parts);
+}
+
 export function renderTransitions(
   ctx: SectionContext,
   node: Element
 ): HTMLElement {
   const body = el("div", { class: cls("sect-body") });
-  const authored =
-    declaredValue(node, "transition") || readValue(node, "transition");
+  const authored = authoredTransition(node);
   const rows = parseTransitions(authored);
   if (rows === null) {
     const raw = el("span", { class: cls("filter-raw"), text: authored });
@@ -489,7 +585,13 @@ export function renderTransitions(
     authored,
     ctx.onChange
   );
-  ctx.register(list);
+  // Re-seeds hand every control its computed value, which the motion
+  // freeze zeroes here; the list re-reads what is written instead.
+  ctx.register({
+    element: list.element,
+    properties: ["transition"],
+    setValue: (property) => list.setValue(property, authoredTransition(node)),
+  });
   body.append(list.element);
   const add = ctx.headerAction("plus", "Add transition", () => list.add());
   return ctx.section("studio-transitions", "Transitions", body, {
