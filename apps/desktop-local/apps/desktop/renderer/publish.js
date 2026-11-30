@@ -1288,6 +1288,9 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       .join("")}</ul>`;
   }
 
+  const showFilesLabel = (count) =>
+    count === 1 ? "Show the file" : `Show all ${count} files`;
+
   /** "What changed since the live version", with the before/after view. */
   function changesHtml() {
     const c = golive.changes;
@@ -1306,9 +1309,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       : "";
     const toggle = button(
       "toggle-files",
-      golive.showFiles
-        ? "Hide files"
-        : `Show all ${plural(c.files.length, "file", "files")}`,
+      golive.showFiles ? "Hide files" : showFilesLabel(c.files.length),
       "",
       `aria-expanded="${golive.showFiles}"`
     );
