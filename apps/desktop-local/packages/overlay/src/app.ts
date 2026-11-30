@@ -149,6 +149,7 @@ import {
   type StudioRightTab,
   TOP_H,
 } from "./studio/frame";
+import { ScopeStamps, splitByScope } from "./studio/scope-stamps";
 import {
   loadStudioContext,
   observeStudioSelection,
@@ -877,6 +878,8 @@ export class AirshipApp {
    * element shows that element's choice (the class by default).
    */
   private readonly studioScopes = new WeakMap<Element, "class" | "only">();
+  /** Studio: the scope each pending edit was made in. */
+  private readonly studioStamps = new ScopeStamps();
   private studioScopeOf(node: Element | null): "class" | "only" {
     return (node && this.studioScopes.get(node)) || "class";
   }
@@ -4916,6 +4919,11 @@ export class AirshipApp {
    * control being used. The bar's Save button carries the count.
    */
   private onVisualChanged(): void {
+    if (this.studioFrame) {
+      this.studioStamps.stamp(this.changeSet, (node) =>
+        this.studioScopeOf(node)
+      );
+    }
     this.renderComposerChips();
     this.syncApplyGroup();
     this.studioFrame?.schedule();
@@ -5504,21 +5512,28 @@ export class AirshipApp {
         studioClass,
       } as CreateJobRequest;
     }
-    return built
-      ? studioTargetExtras(built, {
-          breakpointFor: (node) => this.studioBreakpointFor(node),
-          // Each target is its own element, in its own frame: its breakpoint
-          // comes from that frame, not from whatever is selected now.
-          nodeFor: (i) => {
-            const id = built.visualChanges?.[i]?.source?.studioPreview;
-            const entry = this.changeSet
-              .entries()
-              .find((e) => id && e.source?.studioPreview === id);
-            return entry?.node ?? this.selected?.node ?? null;
-          },
-          scopeFor: (node) => this.studioScopeOf(node),
-        })
-      : null;
+    if (!built) {
+      return null;
+    }
+    // Each target is its own element, in its own frame: its breakpoint
+    // comes from that frame, not from whatever is selected now.
+    const nodeFor = (i: number): Element | null => {
+      const id = built.visualChanges?.[i]?.source?.studioPreview;
+      const entry = this.changeSet
+        .entries()
+        .find((e) => id && e.source?.studioPreview === id);
+      return entry?.node ?? this.selected?.node ?? null;
+    };
+    const scoped = studioTargetExtras(built, {
+      breakpointFor: (node) => this.studioBreakpointFor(node),
+      nodeFor,
+      scopeFor: (node) => this.studioScopeOf(node),
+    });
+    return splitByScope(scoped, nodeFor, (node, change) =>
+      node
+        ? this.studioStamps.scopeOf(node, change, this.studioScopeOf(node))
+        : "class"
+    );
   }
 
   private buildBaseRequest(): CreateJobRequest | null {

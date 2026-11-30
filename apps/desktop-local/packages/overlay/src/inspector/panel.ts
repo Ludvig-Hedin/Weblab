@@ -94,6 +94,7 @@ import { labelled } from "./sections/row";
 import { renderScopeRow } from "./sections/scope";
 import { renderStroke } from "./sections/stroke";
 import {
+  forgetAddedTransforms,
   parentIsGrid,
   renderGridChild,
   renderOverflowCursor,
@@ -711,6 +712,9 @@ export class DesignPanel {
   // -- Public API ------------------------------------------------------------
 
   setSelection(selection: Selection | null): void {
+    if (this.studio && selection?.node !== this.selection?.node) {
+      forgetAddedTransforms(null);
+    }
     // A selection moving out from under a live edit has to commit it first. The
     // picker's click path already does, but the layers tree, an undo, a discard
     // and every programmatic select reach here without going through it. No
@@ -796,7 +800,11 @@ export class DesignPanel {
   refresh(): void {
     const reshaped =
       this.selection && this.shapeKey(this.selection.node) !== this.shape;
-    if (reshaped || this.tab === "css") {
+    // An undo or a reload shows only what the CSS sets, so a Transforms
+    // row that was added but never set goes away.
+    const forgot =
+      this.studio && forgetAddedTransforms(this.selection?.node ?? null);
+    if (reshaped || forgot || this.tab === "css") {
       this.renderBody();
     } else {
       this.reseed();

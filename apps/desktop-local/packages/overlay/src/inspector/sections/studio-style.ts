@@ -152,7 +152,18 @@ const TRANSFORM_KINDS: readonly {
 ];
 
 /** Rows the user added this session that still hold their default value. */
-const addedTransforms = new WeakMap<Element, Set<TransformKind>>();
+let addedTransforms = new WeakMap<Element, Set<TransformKind>>();
+
+/**
+ * Drop rows that were added but never given a value. They belong to the
+ * moment they were added in: after an undo, a save or a new selection the
+ * section shows only what the CSS sets. Returns whether `node` had any.
+ */
+export function forgetAddedTransforms(node: Element | null): boolean {
+  const had = Boolean(node && addedTransforms.get(node)?.size);
+  addedTransforms = new WeakMap();
+  return had;
+}
 
 function authoredTransform(node: Element): string {
   return declaredValue(node, "transform") || "";
