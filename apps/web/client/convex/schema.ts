@@ -3,6 +3,7 @@ import { v } from 'convex/values';
 import { cloudEditorTables } from './cloudEditorSchema';
 import { sanityBlogTables } from './cmsSanityBlogSchema';
 import { nativeReleaseTables } from './nativeReleasesSchema';
+import { siteFormTables } from './siteFormsSchema';
 
 import {
     vAgentType,
@@ -113,6 +114,7 @@ export default defineSchema({
     ...cloudEditorTables,
     ...sanityBlogTables,
     ...nativeReleaseTables,
+    ...siteFormTables,
     // -------------------------------------------------------------------------
     // Users + settings + auth-derived data
     // -------------------------------------------------------------------------

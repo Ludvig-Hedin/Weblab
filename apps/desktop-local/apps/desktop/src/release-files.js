@@ -187,6 +187,16 @@ function sourceHash(root) {
   return fingerprint(sourceFiles(root));
 }
 
+/** Each released file's content hash, by path. What "what changed" compares. */
+function manifestOf(files) {
+  return Object.fromEntries(files.map((file) => [file.name, file.hash]));
+}
+
+function sourceManifest(root) {
+  const files = sourceFiles(root);
+  return { manifest: manifestOf(files), sourceHash: fingerprint(files) };
+}
+
 function releaseLink(link) {
   if (
     !link ||
@@ -253,11 +263,16 @@ function freezeSource(root, link) {
         "The source changed while preparing the release. Try again after saving."
       );
     }
-    return { cleanup, directory, sourceHash: source };
+    return {
+      cleanup,
+      directory,
+      manifest: manifestOf(files),
+      sourceHash: source,
+    };
   } catch (error) {
     cleanup();
     throw error;
   }
 }
 
-module.exports = { freezeSource, sourceHash };
+module.exports = { freezeSource, sourceHash, sourceManifest };

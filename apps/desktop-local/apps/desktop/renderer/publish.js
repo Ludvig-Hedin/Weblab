@@ -10,8 +10,12 @@
 // Loaded after app.js and uses its `show`, `currentSite` and
 // `startGitHubSignIn`. Wrapped so its names never meet app.js's.
 
+const PUB_EMAIL_LIKE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
+
 (() => {
   const host = window.weblab;
+  const STUDIO = Boolean(host.studio);
   const byId = (id) => document.getElementById(id);
 
   const ICON = {
@@ -240,6 +244,7 @@
     }
     panel.hidden = false;
     panel.classList.toggle("narrow", name === "branch");
+    panel.classList.toggle("wide", STUDIO && name === "deploy");
     panel.setAttribute(
       "aria-label",
       { branch: "Branches", deploy: "Publish", upload: "Upload" }[name]
@@ -253,7 +258,10 @@
     const anchor =
       { branch: chip, deploy: deployButton }[state.open] || uploadButton;
     const box = anchor.getBoundingClientRect();
-    const width = state.open === "branch" ? 340 : 420;
+    let width = state.open === "branch" ? 340 : 420;
+    if (STUDIO && state.open === "deploy") {
+      width = 440;
+    }
     const left = Math.min(
       Math.max(8, state.open === "branch" ? box.left : box.right - width),
       window.innerWidth - width - 8
@@ -759,6 +767,9 @@
       }
       d.phase = d.status.connected ? "pick" : "connect";
       refresh();
+      if (STUDIO) {
+        openTab(golive.tab);
+      }
     } catch (error) {
       if (currentSite?.id !== siteId) {
         return;
@@ -780,7 +791,23 @@
     ["online", "Checking the built version"],
   ];
 
+  /** Studio adds the Publish / Forms / Domain tabs around the publish steps. */
   function deployHtml() {
+    if (!STUDIO || state.deploy.phase === "loading") {
+      return publishHtml();
+    }
+    let body = publishHtml();
+    if (golive.tab === "forms") {
+      body = formsHtml();
+    } else if (golive.tab === "domain") {
+      body = state.deploy.status?.connected
+        ? domainHtml()
+        : head("Custom domain", "Connect Vercel on the Publish tab first.");
+    }
+    return tabsHtml() + body;
+  }
+
+  function publishHtml() {
     const d = state.deploy;
     switch (d.phase) {
       case "loading":
@@ -797,6 +824,8 @@
         return `${head(d.operation || "Checking release")}<div class="pub-body">${steps(DEPLOY_STEPS, d.step)}<span class="pub-faint">Keep this window open until the result is confirmed.</span></div>`;
       case "restore":
         return `${head("Restore the previous live version?", "Visitors will see the previous published version. Your local files stay as they are.")}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-restore", "Restore previous live version", "primary")}</div>`;
+      case "restore-version":
+        return `${head("Make this version live again?", `Visitors will see the version published ${esc(when(golive.restoreAt))}. Your files on this Mac stay as they are.`)}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-restore-version", "Restore this version", "primary")}</div>`;
       case "abandon-build":
         return `${head("Discard this build attempt?", "Weblab will check that Vercel has no matching build and the live site has not changed. A late build may still finish, but Weblab will not publish it. You can then try a new build.")}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-abandon-build", "Check and discard attempt", "primary")}</div>`;
       case "fail":
@@ -812,6 +841,24 @@
     }
     const opened = state.deploy.opened.has(entry.id);
     return `<div class="pub-head"><h2>${esc(title)}</h2><span class="pub-faint">${esc(entry.url)}</span></div><div class="pub-body">${entry.reviewed ? `<span class="pub-faint">You checked this version.</span>` : `<span class="pub-faint">Open the link. Check text, fonts, links and mobile layout.</span>`}<div>${button("open-release", `${ICON.open}Open version`, "", `data-id="${esc(entry.id)}"`)}${entry.reviewed ? "" : button("review", "I checked this version", "solid", `data-id="${esc(entry.id)}" ${opened ? "" : "disabled"}`)}</div></div>`;
+  }
+
+  /** Public Weblab: one restore button. Studio: review and publish list. */
+  function pickExtras(release) {
+    if (STUDIO) {
+      return {
+        history: historyHtml(),
+        live: "",
+        review: `${liveHtml()}${changesHtml()}`,
+      };
+    }
+    const restore = release.live?.previousId
+      ? button("restore", "Restore previous live version")
+      : "";
+    const live = release.live?.url
+      ? `<div class="pub-body"><span class="pub-faint">Current live version: ${esc(release.live.url)}</span>${restore}</div>`
+      : "";
+    return { history: "", live, review: "" };
   }
 
   function pickHtml() {
@@ -844,13 +891,8 @@
       "primary",
       release.candidate?.reviewed ? "" : "disabled"
     );
-    const restore = release.live?.previousId
-      ? button("restore", "Restore previous live version")
-      : "";
-    const live = release.live?.url
-      ? `<div class="pub-body"><span class="pub-faint">Current live version: ${esc(release.live.url)}</span>${restore}</div>`
-      : "";
-    return `${head("Publish your site", "Build and review each version before changing the public site.")}${notice}<div class="pub-body">${test}<span class="pub-faint">Builds saved design changes on this Mac. Publish text drafts first. GitHub is not changed.</span></div>${releaseReview(release.preview, "1. Check the test version")}<div class="pub-body">${prepare}<span class="pub-faint">Builds with live settings. Your public address does not change yet.</span></div>${releaseReview(release.candidate, "2. Check the prepared live version")}<div class="pub-foot">${publish}</div>${live}<div class="pub-body"><span class="pub-faint">Changed something after review? Make and check a new test link.</span></div>`;
+    const { history, live, review } = pickExtras(release);
+    return `${head("Publish your site", "Build and review each version before changing the public site.")}${notice}${review}<div class="pub-body">${test}<span class="pub-faint">Builds saved design changes on this Mac. Publish text drafts first. GitHub is not changed.</span></div>${releaseReview(release.preview, "1. Check the test version")}<div class="pub-body">${prepare}<span class="pub-faint">Builds with live settings. Your public address does not change yet.</span></div>${releaseReview(release.candidate, "2. Check the prepared live version")}<div class="pub-foot">${publish}</div>${live}<div class="pub-body"><span class="pub-faint">Changed something after review? Make and check a new test link.</span></div>${history}`;
   }
 
   function keysHtml() {
@@ -901,6 +943,9 @@
       }
       Object.assign(d, { notice, phase: "pick", result, status });
       state.deployDot = "ok";
+      if (STUDIO) {
+        loadChanges();
+      }
     } catch (error) {
       if (currentSite?.id !== siteId) {
         return;
@@ -999,6 +1044,12 @@
         "Restoring the previous live version",
         () => host.deploy.rollback(),
         "The previous live version is restored."
+      ),
+    "confirm-restore-version": () =>
+      releaseAction(
+        "Restoring that version",
+        () => host.deploy.restore(golive.restoreId),
+        "That version is live again."
       ),
     login: async () => {
       const d = state.deploy;
@@ -1117,6 +1168,616 @@
       paintDeploy();
     }
   });
+
+  // ---- Go live (Weblab Studio): review, publish list, forms, domain --------
+  //
+  // Studio's Publish panel gets three tabs. Publish keeps the review steps
+  // above and adds what changed since the live version (pages, files and a
+  // before/after picture) and the list of earlier publishes with Restore.
+  // Forms sends the site's Form blocks to an email address. Domain connects
+  // the client's own domain. Public Weblab keeps the single Publish view.
+
+  const golive = {
+    changes: null,
+    changesError: "",
+    domain: { busy: "", error: "", input: "", removing: "", status: null },
+    forms: {
+      busy: "",
+      editing: false,
+      email: "",
+      error: "",
+      notice: "",
+      status: null,
+    },
+    restoreId: "",
+    shot: { data: null, error: "", loading: false, route: "/", side: "after" },
+    showFiles: false,
+    tab: "publish",
+  };
+
+  const TABS = [
+    ["publish", "Publish"],
+    ["forms", "Forms"],
+    ["domain", "Domain"],
+  ];
+
+  function tabsHtml() {
+    return `<div class="pub-tabs" role="tablist" aria-label="Publish">${TABS.map(
+      ([key, label]) =>
+        `<button type="button" role="tab" class="pub-tab" data-act="tab" data-tab="${key}" data-focus-key="tab:${key}" aria-selected="${golive.tab === key}">${label}</button>`
+    ).join("")}</div>`;
+  }
+
+  const STATUS_WORD = { added: "New", changed: "Changed", removed: "Removed" };
+
+  function when(value) {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) {
+      return "";
+    }
+    const today = new Date().toDateString() === date.toDateString();
+    const time = date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return today
+      ? `Today ${time}`
+      : `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+  }
+
+  /** The heading and first line of the review, by how much is known. */
+  function changesIntro(c) {
+    if (!c.live) {
+      return [
+        "First publish",
+        `<span class="pub-faint">Every page goes live for the first time.</span>`,
+      ];
+    }
+    if (!c.knownLive) {
+      return [
+        "What changed",
+        `<span class="pub-faint">The live version was published before Weblab kept file lists, so every file shows as new.</span>`,
+      ];
+    }
+    return ["What changed since the live version", ""];
+  }
+
+  function pageRows(pages) {
+    if (!pages.length) {
+      return "";
+    }
+    const rows = pages
+      .slice(0, 8)
+      .map(
+        (page) =>
+          `<li><b>${esc(page.name)}</b><span class="pub-faint">${esc(page.route)}</span><span class="pub-tag" data-status="${esc(page.status)}">${STATUS_WORD[page.status] || ""}</span></li>`
+      )
+      .join("");
+    const more =
+      pages.length > 8
+        ? `<li class="pub-faint">+${pages.length - 8} more pages</li>`
+        : "";
+    return `<ul class="pub-changes">${rows}${more}</ul>`;
+  }
+
+  function fileRows(files) {
+    if (!golive.showFiles) {
+      return "";
+    }
+    return `<ul class="pub-filelist">${files
+      .slice(0, 200)
+      .map(
+        (file) =>
+          `<li><span class="pub-tag" data-status="${esc(file.status)}">${STATUS_WORD[file.status]}</span><span>${esc(file.name)}</span></li>`
+      )
+      .join("")}</ul>`;
+  }
+
+  /** "What changed since the live version", with the before/after view. */
+  function changesHtml() {
+    const c = golive.changes;
+    if (golive.changesError) {
+      return `<div class="pub-body"><p class="pub-error">${esc(golive.changesError)}</p></div>`;
+    }
+    if (!c) {
+      return `<div class="pub-body"><span class="pub-faint">Comparing with the live version…</span></div>`;
+    }
+    const [title, intro] = changesIntro(c);
+    if (c.live && c.knownLive && c.files.length === 0) {
+      return `<div class="pub-head"><h2>${title}</h2><span class="pub-muted">Nothing. The live site already has these files.</span></div>`;
+    }
+    const shared = c.shared.length
+      ? `<span class="pub-muted">${plural(c.shared.length, "shared file", "shared files")} changed (layout, components, styles or images). They can affect every page.</span>`
+      : "";
+    const toggle = button(
+      "toggle-files",
+      golive.showFiles
+        ? "Hide files"
+        : `Show ${plural(c.files.length, "file", "files")}`,
+      "",
+      `aria-expanded="${golive.showFiles}"`
+    );
+    return `<div class="pub-head"><h2>${title}</h2>${intro}</div><div class="pub-body">${pageRows(c.pages)}${shared}<div>${toggle}</div>${fileRows(c.files)}${shotHtml()}</div>`;
+  }
+
+  /** Why one side of the before/after has no picture. */
+  function missingShot(side) {
+    if (side === "after") {
+      return "This page didn’t load on this Mac.";
+    }
+    return golive.changes?.live
+      ? "This page is not on the live site."
+      : "Nothing is live yet.";
+  }
+
+  function shotPicture() {
+    const s = golive.shot;
+    const empty = (inner) => `<div class="pub-shot empty">${inner}</div>`;
+    if (s.loading) {
+      return empty(`<span class="pub-faint">Taking pictures…</span>`);
+    }
+    if (s.error) {
+      return empty(`<span class="pub-error">${esc(s.error)}</span>`);
+    }
+    if (!s.data) {
+      return empty(button("shot-load", "Show before and after", "solid"));
+    }
+    const src = s.side === "before" ? s.data.before : s.data.after;
+    if (!src) {
+      return empty(`<span class="pub-faint">${missingShot(s.side)}</span>`);
+    }
+    const label = s.side === "before" ? "Live version" : "Version on this Mac";
+    return `<img class="pub-shot" alt="${label} of ${esc(s.route)}" src="${src}">`;
+  }
+
+  function shotHtml() {
+    const c = golive.changes;
+    const s = golive.shot;
+    const plain = (c?.routes || []).filter((route) => !route.includes("["));
+    if (!plain.length) {
+      return "";
+    }
+    const options = plain
+      .map(
+        (route) =>
+          `<option value="${esc(route)}" ${route === s.route ? "selected" : ""}>${esc(route === "/" ? "Home" : route)}</option>`
+      )
+      .join("");
+    const seg = [
+      ["before", c.live ? "Live now" : "Not live yet"],
+      ["after", "This Mac"],
+    ]
+      .map(
+        ([key, label]) =>
+          `<button type="button" class="pub-seg-btn" data-act="shot-side" data-side="${key}" aria-pressed="${s.side === key}">${label}</button>`
+      )
+      .join("");
+    return `<div class="pub-compare"><div class="pub-compare-bar"><label class="pub-select"><span class="pub-label">Page</span><select data-field="shot-route" data-focus-key="shot-route" aria-label="Page to compare">${options}</select></label><div class="pub-seg" role="group" aria-label="Before or after">${seg}</div></div>${shotPicture()}</div>`;
+  }
+
+  function historyAction(entry, isLive, liveId) {
+    if (isLive) {
+      return `<span class="pub-live">Live</span>`;
+    }
+    if (entry.id === liveId) {
+      return "";
+    }
+    return button(
+      "restore-pick",
+      "Restore",
+      "",
+      `data-id="${esc(entry.id)}" data-at="${esc(entry.at)}" aria-label="Restore the version from ${esc(when(entry.at))}"`
+    );
+  }
+
+  /** The publish list: every publish and restore, newest first. */
+  function historyHtml() {
+    const release = state.deploy.status?.release;
+    const list = Array.isArray(release?.history) ? release.history : [];
+    if (!list.length) {
+      return "";
+    }
+    const liveId = release.live?.id;
+    let liveMarked = false;
+    const rows = list
+      .slice(0, 20)
+      .map((entry) => {
+        const isLive = !liveMarked && entry.id === liveId;
+        liveMarked ||= isLive;
+        const restoredFrom = entry.restoredFrom
+          ? ` the ${esc(when(entry.restoredFrom))} version`
+          : "";
+        const what =
+          entry.kind === "restore"
+            ? `Restored${restoredFrom}`
+            : esc(entry.summary || "Published");
+        return `<li class="pub-hist${isLive ? " live" : ""}"><span class="pub-hist-main"><b>${esc(when(entry.at))}</b><span class="pub-faint">${what}</span></span>${historyAction(entry, isLive, liveId)}</li>`;
+      })
+      .join("");
+    return `<div class="pub-head"><h2>Publish history</h2><span class="pub-faint">Restore makes an earlier version live again. Your files on this Mac stay as they are.</span></div><div class="pub-body"><ul class="pub-history">${rows}</ul></div>`;
+  }
+
+  function liveHtml() {
+    const url = state.deploy.status?.liveUrl;
+    if (!url) {
+      return "";
+    }
+    return `<div class="pub-body"><div class="pub-url"><span>${esc(url)}</span>${button("open-live", `${ICON.open}Open`, "", `aria-label="Open the live site"`)}</div></div>`;
+  }
+
+  async function loadChanges() {
+    const siteId = currentSite?.id;
+    golive.changesError = "";
+    try {
+      const result = await host.deploy.changes();
+      if (currentSite?.id !== siteId) {
+        return;
+      }
+      if (!result || result.ok === false) {
+        throw new Error(result?.message || "Could not compare the versions.");
+      }
+      golive.changes = result;
+      if (!result.routes.includes(golive.shot.route)) {
+        golive.shot.route = result.routes[0] || "/";
+        golive.shot.data = null;
+      }
+    } catch (error) {
+      golive.changesError = error.message;
+    }
+    paintDeploy();
+  }
+
+  async function loadShot() {
+    const s = golive.shot;
+    const { route } = s;
+    Object.assign(s, { data: null, error: "", loading: true });
+    paintDeploy();
+    const result = await host.deploy.shots(route);
+    if (s.route !== route) {
+      return;
+    }
+    s.loading = false;
+    if (!result || result.ok === false) {
+      s.error = result?.message || "The pictures couldn’t be taken.";
+    } else {
+      s.data = result;
+    }
+    paintDeploy();
+  }
+
+  // ---- Forms tab -----------------------------------------------------------
+
+  const FORMS_SEND_HINT =
+    "Every Form block on this site sends to this address. Spam protection is on: a hidden trap field and send limits.";
+
+  function emailField(value, label = "Send form messages to") {
+    return `<label class="pub-field"><span class="pub-label">${label}</span><input type="email" data-field="forms-email" data-focus-key="forms-email" value="${esc(value)}" placeholder="name@company.com" autocomplete="email" spellcheck="false" autofocus></label>`;
+  }
+
+  /** Turning forms on, changing the address, or setting up on this Mac. */
+  function formsEditHtml(f, s, error) {
+    let title = "Send form messages to email";
+    let sub = FORMS_SEND_HINT;
+    let act = "Turn on forms";
+    if (s.state === "elsewhere") {
+      title = "Forms were set up on another Mac";
+      sub =
+        "Set them up again here to manage them from this Mac. The site gets a new form connection.";
+      act = "Set up on this Mac";
+    } else if (f.editing) {
+      title = "Change the address";
+      sub = "Messages pause until the new address is confirmed.";
+      act = "Save address";
+    }
+    const valid = PUB_EMAIL_LIKE.test(f.email.trim());
+    const cancel = f.editing ? button("forms-cancel", "Cancel") : "";
+    const firstNote =
+      s.state === "off"
+        ? `<span class="pub-faint">Weblab adds public/weblab-forms.js and one line to the site’s root layout. Visitors get it when you publish.</span>`
+        : "";
+    return `${head(title, sub)}<div class="pub-body">${emailField(f.email)}${firstNote}${error}</div><div class="pub-foot">${cancel}${button("forms-save", act, "primary", valid ? "" : "disabled")}</div>`;
+  }
+
+  function formsWarnings(s) {
+    const failedLast =
+      s.lastFailureAt &&
+      (!s.lastSubmissionAt || s.lastFailureAt > s.lastSubmissionAt);
+    const failed = failedLast
+      ? callout(
+          `The last message, ${esc(ago(s.lastFailureAt))}, couldn’t be emailed. The visitor saw the error message.`,
+          true
+        )
+      : "";
+    const install = s.layoutReady
+      ? ""
+      : callout(
+          "The site’s layout no longer loads /weblab-forms.js, so forms don’t send.",
+          true,
+          button("forms-repair", "Add it again")
+        );
+    return { failed, install };
+  }
+
+  function formsHtml() {
+    const f = golive.forms;
+    const s = f.status;
+    const error = f.error ? `<p class="pub-error">${esc(f.error)}</p>` : "";
+    const notice = f.notice ? callout(esc(f.notice)) : "";
+    if (f.busy) {
+      return `${head("Forms")}<div class="pub-body">${steps([["go", esc(f.busy)]], "go")}</div>`;
+    }
+    if (!s) {
+      return `<div class="pub-body first">${error || `<span class="pub-faint">Checking forms…</span>`}</div>`;
+    }
+    if (s.state === "unsupported") {
+      return head(
+        "Forms",
+        "Forms need a Next.js site with an app/layout file. This site has none."
+      );
+    }
+    if (f.editing || s.state === "off" || s.state === "elsewhere") {
+      return formsEditHtml(f, s, error);
+    }
+    const { failed, install } = formsWarnings(s);
+    const where = `<div class="pub-where"><span class="pub-label">To</span><b>${esc(s.recipient)}</b></div>`;
+    if (s.state === "waiting") {
+      return `${head("Confirm the address", `We emailed a confirmation link to ${esc(s.recipient)}. Forms start sending once it is confirmed.`)}<div class="pub-body">${notice}${install}${error}<span class="pub-faint">Sent ${esc(ago(s.verifySentAt))}. Not there? Check spam, or send it again.</span></div><div class="pub-foot">${button("forms-change", "Change address")}${button("forms-resend", "Send again")}${button("forms-refresh", "Check again", "primary")}</div>`;
+    }
+    if (s.state === "paused") {
+      return `${head("Forms are paused", "Visitors who send a form see its error message. Nothing is emailed.")}<div class="pub-body">${where}${error}</div><div class="pub-foot">${button("forms-change", "Change address")}${button("forms-resume", "Resume forms", "primary")}</div>`;
+    }
+    const counts =
+      s.submissionCount > 0
+        ? `${plural(s.submissionCount, "message", "messages")} sent · last ${esc(ago(s.lastSubmissionAt))}`
+        : "No messages yet";
+    return `${head("Forms send to email", FORMS_SEND_HINT)}<div class="pub-body">${notice}${install}${failed}${where}<span class="pub-faint">${counts}</span><span class="pub-faint">Changes to forms reach visitors when you publish.</span>${error}</div><div class="pub-foot">${button("forms-pause", "Pause forms")}${button("forms-change", "Change address")}${button("forms-refresh", "Refresh", "solid")}</div>`;
+  }
+
+  async function formsCall(label, call, notice = "") {
+    const f = golive.forms;
+    const siteId = currentSite?.id;
+    Object.assign(f, { busy: label, error: "", notice: "" });
+    paintDeploy();
+    try {
+      const result = await call();
+      if (currentSite?.id !== siteId) {
+        return;
+      }
+      if (!result || result.ok === false) {
+        throw new Error(result?.message || "Forms didn’t answer. Try again.");
+      }
+      f.status = result;
+      f.editing = false;
+      f.notice = notice;
+      if (result.changed?.length) {
+        refresh();
+        loadChanges();
+      }
+    } catch (error) {
+      f.error = error.message;
+    }
+    f.busy = "";
+    paintDeploy();
+  }
+
+  async function loadForms() {
+    const f = golive.forms;
+    f.error = "";
+    const siteId = currentSite?.id;
+    try {
+      const result = await host.forms.status();
+      if (currentSite?.id !== siteId) {
+        return;
+      }
+      if (!result || result.ok === false) {
+        throw new Error(result?.message || "Forms didn’t answer. Try again.");
+      }
+      f.status = result;
+      if (!f.editing) {
+        f.email = result.recipient || f.email;
+      }
+    } catch (error) {
+      f.error = error.message;
+      f.status ||= null;
+    }
+    paintDeploy();
+  }
+
+  // ---- Domain tab ----------------------------------------------------------
+
+  const DOMAIN_STATE = {
+    pending: [
+      "Pending",
+      "Add these records at the company that manages the domain. Changes can take up to an hour to show.",
+    ],
+    ready: [
+      "Certificate ready",
+      "Visitors reach the site securely at this address.",
+    ],
+    verified: [
+      "Verified",
+      "Vercel sees the records. The secure certificate is being made; this takes a few minutes.",
+    ],
+  };
+
+  function recordsHtml(records) {
+    return `<table class="pub-records"><thead><tr><th>Type</th><th>Name</th><th>Value</th><th><span class="pub-sr">Copy</span></th></tr></thead><tbody>${records
+      .map(
+        (record) =>
+          `<tr><td>${esc(record.type)}</td><td><code>${esc(record.host)}</code></td><td><code>${esc(record.value)}</code></td><td>${button("copy", "Copy", "", `data-copy="${esc(record.value)}" aria-label="Copy ${esc(record.type)} value"`)}</td></tr>`
+      )
+      .join("")}</tbody></table>`;
+  }
+
+  function domainHtml() {
+    const d = golive.domain;
+    const release = state.deploy.status?.release;
+    if (!(state.deploy.status?.linked && release?.live)) {
+      return `${head("Custom domain", "Publish the site once. Then connect the client’s domain here.")}`;
+    }
+    const error = d.error ? `<p class="pub-error">${esc(d.error)}</p>` : "";
+    if (d.busy) {
+      return `${head("Custom domain")}<div class="pub-body">${steps([["go", esc(d.busy)]], "go")}</div>`;
+    }
+    if (d.removing) {
+      return `${head(`Remove ${esc(d.removing)}?`, "The site stops answering at this address. Its DNS records stay at the domain company until someone removes them.")}<div class="pub-foot">${button("domain-remove-cancel", "Cancel")}${button("domain-remove-confirm", "Remove domain", "primary")}</div>`;
+    }
+    const s = d.status;
+    if (!s) {
+      return `<div class="pub-body first">${error || `<span class="pub-faint">Checking domains…</span>`}</div>`;
+    }
+    const valid = PUB_DOMAIN_LIKE.test(d.input.trim());
+    const add = `<div class="pub-body"><label class="pub-field"><span class="pub-label">${s.domains.length ? "Add another domain" : "Domain"}</span><span class="pub-inline"><input type="text" data-field="domain-input" data-focus-key="domain-input" value="${esc(d.input)}" placeholder="www.client.com" spellcheck="false" autocapitalize="off" ${s.domains.length ? "" : "autofocus"}>${button("domain-add", "Add domain", s.domains.length ? "solid" : "primary", valid ? "" : "disabled")}</span></label>${error}</div>`;
+    const list = s.domains
+      .map((domain) => {
+        const [word, help] = DOMAIN_STATE[domain.state] || DOMAIN_STATE.pending;
+        const records =
+          domain.state === "pending" ? recordsHtml(domain.records) : "";
+        return `<div class="pub-domain"><div class="pub-domain-head"><b>${esc(domain.name)}</b><span class="pub-state" data-state="${esc(domain.state)}">${word}</span></div><span class="pub-faint">${help}</span>${records}<div class="pub-actions">${domain.state === "ready" ? button("domain-open", `${ICON.open}Open`, "", `data-name="${esc(domain.name)}"`) : button("domain-check", "Check again", "solid", `data-name="${esc(domain.name)}"`)}${button("domain-remove", "Remove", "", `data-name="${esc(domain.name)}"`)}</div></div>`;
+      })
+      .join("");
+    const flow = `<div class="pub-flow" aria-label="Domain status steps"><span>Pending</span><span aria-hidden="true">›</span><span>Verified</span><span aria-hidden="true">›</span><span>Certificate ready</span></div>`;
+    return `${head("Custom domain", "Connect the client’s own domain to the live site.")}<div class="pub-body">${flow}${list}</div>${add}`;
+  }
+
+  async function domainCall(label, call) {
+    const d = golive.domain;
+    const siteId = currentSite?.id;
+    Object.assign(d, { busy: label, error: "" });
+    paintDeploy();
+    try {
+      const result = await call();
+      if (currentSite?.id !== siteId) {
+        return;
+      }
+      if (!result || result.ok === false) {
+        throw new Error(result?.message || "Vercel didn’t answer. Try again.");
+      }
+      d.status = result;
+      return true;
+    } catch (error) {
+      d.error = error.message;
+      return false;
+    } finally {
+      d.busy = "";
+      paintDeploy();
+    }
+  }
+
+  function loadDomains() {
+    const release = state.deploy.status?.release;
+    if (!(state.deploy.status?.linked && release?.live)) {
+      return;
+    }
+    return domainCall("Checking domains", () => host.domain.status());
+  }
+
+  function openTab(tab) {
+    golive.tab = tab;
+    golive.forms.error = "";
+    golive.domain.error = "";
+    paintDeploy();
+    if (tab === "forms") {
+      loadForms();
+    } else if (tab === "domain") {
+      loadDomains();
+    } else {
+      loadChanges();
+    }
+  }
+
+  const GOLIVE_ACTIONS = {
+    copy: (target) => {
+      navigator.clipboard?.writeText(target.dataset.copy || "");
+      target.textContent = "Copied";
+    },
+    "domain-add": async () => {
+      const d = golive.domain;
+      const name = d.input.trim();
+      if (await domainCall(`Adding ${name}`, () => host.domain.add(name))) {
+        d.input = "";
+        paintDeploy();
+      }
+    },
+    "domain-check": (target) =>
+      domainCall(`Checking ${target.dataset.name}`, () =>
+        host.domain.check(target.dataset.name)
+      ),
+    "domain-open": (target) =>
+      host.publish.openLink(`https://${target.dataset.name}`),
+    "domain-remove": (target) => {
+      golive.domain.removing = target.dataset.name;
+      paintDeploy();
+    },
+    "domain-remove-cancel": () => {
+      golive.domain.removing = "";
+      paintDeploy();
+    },
+    "domain-remove-confirm": () => {
+      const name = golive.domain.removing;
+      golive.domain.removing = "";
+      return domainCall(`Removing ${name}`, () => host.domain.remove(name));
+    },
+    "forms-cancel": () => {
+      Object.assign(golive.forms, {
+        editing: false,
+        email: golive.forms.status?.recipient || "",
+        error: "",
+      });
+      paintDeploy();
+    },
+    "forms-change": () => {
+      Object.assign(golive.forms, { editing: true, error: "", notice: "" });
+      paintDeploy();
+    },
+    "forms-pause": () =>
+      formsCall("Pausing forms", () => host.forms.pause(true)),
+    "forms-refresh": async () => {
+      golive.forms.notice = "";
+      await loadForms();
+    },
+    "forms-repair": () =>
+      formsCall(
+        "Adding the forms script",
+        () => host.forms.setRecipient(golive.forms.status?.recipient || ""),
+        "The script is back. Publish to send it to visitors."
+      ),
+    "forms-resend": () =>
+      formsCall(
+        "Sending the confirmation again",
+        () => host.forms.resend(),
+        "Sent. Open the email and press Confirm."
+      ),
+    "forms-resume": () =>
+      formsCall("Resuming forms", () => host.forms.pause(false)),
+    "forms-save": () => {
+      const email = golive.forms.email.trim();
+      return formsCall(
+        golive.forms.status?.state === "off"
+          ? "Turning on forms"
+          : "Saving the address",
+        () => host.forms.setRecipient(email),
+        `Confirmation sent to ${email}.`
+      );
+    },
+    "open-live": () => host.publish.openLink(state.deploy.status?.liveUrl),
+    "restore-pick": (target) => {
+      golive.restoreId = target.dataset.id;
+      golive.restoreAt = Number(target.dataset.at);
+      state.deploy.phase = "restore-version";
+      paintDeploy();
+    },
+    "shot-load": () => loadShot(),
+    "shot-side": (target) => {
+      golive.shot.side = target.dataset.side;
+      paintDeploy();
+    },
+    tab: (target) => openTab(target.dataset.tab),
+    "toggle-files": () => {
+      golive.showFiles = !golive.showFiles;
+      paintDeploy();
+    },
+  };
 
   // ---- Branches ------------------------------------------------------------
 
@@ -1265,7 +1926,12 @@
       deploy: DEPLOY_ACTIONS,
       upload: UPLOAD_ACTIONS,
     }[state.open];
-    (table?.[act] || SHARED[act])?.(target);
+    const golivePanel = STUDIO && state.open === "deploy";
+    (
+      table?.[act] ||
+      (golivePanel ? GOLIVE_ACTIONS[act] : undefined) ||
+      SHARED[act]
+    )?.(target);
   });
 
   panel.addEventListener("input", (event) => {
@@ -1282,10 +1948,48 @@
       paintBranches();
     } else if (field === "repo") {
       state.upload.repoName = event.target.value;
+    } else if (field === "forms-email") {
+      golive.forms.email = event.target.value;
+      const go = panel.querySelector('[data-act="forms-save"]');
+      if (go) {
+        go.disabled = !PUB_EMAIL_LIKE.test(event.target.value.trim());
+      }
+    } else if (field === "domain-input") {
+      golive.domain.input = event.target.value;
+      const go = panel.querySelector('[data-act="domain-add"]');
+      if (go) {
+        go.disabled = !PUB_DOMAIN_LIKE.test(event.target.value.trim());
+      }
+    }
+  });
+
+  panel.addEventListener("change", (event) => {
+    if (event.target.dataset?.field !== "shot-route") {
+      return;
+    }
+    const s = golive.shot;
+    const shown = Boolean(s.data || s.error);
+    Object.assign(s, { data: null, error: "", route: event.target.value });
+    if (shown) {
+      loadShot();
+    } else {
+      paintDeploy();
     }
   });
 
   panel.addEventListener("keydown", (event) => {
+    const enterAct = {
+      "domain-input": "domain-add",
+      "forms-email": "forms-save",
+    }[event.target.dataset?.field];
+    if (event.key === "Enter" && enterAct) {
+      const go = panel.querySelector(`[data-act="${enterAct}"]`);
+      if (go && !go.disabled) {
+        event.preventDefault();
+        GOLIVE_ACTIONS[enterAct]();
+      }
+      return;
+    }
     if (
       event.key === "Enter" &&
       event.target.dataset?.field === "filter" &&

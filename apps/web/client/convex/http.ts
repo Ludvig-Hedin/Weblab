@@ -10,6 +10,17 @@ import {
 } from './agentApi';
 import { internal } from './_generated/api';
 import { httpAction } from './_generated/server';
+import {
+    confirm as formsConfirm,
+    confirmPage as formsConfirmPage,
+    FORMS_PREFIX,
+    registerSite as formsRegisterSite,
+    setDisabled as formsSetDisabled,
+    setRecipient as formsSetRecipient,
+    siteStatus as formsSiteStatus,
+    submit as formsSubmit,
+    submitPreflight as formsSubmitPreflight,
+} from './siteFormsHttp';
 
 // Convex HTTP endpoints. Configure the Clerk dashboard webhook to point at
 // `https://<deployment>.convex.site/clerk-webhook`.
@@ -303,6 +314,16 @@ http.route({
 // entirely; auth is the `WEBLAB_AGENT_API_TOKEN` Bearer secret and all data is
 // scoped to the `WEBLAB_AGENT_USER_ID` agent account. Base URL for callers:
 // `https://<deployment>.convex.site/agent/*`.
+// ─── Weblab Forms (F-856) ───────────────────────────────────────────────────
+http.route({ path: `${FORMS_PREFIX}/submit`, method: 'POST', handler: formsSubmit });
+http.route({ path: `${FORMS_PREFIX}/submit`, method: 'OPTIONS', handler: formsSubmitPreflight });
+http.route({ path: `${FORMS_PREFIX}/sites`, method: 'POST', handler: formsRegisterSite });
+http.route({ path: `${FORMS_PREFIX}/sites`, method: 'GET', handler: formsSiteStatus });
+http.route({ path: `${FORMS_PREFIX}/sites/recipient`, method: 'POST', handler: formsSetRecipient });
+http.route({ path: `${FORMS_PREFIX}/sites/disabled`, method: 'POST', handler: formsSetDisabled });
+http.route({ path: `${FORMS_PREFIX}/confirm`, method: 'GET', handler: formsConfirmPage });
+http.route({ path: `${FORMS_PREFIX}/confirm`, method: 'POST', handler: formsConfirm });
+
 http.route({ path: '/agent/health', method: 'GET', handler: agentHealth });
 http.route({ path: '/agent/projects', method: 'GET', handler: agentListProjects });
 http.route({ path: '/agent/project', method: 'GET', handler: agentGetProject });

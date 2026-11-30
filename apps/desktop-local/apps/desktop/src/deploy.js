@@ -579,7 +579,18 @@ function releaseFlow(cwd, onProgress = () => undefined) {
           ["rollback", id, "--yes", "--scope", link.orgId],
           { timeout: 300_000 }
         );
-        if (result.code !== 0) {
+        if (result.code === 0) {
+          return;
+        }
+        // Some Vercel plans only roll back one step. An earlier production
+        // build can still be made live again by promoting it, which reuses
+        // the build as it is (no rebuild). The flow confirms either way.
+        const promoted = await vercel(
+          cwd,
+          ["promote", id, "--yes", "--scope", link.orgId],
+          { timeout: 300_000 }
+        );
+        if (promoted.code !== 0) {
           throw new Error("Vercel did not confirm the restore.");
         }
       },
@@ -626,27 +637,83 @@ function cancelDeploy() {
   deployChild = null;
 }
 
+/**
+ * The site's public address: its own `<project>.vercel.app` name when Vercel
+ * gave it one, else the first production alias. Custom domains are listed on
+ * the Domain tab.
+ */
+async function liveAddress(cwd, link) {
+  const found = await api(
+    cwd,
+    `/v9/projects/${encodeURIComponent(link.projectId)}?${scope(link)}`
+  );
+  const production = found.data?.targets?.production;
+  if (!(found.ok && production)) {
+    return "";
+  }
+  const aliases = Array.isArray(production.alias) ? production.alias : [];
+  const own = `${found.data.name}.vercel.app`;
+  const host =
+    aliases.find((alias) => alias === own) ||
+    aliases.find((alias) => alias.endsWith(".vercel.app")) ||
+    aliases[0];
+  return host ? `https://${host}` : "";
+}
+
 /** What the Deploy panel shows before anything is pressed. */
 async function status(cwd) {
   const who = await account();
   const link = readLink(cwd);
   const marker = readMarker(cwd);
+  const release = link ? releaseFlow(cwd).state() : null;
   return {
     connected: who.connected,
     lastLive: marker.production || null,
     lastTest: marker.preview || null,
     linked: Boolean(link),
+    liveUrl: link && release?.live ? await liveAddress(cwd, link) : "",
     projectName: link?.projectName || "",
-    release: link ? releaseFlow(cwd).state() : null,
+    release,
     user: who.user,
   };
+}
+
+/**
+ * Pages and files that differ from the live version, plus the page routes
+ * the before/after view can show.
+ */
+function changes(cwd) {
+  const link = readLink(cwd);
+  const { sourceManifest } = require("./release-files");
+  const { routes } = require("./release-review");
+  sites.checkVerifiedPath(cwd);
+  const { manifest } = sourceManifest(cwd);
+  const base = link
+    ? releaseFlow(cwd).changes(manifest)
+    : { ...require("./release-review").compare(null, manifest), live: false };
+  return { ...base, ok: true, routes: routes(manifest) };
+}
+
+/** Domain actions for the linked project. */
+function domains(cwd) {
+  const link = readLink(cwd);
+  if (!link) {
+    throw new Error("Publish the site once before adding a domain.");
+  }
+  const { createSiteDomain } = require("./site-domain");
+  return createSiteDomain({
+    api: (path, options) => api(cwd, path, options),
+    link,
+  });
 }
 
 module.exports = {
   account,
   cancelDeploy,
   cancelLogin,
+  changes,
   deploy,
+  domains,
   localKeys,
   login,
   prepare,

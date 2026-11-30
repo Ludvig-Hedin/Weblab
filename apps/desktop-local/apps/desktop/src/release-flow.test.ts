@@ -503,3 +503,111 @@ for (const replace of [false, true]) {
     });
   }
 }
+
+async function publishSource(
+  f: ReturnType<typeof fixture>,
+  text: string,
+  file = "page.tsx"
+) {
+  fs.writeFileSync(path.join(root, file), text);
+  const id = await f.candidate();
+  await f.flow.publish();
+  return id;
+}
+
+test("every publish is listed newest first with what changed", async () => {
+  const f = fixture();
+  const first = await publishSource(f, "First publish");
+  fs.mkdirSync(path.join(root, "app/about"), { recursive: true });
+  const second = await publishSource(f, "About page", "app/about/page.tsx");
+  const { history, live } = f.flow.state();
+  expect(live.id).toBe(second);
+  expect(history.map((entry: { id: string }) => entry.id)).toEqual([
+    second,
+    first,
+  ]);
+  expect(history[0].kind).toBe("publish");
+  expect(history[0].summary).toBe("About · 1 file");
+  expect(history[1].summary).toBe("First publish · 2 files");
+});
+
+test("restore makes any earlier publish live again and lists the restore", async () => {
+  const f = fixture();
+  const first = await publishSource(f, "One");
+  await publishSource(f, "Two");
+  const third = await publishSource(f, "Three");
+  const result = await f.flow.restore(first);
+  expect(result.ok).toBe(true);
+  expect(f.live()).toBe(first);
+  expect(f.provider.rollback).toHaveBeenCalledWith(first);
+  const { history, live } = f.flow.state();
+  expect(live.id).toBe(first);
+  expect(live.previousId).toBe(third);
+  expect(history[0]).toMatchObject({ id: first, kind: "restore" });
+  expect(history[0].restoredFrom).toBe(history.at(-1).at);
+  // Going back to the newest publish is a restore too.
+  await f.flow.restore(third);
+  expect(f.live()).toBe(third);
+});
+
+test("restore refuses versions that are live, unknown, gone or overtaken", async () => {
+  const f = fixture();
+  const first = await publishSource(f, "One");
+  const second = await publishSource(f, "Two");
+  await expect(f.flow.restore(second)).rejects.toThrow("already live");
+  await expect(f.flow.restore("someone-elses")).rejects.toThrow("publish list");
+  await expect(f.flow.restore("")).rejects.toThrow("publish list");
+  const old = f.deployments.get(first);
+  if (!old) {
+    throw new Error("Missing fixture");
+  }
+  old.readyState = "ERROR";
+  await expect(f.flow.restore(first)).rejects.toThrow("previous version");
+  old.readyState = "READY";
+  f.setLive("outside-release");
+  await expect(f.flow.restore(first)).rejects.toThrow("Someone else");
+  expect(f.provider.rollback).not.toHaveBeenCalled();
+  expect(f.flow.state().pending).toBeNull();
+});
+
+test("a restore whose answer is lost is finished by checking status", async () => {
+  const f = fixture();
+  const first = await publishSource(f, "One");
+  await publishSource(f, "Two");
+  await publishSource(f, "Three");
+  f.provider.rollback.mockImplementationOnce((target: string) => {
+    f.setLive(target);
+    throw new Error("Lost restore answer");
+  });
+  await expect(f.flow.restore(first)).rejects.toThrow("Lost restore");
+  expect(f.flow.state().pending.kind).toBe("rollback");
+  await expect(f.flow.build(false)).rejects.toThrow("not confirmed");
+  const { release: after } = await f.flow.reconcile();
+  expect(after.live.id).toBe(first);
+  expect(after.history[0]).toMatchObject({ id: first, kind: "restore" });
+  expect(after.pending).toBeNull();
+});
+
+test("changes compare this Mac's files with the live version", async () => {
+  const f = fixture();
+  const { sourceManifest } = (await import("./release-files.js")).default;
+  const before = f.flow.changes(sourceManifest(root).manifest);
+  expect(before.live).toBe(false);
+  expect(before.first).toBe(true);
+  await publishSource(f, "Live text");
+  expect(f.flow.changes(sourceManifest(root).manifest).files).toEqual([]);
+  fs.mkdirSync(path.join(root, "app/(site)/pricing"), { recursive: true });
+  fs.writeFileSync(path.join(root, "app/(site)/pricing/page.tsx"), "Price");
+  fs.writeFileSync(path.join(root, "page.tsx"), "Edited");
+  const now = f.flow.changes(sourceManifest(root).manifest);
+  expect(now.knownLive).toBe(true);
+  expect(now.pages).toEqual([
+    {
+      file: "app/(site)/pricing/page.tsx",
+      name: "Pricing",
+      route: "/pricing",
+      status: "added",
+    },
+  ]);
+  expect(now.shared).toEqual([{ name: "page.tsx", status: "changed" }]);
+});
