@@ -519,11 +519,15 @@ export function openWebflowGuide(host: GuideHost): void {
     content: card,
     modal: true,
     onClose: () => {
-      lastScroll = body.scrollTop;
       open = null;
     },
     roving: false,
   });
   body.scrollTop = lastScroll;
+  // Kept as the reader scrolls: once the sheet closes its body is detached
+  // and reads 0.
+  body.addEventListener("scroll", () => {
+    lastScroll = body.scrollTop;
+  });
   body.focus({ preventScroll: true });
 }

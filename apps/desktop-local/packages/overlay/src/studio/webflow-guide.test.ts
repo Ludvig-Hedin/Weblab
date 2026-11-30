@@ -166,6 +166,22 @@ describe("the sheet", () => {
     expect(pages?.querySelector(`.${cls("wf-show")}`)).not.toBeNull();
   });
 
+  it("reopens where the reader left it after Show me", () => {
+    openWebflowGuide(everywhere);
+    const body = () =>
+      sheet().querySelector<HTMLElement>(`.${cls("sc-body")}`) as HTMLElement;
+    body().scrollTop = 300;
+    body().dispatchEvent(new Event("scroll"));
+    sheet()
+      .querySelector<HTMLButtonElement>(
+        `[data-webflow="Pages"] .${cls("wf-show")}`
+      )
+      ?.click();
+    expect(webflowGuideOpen()).toBe(false);
+    openWebflowGuide(everywhere);
+    expect(body().scrollTop).toBe(300);
+  });
+
   it("toggles closed when opened again", () => {
     openWebflowGuide(everywhere);
     openWebflowGuide(everywhere);
