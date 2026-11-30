@@ -13,6 +13,8 @@ const P = PREFIX;
 /** Studio's right panel width (`studio/frame.ts` RIGHT_W). */
 const RIGHT_PANEL_W = 320;
 const S = `${ROOT}[data-studio-frame]`;
+/** The Webflow guide's Show me column. */
+const WF_SHOW_W = 84;
 
 export const css = `
 ${S} { font-size: 12px; }
@@ -311,6 +313,37 @@ ${S} .${P}-studio-badge {
 /* Studio's Transforms hint: a quiet line, the panel's label size. */
 ${S} .${P}-st-hint { margin: 0; color: var(--ap-text-tertiary); font-size: var(--ap-font-size-label); line-height: 16px; }
 ${S} .${P}-filter-shadow-head > .${P}-select { flex: 1 1 auto; min-width: 0; }
+
+/* "Coming from Webflow" (studio/webflow-guide.ts): the shortcuts sheet's box,
+   type and chips, in one column so a Webflow word, Studio's word and Show me
+   read across as one row. */
+${S} .${P}-wf-body { columns: auto; }
+${S} .${P}-wf-sect { break-inside: auto; margin-bottom: var(--ap-space-lg); }
+${S} :is(.${P}-wf-row, .${P}-wf-cols) {
+  display: grid; align-items: center; column-gap: var(--ap-space-base);
+  min-height: 32px; padding: 3px 0; font-size: var(--ap-font-size-label);
+}
+${S} :is(.${P}-wf-place, .${P}-wf-cols-place) { grid-template-columns: 168px minmax(0, 1fr) ${WF_SHOW_W}px; }
+${S} :is(.${P}-wf-key, .${P}-wf-cols-key) { grid-template-columns: 120px 132px minmax(0, 1fr) ${WF_SHOW_W}px; }
+${S} .${P}-wf-diff { grid-template-columns: minmax(0, 1fr) ${WF_SHOW_W}px; }
+${S} .${P}-wf-cols { min-height: 0; padding: 0 0 2px; color: var(--ap-text-tertiary); font-size: var(--ap-font-size-caption); }
+${S} .${P}-wf-webflow { color: var(--ap-text-secondary); }
+${S} .${P}-wf-studio { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+${S} .${P}-wf-name { color: var(--ap-text-primary); font-weight: 500; }
+${S} .${P}-wf-missing .${P}-wf-name { color: var(--ap-text-tertiary); }
+${S} .${P}-wf-note { color: var(--ap-text-tertiary); line-height: 1.4; }
+${S} .${P}-wf-wkeys .${P}-keys, ${S} .${P}-wf-studio-keys .${P}-keys { justify-content: flex-start; }
+${S} .${P}-wf-studio-keys { min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+/* Quiet until pointed at, as the rail's buttons are: thirty outlined
+   buttons down one column read as thirty things to press at once. */
+${S} .${P}-wf-show {
+  grid-column: -2; justify-self: end; height: 28px; padding: 0 10px;
+  color: var(--ap-text-secondary);
+}
+${S} .${P}-wf-show:hover { color: var(--ap-text-primary); }
+/* Show me's flash: the inspector's flash-box, played twice so the eye finds
+   it. Without motion it holds still instead (see motion.css.ts). */
+${S} .${P}-sf-point { animation-iteration-count: 2; }
 
 /* In a state or at a breakpoint, only the fields set there carry the orange mark. */
 ${S} .${P}-studio-changed { box-shadow: inset 2px 0 0 var(--ap-studio-mark); border-radius: 6px; }

@@ -6315,7 +6315,14 @@ export class AirshipApp {
       openFill: (anchor, property) => this.openStudioFill(anchor, property),
       openLink: () => this.openStudioLink(),
       openPalette: () => openPalette(),
+      openRight: () => {
+        this.setPanelsHidden(false);
+        if (!this.isOpen("right")) {
+          this.setRight(true);
+        }
+      },
       openShortcuts: () => openShortcuts(),
+      panel: (side) => (this.isVisible(side) ? this.dockEl(side) : null),
       pendingCount: () => this.pendingCount(),
       redo: () => this.redoEdit(),
       redraw: () => {
@@ -6365,6 +6372,7 @@ export class AirshipApp {
           : null;
       },
       undo: () => this.undoEdit(),
+      unhidePanels: () => this.setPanelsHidden(false),
     };
   }
 

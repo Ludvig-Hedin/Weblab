@@ -36,4 +36,6 @@ export const css = `
   .${PREFIX}-tl-think.${PREFIX}-tl-live .${PREFIX}-tl-think-label {
     animation: none; background: none; color: var(--ap-text-tertiary);
   }
+  /* Studio's Show me flash holds still for its time rather than vanishing. */
+  ${ROOT} .${PREFIX}-sf-point { animation: none; }
 }`;

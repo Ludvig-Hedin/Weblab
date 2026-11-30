@@ -21,6 +21,11 @@ import {
   type TagPlace,
   type ToolbarSpot,
 } from "./layout";
+import {
+  closeWebflowGuide,
+  openWebflowGuide,
+  type ShowTarget,
+} from "./webflow-guide";
 
 /**
  * Weblab Studio's editor frame — the owner-approved blend (2026-11-28):
@@ -119,7 +124,11 @@ export interface StudioFrameHost {
   ) => void;
   openLink: () => void;
   openPalette: () => void;
+  /** Open the right panel, bringing hidden panels back first. */
+  openRight: () => void;
   openShortcuts: () => void;
+  /** The docked panel on a side, when it is on screen. */
+  panel: (side: "left" | "right") => HTMLElement | null;
   pendingCount: () => number;
   redo: () => void;
   /** Redraw outlines and frame labels once frames stop moving. */
@@ -140,6 +149,8 @@ export interface StudioFrameHost {
   /** A rect in `node`'s own document, in screen px. */
   toScreen: (node: Element, rect: Box) => Box | null;
   undo: () => void;
+  /** Bring back panels hidden with § or ⌘\. */
+  unhidePanels: () => void;
 }
 
 const RAIL: readonly {
@@ -178,6 +189,10 @@ const LEFT_LABEL: Record<StudioLeftTab, string> = {
   pages: "Pages",
   variables: "Variables",
 };
+
+/** "Show me" waits this long for a panel to land, then flashes for this long. */
+const POINT_DELAY_MS = 260;
+const POINT_MS = 1300;
 
 /** Below this window width, Side by side folds the Navigator away. */
 export const COLLAPSE_NAV_BELOW = 1366;
@@ -293,6 +308,7 @@ export class StudioFrame {
   private readonly moreBtn: HTMLButtonElement;
   private hostItems: HostBarState["items"] = {};
   private readonly zoomBtn: HTMLElement;
+  private readonly helpBtn: HTMLButtonElement;
   private readonly railBtns = new Map<string, HTMLElement>();
   private side = false;
   /** Side by side's thumbnail order, top first. */
@@ -412,6 +428,13 @@ export class StudioFrame {
       ]
     );
 
+    this.helpBtn = this.iconBtn(
+      "question",
+      "Help",
+      () => this.openHelpMenu(),
+      undefined,
+      "sf-rail-btn"
+    );
     this.zoomBtn = el("button", {
       "aria-label": "Zoom",
       class: cls("sf-zoom"),
@@ -456,13 +479,7 @@ export class StudioFrame {
         "help.palette",
         "sf-rail-btn"
       ),
-      this.iconBtn(
-        "question",
-        "Keyboard shortcuts",
-        () => host.openShortcuts(),
-        "help.shortcuts",
-        "sf-rail-btn"
-      ),
+      this.helpBtn,
       this.zoomBtn,
     ]);
 
@@ -525,6 +542,7 @@ export class StudioFrame {
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
+    closeWebflowGuide();
     for (const d of this.disposers) {
       d();
     }
@@ -850,6 +868,118 @@ export class StudioFrame {
       this.slots
     );
     this.schedule();
+  }
+
+  /** The rail's "?": the shortcuts sheet and the Webflow guide. */
+  private openHelpMenu(): void {
+    createMenu([
+      {
+        command: "help.shortcuts",
+        label: "Keyboard shortcuts",
+        run: () => this.host.openShortcuts(),
+      },
+      {
+        label: "Coming from Webflow",
+        run: () => this.openWebflowGuide(),
+      },
+    ]).open(this.helpBtn, "above");
+  }
+
+  openWebflowGuide(): void {
+    openWebflowGuide({
+      can: (target) => this.canShow(target),
+      show: (target) => this.showMe(target),
+    });
+  }
+
+  private canShow(target: ShowTarget): boolean {
+    if ("run" in target) {
+      if (target.run === "publish" || target.run === "settings") {
+        return Boolean(this.hostItems[target.run]);
+      }
+      return true;
+    }
+    if ("bar" in target) {
+      return this.barNode(target.bar) !== null;
+    }
+    return true;
+  }
+
+  private barNode(
+    bar: "breakpoints" | "path" | "preview" | "save"
+  ): HTMLElement | null {
+    switch (bar) {
+      case "breakpoints":
+        return this.bpGroup.parentElement;
+      case "path":
+        return this.path;
+      case "preview":
+        return this.top.querySelector<HTMLElement>(`.${cls("sf-preview")}`);
+      default:
+        return this.saveState;
+    }
+  }
+
+  /**
+   * "Show me" from the Webflow guide: open the place a row names, then flash
+   * the editor's own highlight over it so the eye lands there.
+   */
+  showMe(target: ShowTarget): void {
+    if ("bar" in target) {
+      this.point(() => this.barNode(target.bar));
+      return;
+    }
+    if ("run" in target) {
+      if (target.run === "add") {
+        this.host.addElement();
+      } else if (target.run === "palette") {
+        this.host.openPalette();
+      } else {
+        this.host.hostBar?.run(target.run);
+      }
+      return;
+    }
+    // A panel lives in Edit; Preview has none to show.
+    if (!this.host.editing()) {
+      this.host.setEditing(true);
+    }
+    this.host.unhidePanels();
+    if ("left" in target) {
+      this.host.showLeft(target.left);
+      this.navFolded = null;
+      this.afterLayout();
+      this.point(() => this.host.panel("left"));
+      return;
+    }
+    this.host.openRight();
+    this.host.selectRightTab(target.right);
+    this.afterLayout();
+    this.point(
+      () =>
+        this.host
+          .panel("right")
+          ?.querySelector<HTMLElement>(`[data-tab="${target.right}"]`) ??
+        this.host.panel("right")
+    );
+  }
+
+  /** The inspector's flash, over a piece of Studio's own frame. */
+  private point(find: () => HTMLElement | null): void {
+    // After a panel has slid in, so the flash lands where it ends up.
+    window.setTimeout(() => {
+      const node = find();
+      const r = node?.getBoundingClientRect();
+      if (!(r && r.width > 0 && r.height > 0)) {
+        return;
+      }
+      const box = el("div", {
+        "aria-hidden": "true",
+        class: `${cls("flash-box")} ${cls("sf-point")}`,
+        style: `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`,
+      });
+      this.host.root.append(box);
+      window.setTimeout(() => box.remove(), POINT_MS);
+    }, POINT_DELAY_MS);
   }
 
   private openZoomMenu(): void {
