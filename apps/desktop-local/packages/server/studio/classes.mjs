@@ -117,7 +117,9 @@ export function inventory(root, selectedFile, linked = []) {
     config = {
       baseUrl: parsed.options.baseUrl,
       configPath,
-      paths: parsed.options.paths,
+      // The pinned resolver spreads `paths`; a tsconfig without it (Studio's
+      // own new-site template) must still resolve plain relative imports.
+      paths: parsed.options.paths ?? {},
     };
   }
   const entries = Object.keys(files).filter((file) => nextEntry.test(file));

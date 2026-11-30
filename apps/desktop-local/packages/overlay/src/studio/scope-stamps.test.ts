@@ -1,0 +1,80 @@
+import type { CreateJobRequest, ElementContext } from "@airship/protocol";
+import { describe, expect, it } from "vitest";
+import { ChangeSet } from "../change-set";
+import { ScopeStamps, splitByScope } from "./scope-stamps";
+
+const element = { classes: ["work-card"], tagName: "div" } as ElementContext;
+
+describe("Studio scope per edit", () => {
+  it("keeps each edit's scope and splits the save by it", () => {
+    const node = document.createElement("div");
+    const set = new ChangeSet();
+    const stamps = new ScopeStamps();
+    let scope: "class" | "only" = "class";
+    const edit = (property: string, to: string) => {
+      set.record({ element, from: "", node, property, source: null, to });
+      stamps.stamp(set, () => scope);
+    };
+    edit("overflow", "hidden");
+    scope = "only";
+    edit("rotate", "2deg");
+    scope = "class";
+    edit("cursor", "help");
+    const request = {
+      prompt: "",
+      visualChanges: set.targets(),
+    } as unknown as CreateJobRequest;
+    const split = splitByScope(
+      request,
+      () => node,
+      (n, change) => stamps.scopeOf(n as Element, change, "class")
+    );
+    const summary = split.visualChanges?.map((t) => [
+      t.studioMode ?? "class",
+      t.changes.map((c) => c.property).sort(),
+    ]);
+    expect(summary).toEqual([
+      ["class", ["cursor", "overflow"]],
+      ["only-this-one", ["rotate"]],
+    ]);
+  });
+
+  it("a later edit of the same property takes the newer scope", () => {
+    const node = document.createElement("div");
+    const set = new ChangeSet();
+    const stamps = new ScopeStamps();
+    set.record({
+      element,
+      from: "",
+      node,
+      property: "cursor",
+      source: null,
+      to: "help",
+    });
+    stamps.stamp(set, () => "only");
+    set.record({
+      element,
+      from: "",
+      node,
+      property: "cursor",
+      source: null,
+      to: "move",
+    });
+    stamps.stamp(set, () => "class");
+    const [change] = set.entries()[0].changes;
+    expect(stamps.scopeOf(node, change, "only")).toBe("class");
+  });
+});
+
+describe("the class a Studio edit targets", () => {
+  it("skips a one-off utility the project does not count as a class", async () => {
+    const { classTargetIndex } = await import("./classes");
+    expect(
+      classTargetIndex([
+        { name: "work-card", usage: 3 },
+        { name: "[rotate:2deg]", usage: null },
+      ])
+    ).toBe(0);
+    expect(classTargetIndex([{ name: "x", usage: null }])).toBe(0);
+  });
+});

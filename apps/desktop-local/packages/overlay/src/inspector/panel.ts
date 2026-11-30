@@ -93,10 +93,19 @@ import { moveTo, renderPosition } from "./sections/position";
 import { labelled } from "./sections/row";
 import { renderScopeRow } from "./sections/scope";
 import { renderStroke } from "./sections/stroke";
+import {
+  forgetAddedTransforms,
+  parentIsGrid,
+  renderGridChild,
+  renderOverflowCursor,
+  renderTransforms,
+  renderTransitions,
+} from "./sections/studio-style";
 import { renderText } from "./sections/text";
 import { renderVector } from "./sections/vector";
 import { SelectOptionsOverlay } from "./select-options";
 import { declaredValue, isFlexChild } from "./sizing";
+import { longhandsSetHere, type MarkScope, propertySet } from "./studio-marks";
 import {
   applyPreview,
   clearPreview,
@@ -703,6 +712,9 @@ export class DesignPanel {
   // -- Public API ------------------------------------------------------------
 
   setSelection(selection: Selection | null): void {
+    if (this.studio && selection?.node !== this.selection?.node) {
+      forgetAddedTransforms(null);
+    }
     // A selection moving out from under a live edit has to commit it first. The
     // picker's click path already does, but the layers tree, an undo, a discard
     // and every programmatic select reach here without going through it. No
@@ -788,7 +800,11 @@ export class DesignPanel {
   refresh(): void {
     const reshaped =
       this.selection && this.shapeKey(this.selection.node) !== this.shape;
-    if (reshaped || this.tab === "css") {
+    // An undo or a reload shows only what the CSS sets, so a Transforms
+    // row that was added but never set goes away.
+    const forgot =
+      this.studio && forgetAddedTransforms(this.selection?.node ?? null);
+    if (reshaped || forgot || this.tab === "css") {
       this.renderBody();
     } else {
       this.reseed();
@@ -830,6 +846,9 @@ export class DesignPanel {
         control.setValue(property, this.reseedValue(node, property));
       }
     }
+    // A save or an agent edit changes which rules exist for this state.
+    this.studioPersisted = null;
+    this.markStudioChanged();
   }
 
   /**
@@ -921,6 +940,8 @@ export class DesignPanel {
       hasFill(this.reader(node), node) ? "F" : "",
       hasStroke(this.reader(node)) ? "S" : "",
       hasBounds(this.reader(node)) ? "M" : "",
+      // Studio's Grid child section exists only under a grid parent.
+      this.studio && parentIsGrid(node) ? "g" : "",
       // The Vector section's Fill/Stroke rows pick a colour row or a
       // read-only paint note from the plan-resolved paint — state that lives
       // on the *children* of an svg root, so nothing else in this key moves
@@ -1557,6 +1578,7 @@ export class DesignPanel {
     });
     this.deps.controller.drawOutline();
     this.notifyChanged();
+    this.syncSiblings(cssProperty);
     /*
      * A write is a change of *shape* for the CSS pane however ordinary it is for
      * everything else, because that pane renders its `element.style` block from
@@ -1751,9 +1773,33 @@ export class DesignPanel {
       exitState(this.deps.changeSet);
     }
     this.editTarget = { ...this.editTarget, state };
-    this.renderBody();
+    withoutTransitions([node, ...this.extra], () => this.renderBody());
     this.deps.controller.drawOutline();
     this.notifyChanged();
+  }
+
+  /**
+   * Studio shows some properties twice (Rotation in Position and Rotate in
+   * Transforms, Clip content and Overflow). After an edit, the other controls
+   * for that property read it again. The control being typed in is left
+   * alone.
+   */
+  private syncSiblings(property: string): void {
+    const node = this.selection?.node;
+    const shown = this.controls.filter((c) => c.properties?.includes(property));
+    // Only a property with two controls has a sibling to keep in step.
+    if (!(this.studio && node && shown.length > 1)) {
+      return;
+    }
+    const active = this.bodyEl.ownerDocument.activeElement;
+    withoutTransitions([node], () => {
+      for (const control of shown) {
+        if (control.virtual || (active && control.element.contains(active))) {
+          continue;
+        }
+        control.setValue(property, this.reseedValue(node, property));
+      }
+    });
   }
 
   /**
@@ -2883,12 +2929,17 @@ export class DesignPanel {
    * `head` builds the block above the Style sections (classes, scope, where
    * edits go); null leaves the panel as it was.
    */
-  setStudio(on: boolean, head?: (node: Element) => HTMLElement | null): void {
+  setStudio(
+    on: boolean,
+    head?: (node: Element) => HTMLElement | null,
+    breakpoint?: (node: Element) => MarkScope["breakpoint"]
+  ): void {
     if (on === this.studio) {
       return;
     }
     this.studio = on;
     this.studioHead = on ? (head ?? null) : null;
+    this.studioBreakpoint = on ? (breakpoint ?? null) : null;
     for (const child of Array.from(this.tabsEl.children)) {
       if (child !== this.tabExtras) {
         child.remove();
@@ -2926,6 +2977,9 @@ export class DesignPanel {
 
   private studio = false;
   private studioHead: ((node: Element) => HTMLElement | null) | null = null;
+  private studioBreakpoint:
+    | ((node: Element) => MarkScope["breakpoint"])
+    | null = null;
 
   /** Studio's Settings and Interactions tabs, until their editors ship. */
   private studioLaterNote(tab: "settings" | "interactions"): HTMLElement {
@@ -2987,6 +3041,7 @@ export class DesignPanel {
    * because that genuinely is a different page.
    */
   private renderBody(): void {
+    this.studioPersisted = null;
     /*
      * One stylesheet scan for the whole render.
      *
@@ -3647,7 +3702,14 @@ export class DesignPanel {
       // collapse the section on their way through.
       const bar = el("div", {
         class: cls("sect-actions"),
-        onClick: (e: Event) => e.stopPropagation(),
+        onClick: (e: Event) => {
+          e.stopPropagation();
+          // Studio: a `+` on a folded section unfolds it, so the row it
+          // just added is in view rather than added out of sight.
+          if (this.studio && !open && this.collapsed.has(id)) {
+            setOpen(true);
+          }
+        },
       });
       bar.append(...opts.actions);
       header.append(bar);
@@ -3819,6 +3881,9 @@ export class DesignPanel {
         resizingOnly: vector,
       })
     );
+    if (this.studio && !vector && parentIsGrid(node)) {
+      this.bodyEl.append(renderGridChild(this.ctx, node));
+    }
     if (!vector) {
       for (const group of GROUPS) {
         if (group.visible && !group.visible(node)) {
@@ -3827,7 +3892,13 @@ export class DesignPanel {
         this.bodyEl.append(renderText(this.ctx, node, group));
       }
     }
-    this.bodyEl.append(renderAppearance(this.ctx, node));
+    this.bodyEl.append(
+      renderAppearance(
+        this.ctx,
+        node,
+        this.studio && !vector ? renderOverflowCursor(this.ctx, node) : null
+      )
+    );
     if (isMedia(node) || hasBackgroundImage(node)) {
       this.bodyEl.append(renderMedia(this.ctx, node));
     }
@@ -3853,6 +3924,12 @@ export class DesignPanel {
       renderFilters(this.ctx, node),
       renderEffects(this.ctx, node)
     );
+    if (this.studio && !vector) {
+      this.bodyEl.append(
+        renderTransitions(this.ctx, node),
+        renderTransforms(this.ctx, node)
+      );
+    }
   }
 
   private renderCssTab(): void {
@@ -3979,27 +4056,77 @@ export class DesignPanel {
   }
 
   /**
-   * Studio, in a state: mark the fields changed for that state, and only
-   * those (the approved orange mark). Nothing outside a state, nothing in
-   * the public flavor.
+   * Studio, in a state or at a breakpoint other than the base: mark the
+   * fields set for exactly that state and breakpoint, and only those (the
+   * approved orange mark). A field showing a value from Desktop or Default
+   * stays plain. "Set" is a stylesheet rule written for this breakpoint and
+   * state, or an edit not saved yet. Nothing on the base Default view, and
+   * nothing in the public flavor.
    */
   private markStudioChanged(): void {
     const node = this.selection?.node;
+    const scope = node ? this.studioMarkScope(node) : null;
     const changed = new Set<string>();
-    if (this.studio && node && this.editTarget.state) {
+    let persisted: Set<string> | null = null;
+    if (node && scope) {
       for (const c of this.deps.changeSet.allChangesFor(
         node,
         this.editTarget
       )) {
         changed.add(c.property);
       }
+      persisted = this.persistedHere(node, scope);
     }
+    const doc = node?.ownerDocument;
     for (const control of this.controls) {
       const marked = Boolean(
-        control.properties?.some((prop) => changed.has(prop))
+        control.properties?.some(
+          (prop) =>
+            changed.has(prop) ||
+            Boolean(persisted && doc && propertySet(doc, persisted, prop))
+        )
       );
       control.element.classList.toggle(cls("studio-changed"), marked);
     }
+  }
+
+  /**
+   * The stylesheet half of the marks, read once per render and per re-seed:
+   * a scrub notifies on every frame and must not walk every sheet each time.
+   */
+  private persistedHere(node: Element, scope: MarkScope): Set<string> | null {
+    const key = `${scope.breakpoint?.direction ?? ""}${scope.breakpoint?.width ?? 0}${scope.state ?? ""}`;
+    const cached = this.studioPersisted;
+    if (cached && cached.node === node && cached.key === key) {
+      return cached.set;
+    }
+    let set: Set<string> | null = null;
+    try {
+      set = longhandsSetHere(node, scope);
+    } catch {
+      set = null;
+    }
+    this.studioPersisted = { key, node, set };
+    return set;
+  }
+
+  private studioPersisted: {
+    key: string;
+    node: Element;
+    set: Set<string> | null;
+  } | null = null;
+
+  /** Where Studio's marks look, or null when there is nothing to mark. */
+  private studioMarkScope(node: Element): MarkScope | null {
+    if (!this.studio) {
+      return null;
+    }
+    const breakpoint = this.studioBreakpoint?.(node) ?? null;
+    const state = this.editTarget.state ?? null;
+    if (!(state || breakpoint?.width)) {
+      return null;
+    }
+    return { breakpoint: breakpoint?.width ? breakpoint : null, state };
   }
 }
 
@@ -4041,4 +4168,45 @@ function revealNode(node: Element): void {
  */
 function foldSection(body: HTMLElement, open: boolean): void {
   body.classList.toggle(cls("hidden"), !open);
+}
+
+/**
+ * Run `read` with CSS transitions off on these nodes.
+ *
+ * Canvas frames turn every style change into a 0.01ms transition (the motion
+ * freeze), so computed style read right after a preview still reports the
+ * old value: Hover showed Default's values and Default then showed Hover's.
+ * An inline `transition-property: none !important` beats the freeze and
+ * jumps every running transition to its end; it is taken off again at once.
+ */
+function withoutTransitions(nodes: readonly Element[], read: () => void): void {
+  const saved = nodes.map((node) => {
+    const { style } = node as HTMLElement;
+    const before = style
+      ? {
+          priority: style.getPropertyPriority("transition-property"),
+          value: style.getPropertyValue("transition-property"),
+        }
+      : null;
+    style?.setProperty("transition-property", "none", "important");
+    return { before, node };
+  });
+  try {
+    read();
+  } finally {
+    for (const { before, node } of saved) {
+      const { style } = node as HTMLElement;
+      if (!(style && before)) {
+        continue;
+      }
+      if (before.value) {
+        style.setProperty("transition-property", before.value, before.priority);
+      } else {
+        style.removeProperty("transition-property");
+        if (node.getAttribute("style")?.trim() === "") {
+          node.removeAttribute("style");
+        }
+      }
+    }
+  }
 }

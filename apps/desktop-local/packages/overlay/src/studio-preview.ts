@@ -1,3 +1,4 @@
+import { isEditorSheet } from "./motion-gate";
 // Capture evidence before inspector styles are applied. Browsers may deny access
 // to external sheets; in that case the agent handles the edit.
 export function studioStyles(node: Element, readingSave = false) {
@@ -41,7 +42,8 @@ export function studioStyles(node: Element, readingSave = false) {
   try {
     if (
       node.getRootNode() !== doc ||
-      doc.adoptedStyleSheets.length ||
+      // The editor's own motion freeze is not page styling.
+      doc.adoptedStyleSheets.some((sheet) => !isEditorSheet(sheet)) ||
       (!readingSave && node.hasAttribute("style"))
     ) {
       return {};

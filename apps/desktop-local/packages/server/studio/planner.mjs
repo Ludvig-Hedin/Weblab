@@ -139,7 +139,23 @@ export function rebasedLine(source, current, line, element) {
   throw reason;
 }
 
-function openingElement(source, line, tagName) {
+const classWord = /\S+/g;
+
+// The static class words on one opening element, or null when dynamic.
+function literalWords(opening) {
+  const names = opening.attributes.filter((a) => a.name?.name === "className");
+  if (names.length > 1) {
+    return null;
+  }
+  if (!names.length) {
+    return [];
+  }
+  return names[0].value?.type === "StringLiteral"
+    ? [...names[0].value.value.matchAll(classWord)].map(([word]) => word)
+    : null;
+}
+
+function openingElement(source, line, tagName, classes) {
   const pending = [program(source)];
   const matches = [];
   while (pending.length) {
@@ -159,14 +175,33 @@ function openingElement(source, line, tagName) {
       }
     }
   }
-  if (matches.length !== 1) {
+  // Two same-tag elements can share a line (`<div className="card"><div
+  // className="title">`). Only the one whose static classes are exactly the
+  // selection's can be it; anything less certain stays refused.
+  const exact =
+    matches.length > 1 && classes
+      ? matches.filter(
+          (opening) => literalWords(opening)?.join(" ") === classes.join(" ")
+        )
+      : matches;
+  if (exact.length !== 1) {
     throw new Error("The source element is ambiguous");
   }
-  return matches[0];
+  return exact[0];
+}
+
+// The class words a planned source now carries on the same element, so a
+// second change in one save validates against the first change's result.
+export function literalClasses(source, { line, tagName, classes }) {
+  const opening = openingElement(source, line, tagName, classes);
+  const name = opening.attributes.find((a) => a.name?.name === "className");
+  return name?.value?.type === "StringLiteral"
+    ? [...name.value.value.matchAll(classWord)].map(([word]) => word)
+    : [];
 }
 
 export function staticClasses(source, { line, tagName, classes }) {
-  const opening = openingElement(source, line, tagName);
+  const opening = openingElement(source, line, tagName, classes);
   const attrs = opening.attributes;
   const names = attrs.filter((a) => a.name?.name === "className");
   if (

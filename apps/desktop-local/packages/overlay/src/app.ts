@@ -124,6 +124,12 @@ import {
 import { type StructureRecord, StructureSet } from "./structure-set";
 import type { StudioCanvas } from "./studio/canvas-api";
 import {
+  changesSince,
+  restoreLater,
+  type SentSnapshot,
+  snapshotSent,
+} from "./studio/carry";
+import {
   breakpointWord,
   type ClassInfo,
   ownClasses,
@@ -143,6 +149,7 @@ import {
   type StudioRightTab,
   TOP_H,
 } from "./studio/frame";
+import { ScopeStamps, splitByScope } from "./studio/scope-stamps";
 import {
   loadStudioContext,
   observeStudioSelection,
@@ -865,7 +872,19 @@ export class AirshipApp {
   /** Weblab Studio's approved editor frame, built when the daemon says Studio. */
   private studioFrame?: StudioFrame;
   /** Studio: "All N with this class" (class) or "Only this one". */
-  private studioScope: "class" | "only" = "class";
+  /**
+   * Studio: "All with this class" or "Only this one", per element. An edit
+   * keeps the choice made for its own element, and selecting another
+   * element shows that element's choice (the class by default).
+   */
+  private readonly studioScopes = new WeakMap<Element, "class" | "only">();
+  /** Studio: the scope each pending edit was made in. */
+  private readonly studioStamps = new ScopeStamps();
+  private studioScopeOf(node: Element | null): "class" | "only" {
+    return (node && this.studioScopes.get(node)) || "class";
+  }
+  /** Studio: what the running save carries; see `studio/carry.ts`. */
+  private studioSent: SentSnapshot | null = null;
   /** Studio: class usage across the project, from `studio:classes`. */
   private studioClasses = new Map<string, number>();
   /** Studio: which way the project's breakpoints cascade. */
@@ -4900,6 +4919,11 @@ export class AirshipApp {
    * control being used. The bar's Save button carries the count.
    */
   private onVisualChanged(): void {
+    if (this.studioFrame) {
+      this.studioStamps.stamp(this.changeSet, (node) =>
+        this.studioScopeOf(node)
+      );
+    }
     this.renderComposerChips();
     this.syncApplyGroup();
     this.studioFrame?.schedule();
@@ -5421,6 +5445,9 @@ export class AirshipApp {
     const target = request.visualChanges?.[0];
     const picked = this.selected;
     this.studioSaveCheck = undefined;
+    // Studio: remember what this save carries, so edits made while it runs
+    // survive the clear that follows it.
+    this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
     if (picked && target) {
       this.prepareStudioSave(picked, target);
     }
@@ -5485,13 +5512,28 @@ export class AirshipApp {
         studioClass,
       } as CreateJobRequest;
     }
-    return built
-      ? studioTargetExtras(built, {
-          breakpointFor: (node) => this.studioBreakpointFor(node),
-          nodeFor: () => this.selected?.node ?? null,
-          scope: this.studioScope,
-        })
-      : null;
+    if (!built) {
+      return null;
+    }
+    // Each target is its own element, in its own frame: its breakpoint
+    // comes from that frame, not from whatever is selected now.
+    const nodeFor = (i: number): Element | null => {
+      const id = built.visualChanges?.[i]?.source?.studioPreview;
+      const entry = this.changeSet
+        .entries()
+        .find((e) => id && e.source?.studioPreview === id);
+      return entry?.node ?? this.selected?.node ?? null;
+    };
+    const scoped = studioTargetExtras(built, {
+      breakpointFor: (node) => this.studioBreakpointFor(node),
+      nodeFor,
+      scopeFor: (node) => this.studioScopeOf(node),
+    });
+    return splitByScope(scoped, nodeFor, (node, change) =>
+      node
+        ? this.studioStamps.scopeOf(node, change, this.studioScopeOf(node))
+        : "class"
+    );
   }
 
   private buildBaseRequest(): CreateJobRequest | null {
@@ -5825,7 +5867,11 @@ export class AirshipApp {
     }
     this.studioFrame = new StudioFrame(this.studioHost(canvas));
     setClassNamedLayers(true);
-    this.panel.setStudio(true, (node) => this.studioHead(node));
+    this.panel.setStudio(
+      true,
+      (node) => this.studioHead(node),
+      (node) => this.studioBreakpointFor(node)
+    );
     this.panel.refresh();
     // Both panels docked at the approved widths; the frame owns placement.
     this.leftOpen = true;
@@ -5975,19 +6021,22 @@ export class AirshipApp {
   /** The approved block above the Style sections. */
   private studioHead(node: Element): HTMLElement | null {
     const width = this.frameWidthOf(node);
+    const breakpoint = this.studioBreakpointFor(node);
     return renderStudioHead({
       breakpointLabel: breakpointWord(width),
+      breakpointScoped: Boolean(breakpoint?.width),
       classes: this.studioClassInfo(node),
+      direction: this.studioDirection,
       onClassMenu: (anchor) => this.openStudioClassMenu(anchor),
       onScope: (scope) => {
-        this.studioScope = scope;
+        this.studioScopes.set(node, scope);
         this.panel.rebuild();
       },
       onState: (state) => {
         this.panel.setEditState(state);
         this.studioFrame?.schedule();
       },
-      scope: this.studioScope,
+      scope: this.studioScopeOf(node),
       state: this.panel.editState,
     });
   }
@@ -6477,8 +6526,13 @@ export class AirshipApp {
   /** After a visual apply lands in code, drop the inline previews so the
    * HMR-updated DOM (the real code) is what's shown. */
   private reconcileVisual(bundle: JobDiffBundle): void {
+    const later = this.studioSent
+      ? changesSince(this.changeSet, this.studioSent)
+      : [];
+    this.studioSent = null;
     this.changeSet.clearPreviews();
     this.changeSet.clear();
+    restoreLater(this.changeSet, later);
     // The drag reposition was a live preview; the agent's source edit + HMR now
     // own the real DOM, so just drop tracking (don't restore the old position).
     this.moveSet.clear();

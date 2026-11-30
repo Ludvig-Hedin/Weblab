@@ -66,6 +66,60 @@ function hasWebflowCurrent(inventory) {
   );
 }
 
+const missingAttribute = /^ className="(.*)"$/;
+const classWord = /\S+/g;
+
+function patchedClasses(text) {
+  const inner = missingAttribute.exec(text)?.[1] ?? text;
+  return [...inner.matchAll(classWord)].map(([word]) => word);
+}
+
+// A Tailwind one-off on the element itself, for "Only this one" and for an
+// element no class rule covers.
+function oneOffEdit(root, preview, target, change, context) {
+  const { element, file, inventory } = preview;
+  if (
+    target.studioMode === "class" ||
+    (target.scope && target.studioMode !== "only-this-one")
+  ) {
+    throw new Error("The active class rule could not be verified.");
+  }
+  requireTailwind(root);
+  const rules = compiledUtilities(preview.sheets, element.classes);
+  const authored = new Set(
+    inventory
+      ? [...inventory.graph.paths].flatMap((path) =>
+          indexStylesheet(inventory.files[path]).flatMap((row) => row.classes)
+        )
+      : []
+  );
+  const edit = planUtility(
+    context.current,
+    {
+      ...element,
+      ...change,
+      breakpoint: target.breakpoint,
+      line: context.line,
+      state: context.state,
+      webflowCurrent: context.webflowCurrent,
+    },
+    rules,
+    screensFor(inventory),
+    authored
+  );
+  return {
+    after: edit.after,
+    before: context.original,
+    // The element's classes after this one-off, so the next change in the
+    // same save can find it again among same-tag siblings on its line.
+    classes: edit.patch ? patchedClasses(edit.patch.text) : element.classes,
+    effect: withFreshness({}, false),
+    file,
+  };
+}
+
+// `pending` carries earlier edits of the same save, keyed by file, so several
+// changes chain onto one write. Freshness is still checked against disk.
 export function scopedEdit(
   root,
   preview,
@@ -74,7 +128,8 @@ export function scopedEdit(
   state,
   current,
   line,
-  selection
+  selection,
+  pending = new Map()
 ) {
   const { element, file, inventory, bindings } = preview;
   const webflowCurrent = state === "current" && hasWebflowCurrent(inventory);
@@ -83,47 +138,22 @@ export function scopedEdit(
       ? classTarget(inventory, element.classes, target.scope)
       : undefined;
   if (!choice) {
-    if (
-      target.studioMode === "class" ||
-      (target.scope && target.studioMode !== "only-this-one")
-    ) {
-      throw new Error("The active class rule could not be verified.");
-    }
-    requireTailwind(root);
-    const rules = compiledUtilities(preview.sheets, element.classes);
-    const authored = new Set(
-      inventory
-        ? [...inventory.graph.paths].flatMap((path) =>
-            indexStylesheet(inventory.files[path]).flatMap((row) => row.classes)
-          )
-        : []
-    );
-    const edit = planUtility(
-      current,
-      {
-        ...element,
-        ...change,
-        breakpoint: target.breakpoint,
-        line,
-        state,
-        webflowCurrent,
-      },
-      rules,
-      screensFor(inventory),
-      authored
-    );
-    return {
-      after: edit.after,
-      before: current,
-      effect: withFreshness({}, false),
-      file,
-    };
+    return oneOffEdit(root, preview, target, change, {
+      current: pending.get(file) ?? current,
+      line,
+      original: current,
+      state,
+      webflowCurrent,
+    });
   }
-  staticClasses(current, { ...element, line });
+  // An earlier one-off in this save already changed the element's classes:
+  // check them against that planned source, not the file on disk.
+  staticClasses(pending.get(file) ?? current, { ...element, line });
   const before = readSource(root, choice.file);
   if (before !== inventory.files[choice.file]) {
     throw changedTarget();
   }
+  const draft = pending.get(choice.file) ?? before;
   const key = {
     currentConvention:
       webflowCurrent &&
@@ -136,7 +166,7 @@ export function scopedEdit(
     width: target.breakpoint?.width || undefined,
   };
   const plan = planClass(
-    before,
+    draft,
     {
       ...elementTarget(element),
       ...key,

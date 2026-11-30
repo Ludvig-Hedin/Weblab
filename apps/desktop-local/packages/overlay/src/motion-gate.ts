@@ -68,6 +68,21 @@ function isCanvasFrame(win: Window): boolean {
   }
 }
 
+const EDITOR_SHEET = "__airshipEditorSheet";
+
+/**
+ * Mark a sheet the editor adopted into a page. A property on the sheet, not
+ * a WeakSet, because the frame's hook and the overlay are separate bundles.
+ */
+export function markEditorSheet(sheet: CSSStyleSheet): void {
+  Object.defineProperty(sheet, EDITOR_SHEET, { value: true });
+}
+
+/** Whether the editor, not the page, adopted this sheet. */
+export function isEditorSheet(sheet: CSSStyleSheet): boolean {
+  return Boolean((sheet as unknown as Record<string, unknown>)[EDITOR_SHEET]);
+}
+
 /** Instant CSS motion. Adopted, not a <style> tag, so hydration never sees it. */
 const INSTANT_MOTION_CSS = `*, *::before, *::after {
   animation-delay: 0s !important; animation-duration: 0.01ms !important;
@@ -168,6 +183,7 @@ function makeMotionInstant(win: Window): () => void {
   if (Sheet && doc && "adoptedStyleSheets" in doc) {
     const sheet = new Sheet();
     sheet.replaceSync(INSTANT_MOTION_CSS);
+    markEditorSheet(sheet);
     doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
     undo.push(() => {
       doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(
