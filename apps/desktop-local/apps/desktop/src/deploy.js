@@ -638,26 +638,27 @@ function cancelDeploy() {
 }
 
 /**
- * The site's public address: its own `<project>.vercel.app` name when Vercel
- * gave it one, else the first production alias. Custom domains are listed on
- * the Domain tab.
+ * The site's public address: its own `<project>.vercel.app` domain when the
+ * project has it, else another verified `.vercel.app` or custom domain.
+ * (The project's `targets.production.alias` is often empty, so the domain
+ * list is the source.)
  */
 async function liveAddress(cwd, link) {
   const found = await api(
     cwd,
-    `/v9/projects/${encodeURIComponent(link.projectId)}?${scope(link)}`
+    `/v9/projects/${encodeURIComponent(link.projectId)}/domains?${scope(link)}`
   );
-  const production = found.data?.targets?.production;
-  if (!(found.ok && production)) {
-    return "";
-  }
-  const aliases = Array.isArray(production.alias) ? production.alias : [];
-  const own = `${found.data.name}.vercel.app`;
+  const listed = Array.isArray(found.data?.domains) ? found.data.domains : [];
+  const live = listed.filter(
+    (domain) =>
+      typeof domain?.name === "string" && domain.verified && !domain.redirect
+  );
+  const own = `${link.projectName || ""}.vercel.app`;
   const host =
-    aliases.find((alias) => alias === own) ||
-    aliases.find((alias) => alias.endsWith(".vercel.app")) ||
-    aliases[0];
-  return host ? `https://${host}` : "";
+    live.find((domain) => domain.name === own) ||
+    live.find((domain) => domain.name.endsWith(".vercel.app")) ||
+    live[0];
+  return host ? `https://${host.name}` : "";
 }
 
 /** What the Deploy panel shows before anything is pressed. */

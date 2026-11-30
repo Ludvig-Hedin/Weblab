@@ -317,6 +317,11 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     `<button type="button" class="pub-btn ${kind}" data-act="${act}" ${extra}>${label}</button>`;
   const callout = (html, danger = false, actions = "") =>
     `<div class="pub-callout${danger ? " danger" : ""}">${ICON.warn}<div><p>${html}</p>${actions ? `<div class="pub-actions">${actions}</div>` : ""}</div></div>`;
+  /** Studio: a finished step reads as done, not as a warning. */
+  const doneNote = (html) =>
+    STUDIO
+      ? `<div class="pub-callout ok" role="status">${ICON.check}<div><p>${html}</p></div></div>`
+      : callout(html);
   const head = (title, sub = "") =>
     `<div class="pub-head"><h2>${title}</h2>${sub ? `<span class="pub-muted">${sub}</span>` : ""}</div>`;
   const steps = (list, now) => {
@@ -865,7 +870,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     const d = state.deploy;
     const release = d.status?.release || {};
     const notice = d.notice
-      ? `<div class="pub-body">${callout(esc(d.notice))}</div>`
+      ? `<div class="pub-body">${doneNote(esc(d.notice))}</div>`
       : "";
     if (release.pending) {
       const recover =
@@ -1312,7 +1317,8 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
 
   function shotPicture() {
     const s = golive.shot;
-    const empty = (inner) => `<div class="pub-shot empty">${inner}</div>`;
+    const empty = (inner) =>
+      `<div class="pub-shot pub-shot-empty">${inner}</div>`;
     if (s.loading) {
       return empty(`<span class="pub-faint">Taking pictures…</span>`);
     }
@@ -1502,7 +1508,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     const f = golive.forms;
     const s = f.status;
     const error = f.error ? `<p class="pub-error">${esc(f.error)}</p>` : "";
-    const notice = f.notice ? callout(esc(f.notice)) : "";
+    const done = f.notice ? doneNote(esc(f.notice)) : "";
     if (f.busy) {
       return `${head("Forms")}<div class="pub-body">${steps([["go", esc(f.busy)]], "go")}</div>`;
     }
@@ -1521,7 +1527,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     const { failed, install } = formsWarnings(s);
     const where = `<div class="pub-where"><span class="pub-label">To</span><b>${esc(s.recipient)}</b></div>`;
     if (s.state === "waiting") {
-      return `${head("Confirm the address", `We emailed a confirmation link to ${esc(s.recipient)}. Forms start sending once it is confirmed.`)}<div class="pub-body">${notice}${install}${error}<span class="pub-faint">Sent ${esc(ago(s.verifySentAt))}. Not there? Check spam, or send it again.</span></div><div class="pub-foot">${button("forms-change", "Change address")}${button("forms-resend", "Send again")}${button("forms-refresh", "Check again", "primary")}</div>`;
+      return `${head("Confirm the address", `We emailed a confirmation link to ${esc(s.recipient)}. Forms start sending once it is confirmed.`)}<div class="pub-body">${done}${install}${error}<span class="pub-faint">Sent ${esc(ago(s.verifySentAt))}. Not there? Check spam, or send it again.</span></div><div class="pub-foot">${button("forms-change", "Change address")}${button("forms-resend", "Send again")}${button("forms-refresh", "Check again", "primary")}</div>`;
     }
     if (s.state === "paused") {
       return `${head("Forms are paused", "Visitors who send a form see its error message. Nothing is emailed.")}<div class="pub-body">${where}${error}</div><div class="pub-foot">${button("forms-change", "Change address")}${button("forms-resume", "Resume forms", "primary")}</div>`;
@@ -1530,7 +1536,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       s.submissionCount > 0
         ? `${plural(s.submissionCount, "message", "messages")} sent · last ${esc(ago(s.lastSubmissionAt))}`
         : "No messages yet";
-    return `${head("Forms send to email", FORMS_SEND_HINT)}<div class="pub-body">${notice}${install}${failed}${where}<span class="pub-faint">${counts}</span><span class="pub-faint">Changes to forms reach visitors when you publish.</span>${error}</div><div class="pub-foot">${button("forms-pause", "Pause forms")}${button("forms-change", "Change address")}${button("forms-refresh", "Refresh", "solid")}</div>`;
+    return `${head("Forms send to email", FORMS_SEND_HINT)}<div class="pub-body">${done}${install}${failed}${where}<span class="pub-faint">${counts}</span><span class="pub-faint">Changes to forms reach visitors when you publish.</span>${error}</div><div class="pub-foot">${button("forms-pause", "Pause forms")}${button("forms-change", "Change address")}${button("forms-refresh", "Refresh", "solid")}</div>`;
   }
 
   async function formsCall(label, call, notice = "") {

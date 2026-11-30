@@ -3,6 +3,7 @@
 
 :root {
   --pub-ok: #14ae5c;
+  --pub-ok-bg: rgba(20, 174, 92, 0.12);
   --pub-warn: #f5c84c;
   --pub-warn-bg: rgba(245, 200, 76, 0.1);
   --pub-danger-bg: rgba(255, 133, 119, 0.1);
@@ -299,6 +300,15 @@
 }
 .pub-callout > svg {
   color: var(--pub-warn);
+}
+.pub-callout.ok {
+  background: var(--pub-ok-bg);
+}
+.pub-callout.ok > svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--pub-ok);
 }
 .pub-callout.danger {
   background: var(--pub-danger-bg);
@@ -911,7 +921,7 @@
   border: 1px solid var(--pub-line-strong);
   border-radius: 6px;
 }
-.pub-shot.empty {
+.pub-shot-empty {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1094,6 +1104,7 @@ html[data-studio] .pub-panel .pub-btn.primary:disabled {
     --accent-hover: #0064bc;
     --danger: #d1242f;
     --pub-ok: #0b953f;
+    --pub-ok-bg: rgba(11, 149, 63, 0.08);
     --pub-warn: #c2410c;
     --pub-warn-bg: rgba(194, 65, 12, 0.08);
     --pub-danger-bg: rgba(209, 36, 47, 0.08);
