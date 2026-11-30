@@ -102,8 +102,17 @@ function stopGroup(child) {
 }
 
 /** One Vercel API call through `vercel api`. Resolves { ok, data }. */
-async function api(cwd, path, { method = "GET", body } = {}) {
+async function api(
+  cwd,
+  path,
+  { method = "GET", body, confirmed = false } = {}
+) {
   const args = ["api", path, "--raw", "--non-interactive", "-X", method];
+  // The CLI refuses a DELETE without its own prompt when nobody can answer
+  // it. Callers pass `confirmed` only after the person confirmed in Studio.
+  if (method === "DELETE" && confirmed) {
+    args.push("--dangerously-skip-permissions");
+  }
   if (body !== undefined) {
     args.push("--input", "-");
   }

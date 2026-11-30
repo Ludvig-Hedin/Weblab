@@ -89,6 +89,7 @@ export const _register = internalMutation({
         const mailRefused = await spend(ctx, 'verifyGlobal', 'all', args.now);
         await ctx.db.insert('siteForms', {
             createdAt: args.now,
+            everVerified: false,
             manageTokenHash: args.manageTokenHash,
             recipient: args.recipient,
             recipientVerified: false,
@@ -171,6 +172,7 @@ export const _verify = internalMutation({
             return { ok: false as const };
         }
         await ctx.db.patch(site._id, {
+            everVerified: true,
             recipientVerified: true,
             verifyExpiresAt: undefined,
             verifyTokenHash: undefined,
@@ -182,9 +184,8 @@ export const _verify = internalMutation({
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Daily cleanup: rate-limit windows older than two days, and form setups whose
- * address was never confirmed before the link ran out (30 days old). Bounded
- * per run; the next run continues.
+ * Daily cleanup: rate-limit windows older than two days, and form setups that
+ * were never confirmed. Bounded per run; the next run continues.
  */
 export const _prune = internalMutation({
     args: {},
@@ -199,8 +200,18 @@ export const _prune = internalMutation({
             await ctx.db.delete(bucket._id);
             removed += 1;
         }
-        for (const site of await ctx.db.query('siteForms').take(500)) {
-            if (!site.recipientVerified && site.submissionCount === 0 && site.createdAt < now - 30 * DAY_MS) {
+        // Only setups that were never confirmed at all, whose last confirmation
+        // link ran out more than 23 days ago (sent over 30 days ago). A site
+        // that was confirmed once keeps its record even while a new address
+        // waits for confirmation.
+        const abandoned = await ctx.db
+            .query('siteForms')
+            .withIndex('by_never_confirmed', (q) =>
+                q.eq('everVerified', false).lt('verifyExpiresAt', now - 23 * DAY_MS),
+            )
+            .take(500);
+        for (const site of abandoned) {
+            if (!site.recipientVerified && site.submissionCount === 0) {
                 await ctx.db.delete(site._id);
                 removed += 1;
             }

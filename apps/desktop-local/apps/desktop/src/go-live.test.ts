@@ -431,6 +431,10 @@ test("a domain moves from pending to verified to certificate ready", async () =>
     { method: "POST" }
   );
   expect((await domains.remove("www.client.se")).domains).toEqual([]);
+  expect(api).toHaveBeenCalledWith(
+    "/v9/projects/prj_1/domains/www.client.se?teamId=team_1",
+    { confirmed: true, method: "DELETE" }
+  );
 });
 
 test("a domain owned by another project is explained", async () => {

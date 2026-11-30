@@ -826,7 +826,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       case "keys":
         return keysHtml();
       case "busy":
-        return `${head(d.operation || "Checking release")}<div class="pub-body">${d.builds ? steps(DEPLOY_STEPS, d.step) : steps([["go", esc(d.operation || "Checking release")]], "go")}<span class="pub-faint">Keep this window open until the result is confirmed.</span></div>`;
+        return `${head(d.operation || "Checking release")}<div class="pub-body">${d.builds ? steps(DEPLOY_STEPS, d.step) : steps([["go", esc(d.stepLabel || "Waiting for Vercel")]], "go")}<span class="pub-faint">Keep this window open until the result is confirmed.</span></div>`;
       case "restore":
         return `${head("Restore the previous live version?", "Visitors will see the previous published version. Your local files stay as they are.")}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-restore", "Restore previous live version", "primary")}</div>`;
       case "restore-version":
@@ -915,7 +915,13 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     return `${head("Release step not confirmed")}<div class="pub-body">${callout(`Check release status before trying again.${said}`, true)}${log}</div><div class="pub-foot">${button("again", "Back")}${button("reconcile", "Check release status", "primary")}${canAsk ? button("ask-ai", "Ask AI to fix it") : ""}</div>`;
   }
 
-  async function releaseAction(label, action, notice, builds = false) {
+  async function releaseAction(
+    label,
+    action,
+    notice,
+    builds = false,
+    stepLabel = ""
+  ) {
     const d = state.deploy;
     const siteId = currentSite?.id;
     Object.assign(d, {
@@ -925,6 +931,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       operation: label,
       phase: "busy",
       step: "upload",
+      stepLabel,
     });
     state.deployDot = "busy";
     paintDeploy();
@@ -1046,20 +1053,26 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return releaseAction(
         "Checking the build attempt",
         () => host.deploy.abandonBuild(intent.id),
-        "The unconfirmed attempt was discarded. You can make a new test link."
+        "The unconfirmed attempt was discarded. You can make a new test link.",
+        false,
+        "Asking Vercel"
       );
     },
     "confirm-restore": () =>
       releaseAction(
         "Restoring the previous live version",
         () => host.deploy.rollback(),
-        "The previous live version is restored."
+        "The previous live version is restored.",
+        false,
+        "Switching the live site"
       ),
     "confirm-restore-version": () =>
       releaseAction(
         "Restoring that version",
         () => host.deploy.restore(golive.restoreId),
-        "That version is live again."
+        "That version is live again.",
+        false,
+        "Switching the live site"
       ),
     login: async () => {
       const d = state.deploy;
@@ -1093,13 +1106,17 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       releaseAction(
         "Publishing the reviewed version",
         () => host.deploy.publish(),
-        "The reviewed version is now live."
+        "The reviewed version is now live.",
+        false,
+        "Switching the live site"
       ),
     reconcile: () =>
       releaseAction(
         "Checking release status",
         () => host.deploy.reconcile(),
-        "Release status checked. Follow the next step below."
+        "Release status checked. Follow the next step below.",
+        false,
+        "Asking Vercel"
       ),
     restore: () => {
       state.deploy.phase = "restore";
@@ -1113,7 +1130,9 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return releaseAction(
         "Recording your review",
         () => host.deploy.review(entry.id),
-        "Your review is saved."
+        "Your review is saved.",
+        false,
+        "Checking the version is still ready"
       );
     },
     "send-keys": async () => {
@@ -1377,7 +1396,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return `<span class="pub-live">Live</span>`;
     }
     if (entry.id === liveId) {
-      return "";
+      return `<span class="pub-faint">Same as live</span>`;
     }
     return button(
       "restore-pick",
@@ -1747,10 +1766,20 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       golive.domain.removing = "";
       paintDeploy();
     },
-    "domain-remove-confirm": () => {
+    "domain-remove-confirm": async () => {
       const name = golive.domain.removing;
       golive.domain.removing = "";
-      return domainCall(`Removing ${name}`, () => host.domain.remove(name));
+      const removed = await domainCall(`Removing ${name}`, () =>
+        host.domain.remove(name)
+      );
+      if (!removed) {
+        // Show what Vercel has now, keeping the error above it.
+        const now = await host.domain.status();
+        if (now?.ok !== false && now?.domains) {
+          golive.domain.status = now;
+          paintDeploy();
+        }
+      }
     },
     "forms-cancel": () => {
       Object.assign(golive.forms, {

@@ -204,7 +204,8 @@ function createSiteDomain({ api, link, probe = probeHttps }) {
     }
     const removed = await api(
       `${project}/domains/${encodeURIComponent(name)}?${team}`,
-      { method: "DELETE" }
+      // The panel's "Remove domain" step is the confirmation.
+      { confirmed: true, method: "DELETE" }
     );
     if (!(removed.ok || removed.notFound)) {
       throw new Error("Vercel didn’t remove the domain. Try again.");

@@ -12,6 +12,8 @@ export const siteFormTables = {
         manageTokenHash: v.string(),
         recipient: v.string(),
         recipientVerified: v.boolean(),
+        /** True once any address was confirmed; such a setup is never pruned. */
+        everVerified: v.optional(v.boolean()),
         verifyTokenHash: v.optional(v.string()),
         verifyExpiresAt: v.optional(v.number()),
         verifySentAt: v.optional(v.number()),
@@ -24,7 +26,8 @@ export const siteFormTables = {
     })
         .index('by_site', ['siteId'])
         .index('by_manage_token', ['manageTokenHash'])
-        .index('by_verify_token', ['verifyTokenHash']),
+        .index('by_verify_token', ['verifyTokenHash'])
+        .index('by_never_confirmed', ['everVerified', 'verifyExpiresAt']),
     siteFormRateBuckets: defineTable({
         key: v.string(),
         windowStart: v.number(),
