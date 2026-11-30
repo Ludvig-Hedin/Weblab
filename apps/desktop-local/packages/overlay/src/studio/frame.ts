@@ -21,6 +21,11 @@ import {
   type TagPlace,
   type ToolbarSpot,
 } from "./layout";
+import {
+  closeWebflowGuide,
+  openWebflowGuide,
+  type ShowTarget,
+} from "./webflow-guide";
 
 /**
  * Weblab Studio's editor frame — the owner-approved blend (2026-11-28):
@@ -119,7 +124,11 @@ export interface StudioFrameHost {
   ) => void;
   openLink: () => void;
   openPalette: () => void;
+  /** Open the right panel, bringing hidden panels back first. */
+  openRight: () => void;
   openShortcuts: () => void;
+  /** The docked panel on a side, when it is on screen. */
+  panel: (side: "left" | "right") => HTMLElement | null;
   pendingCount: () => number;
   redo: () => void;
   /** Redraw outlines and frame labels once frames stop moving. */
@@ -140,6 +149,8 @@ export interface StudioFrameHost {
   /** A rect in `node`'s own document, in screen px. */
   toScreen: (node: Element, rect: Box) => Box | null;
   undo: () => void;
+  /** Bring back panels hidden with § or ⌘\. */
+  unhidePanels: () => void;
 }
 
 const RAIL: readonly {
@@ -178,6 +189,20 @@ const LEFT_LABEL: Record<StudioLeftTab, string> = {
   pages: "Pages",
   variables: "Variables",
 };
+
+/** Where each Style head control is, for Show me. */
+const STYLE_PART = {
+  class: `.${cls("sh-box")}`,
+  scope: '[aria-label="Which elements"]',
+  state: '[aria-label="State"]',
+} as const;
+
+/** Show me selects one of these first when nothing is selected. */
+const NAMED_FIRST = ["h1", "h2", "h3", "p", "a", "button"] as const;
+
+/** "Show me" waits this long for a panel to land, then flashes for this long. */
+const POINT_DELAY_MS = 260;
+const POINT_MS = 1300;
 
 /** Below this window width, Side by side folds the Navigator away. */
 export const COLLAPSE_NAV_BELOW = 1366;
@@ -293,6 +318,7 @@ export class StudioFrame {
   private readonly moreBtn: HTMLButtonElement;
   private hostItems: HostBarState["items"] = {};
   private readonly zoomBtn: HTMLElement;
+  private readonly helpBtn: HTMLButtonElement;
   private readonly railBtns = new Map<string, HTMLElement>();
   private side = false;
   /** Side by side's thumbnail order, top first. */
@@ -412,6 +438,13 @@ export class StudioFrame {
       ]
     );
 
+    this.helpBtn = this.iconBtn(
+      "question",
+      "Help",
+      () => this.openHelpMenu(),
+      undefined,
+      "sf-rail-btn"
+    );
     this.zoomBtn = el("button", {
       "aria-label": "Zoom",
       class: cls("sf-zoom"),
@@ -456,13 +489,7 @@ export class StudioFrame {
         "help.palette",
         "sf-rail-btn"
       ),
-      this.iconBtn(
-        "question",
-        "Keyboard shortcuts",
-        () => host.openShortcuts(),
-        "help.shortcuts",
-        "sf-rail-btn"
-      ),
+      this.helpBtn,
       this.zoomBtn,
     ]);
 
@@ -525,6 +552,7 @@ export class StudioFrame {
 
   destroy(): void {
     cancelAnimationFrame(this.raf);
+    closeWebflowGuide();
     for (const d of this.disposers) {
       d();
     }
@@ -850,6 +878,200 @@ export class StudioFrame {
       this.slots
     );
     this.schedule();
+  }
+
+  /** The rail's "?": the shortcuts sheet and the Webflow guide. */
+  private openHelpMenu(): void {
+    createMenu([
+      {
+        command: "help.shortcuts",
+        label: "Keyboard shortcuts",
+        run: () => this.host.openShortcuts(),
+      },
+      {
+        label: "Coming from Webflow",
+        run: () => this.openWebflowGuide(),
+      },
+    ]).open(this.helpBtn, "above");
+  }
+
+  openWebflowGuide(): void {
+    openWebflowGuide({
+      can: (target) => this.canShow(target),
+      show: (target) => this.showMe(target),
+    });
+  }
+
+  private canShow(target: ShowTarget): boolean {
+    if ("run" in target) {
+      if (target.run === "publish" || target.run === "settings") {
+        return Boolean(this.hostItems[target.run]);
+      }
+      return true;
+    }
+    if ("bar" in target) {
+      return this.barNode(target.bar) !== null;
+    }
+    return true;
+  }
+
+  private barNode(
+    bar: "breakpoints" | "path" | "preview" | "save"
+  ): HTMLElement | null {
+    switch (bar) {
+      case "breakpoints":
+        return this.bpGroup.parentElement;
+      case "path":
+        return this.path;
+      case "preview":
+        return this.top.querySelector<HTMLElement>(`.${cls("sf-preview")}`);
+      default:
+        return this.saveState;
+    }
+  }
+
+  /**
+   * "Show me" from the Webflow guide: open the place a row names, then flash
+   * the editor's own highlight over it so the eye lands there.
+   */
+  showMe(target: ShowTarget): void {
+    if ("bar" in target) {
+      // The path names nothing until something is selected.
+      if (target.bar === "path") {
+        this.ensureSelection();
+      }
+      this.point(() => this.barNode(target.bar));
+      return;
+    }
+    if ("rail" in target) {
+      this.point(() => this.railBtns.get(target.rail) ?? null);
+      return;
+    }
+    if ("run" in target) {
+      this.showRun(target.run);
+      return;
+    }
+    // A panel lives in Edit; Preview has none to show.
+    if (!this.host.editing()) {
+      this.host.setEditing(true);
+    }
+    this.host.unhidePanels();
+    if ("left" in target) {
+      this.host.showLeft(target.left);
+      this.navFolded = null;
+      this.afterLayout();
+      const { heading } = target;
+      this.point(() =>
+        heading
+          ? this.headingIn(this.host.panel("left"), heading)
+          : this.host.panel("left")
+      );
+      return;
+    }
+    // The Style tab's class, scope and state controls show once an element
+    // is selected; with nothing selected the tab is an empty prompt.
+    // Settings and Interactions say what is coming only for a selection.
+    // Not the Agent: a selection would narrow what it is asked to change.
+    if (
+      target.part ||
+      target.right === "settings" ||
+      target.right === "interactions"
+    ) {
+      this.ensureSelection();
+    }
+    this.host.openRight();
+    this.host.selectRightTab(target.right);
+    this.afterLayout();
+    const { part } = target;
+    this.point(() => {
+      const panel = this.host.panel("right");
+      if (part) {
+        const node = panel?.querySelector<HTMLElement>(STYLE_PART[part]);
+        node?.scrollIntoView({ block: "nearest" });
+        return node ?? panel;
+      }
+      // The tab button: the panel body carries a data-tab of its own.
+      return (
+        panel?.querySelector<HTMLElement>(
+          `.${cls("insp-tab")}[data-tab="${target.right}"]`
+        ) ?? panel
+      );
+    });
+  }
+
+  private showRun(run: "add" | "palette" | "publish" | "settings"): void {
+    if (run === "add") {
+      this.host.addElement();
+      this.point(() => this.railBtns.get("add") ?? null);
+      return;
+    }
+    if (run === "palette") {
+      this.host.openPalette();
+      return;
+    }
+    // The Mac app takes a picture of the editor under its panel; wait until
+    // the guide has gone from the screen so the picture is not of the guide.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        window.setTimeout(() => this.host.hostBar?.run(run), 32);
+      })
+    );
+  }
+
+  /** A heading inside a panel, by its words, scrolled into view. */
+  private headingIn(
+    panel: HTMLElement | null,
+    words: string
+  ): HTMLElement | null {
+    const node = Array.from(
+      panel?.querySelectorAll<HTMLElement>("*") ?? []
+    ).find((n) => n.childElementCount === 0 && n.textContent?.trim() === words);
+    node?.scrollIntoView({ block: "nearest" });
+    return node ?? panel;
+  }
+
+  /**
+   * With nothing selected, select the first named element of the page you
+   * are working on, so the controls a row names are there to see.
+   */
+  private ensureSelection(): void {
+    if (this.host.selection()) {
+      return;
+    }
+    const id = this.host.canvas.activeId();
+    const doc = id ? this.host.canvas.frameDocument(id) : null;
+    const named = (n: Element): boolean =>
+      Array.from(n.classList).some(
+        (c) => !(c.startsWith("__") || c.includes("["))
+      );
+    // The page's heading before its first link: tried in this order.
+    const node = [...NAMED_FIRST, "[class]"]
+      .map((sel) =>
+        Array.from(doc?.body?.querySelectorAll(sel) ?? []).find(named)
+      )
+      .find(Boolean);
+    if (node) {
+      this.host.select(node);
+    }
+  }
+
+  /** The inspector's flash, over a piece of Studio's own frame. */
+  private point(find: () => HTMLElement | null): void {
+    // After a panel has slid in, so the flash lands where it ends up.
+    window.setTimeout(() => {
+      const node = find();
+      const r = node?.getBoundingClientRect();
+      if (!(r && r.width > 0 && r.height > 0)) {
+        return;
+      }
+      const box = el("div", {
+        "aria-hidden": "true",
+        class: `${cls("flash-box")} ${cls("sf-point")}`,
+        style: `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`,
+      });
+      this.host.root.append(box);
+      window.setTimeout(() => box.remove(), POINT_MS);
+    }, POINT_DELAY_MS);
   }
 
   private openZoomMenu(): void {
