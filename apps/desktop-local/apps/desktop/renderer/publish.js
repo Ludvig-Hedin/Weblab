@@ -1411,12 +1411,16 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     return `<div class="pub-body"><div class="pub-url"><span>${esc(url)}</span>${button("open-live", `${ICON.open}Open`, "", `aria-label="Open the live site"`)}</div></div>`;
   }
 
+  let changesAsk = 0;
   async function loadChanges() {
     const siteId = currentSite?.id;
+    // Only the newest answer counts: an older one can arrive after it.
+    changesAsk += 1;
+    const ask = changesAsk;
     golive.changesError = "";
     try {
       const result = await host.deploy.changes();
-      if (currentSite?.id !== siteId) {
+      if (currentSite?.id !== siteId || ask !== changesAsk) {
         return;
       }
       if (!result || result.ok === false) {
@@ -1428,6 +1432,9 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
         golive.shot.data = null;
       }
     } catch (error) {
+      if (ask !== changesAsk) {
+        return;
+      }
       golive.changesError = error.message;
     }
     paintDeploy();

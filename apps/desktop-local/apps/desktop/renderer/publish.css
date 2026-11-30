@@ -1060,6 +1060,10 @@
     monospace;
   word-break: break-all;
 }
+.pub-records td:nth-child(2) code {
+  word-break: normal;
+  white-space: nowrap;
+}
 .pub-records td:last-child {
   width: 1%;
   padding-right: 0;
