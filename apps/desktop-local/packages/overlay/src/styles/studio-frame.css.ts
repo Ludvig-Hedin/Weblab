@@ -10,6 +10,8 @@ import { ROOT, Z } from "./const";
  * motion.css zeroes it under reduced motion, as for every other module.
  */
 const P = PREFIX;
+/** Studio's right panel width (`studio/frame.ts` RIGHT_W). */
+const RIGHT_PANEL_W = 320;
 const S = `${ROOT}[data-studio-frame]`;
 
 export const css = `
@@ -281,6 +283,8 @@ ${S} .${P}-sh-comp-actions .${P}-sf-btn, ${S} .${P}-sh-comp-head .${P}-sf-btn { 
 
 /* Studio's prompts for a code embed, a video link or alt text. */
 .${P}-sh-ask-wide { min-width: 320px; max-width: 360px; }
+/* Docked over the right panel: as wide as the panel, 12 px from each edge. */
+.${P}-sh-ask.${P}-sh-ask-docked { min-width: 0; width: ${RIGHT_PANEL_W - 24 - 16}px; max-width: none; }
 .${P}-sh-ask .${P}-sh-code {
   width: 100%; height: 132px; padding: 8px; resize: vertical; border-radius: 6px;
   background: var(--ap-surface-hover); color: var(--ap-text-primary);

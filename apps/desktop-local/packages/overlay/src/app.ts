@@ -6563,9 +6563,12 @@ export class AirshipApp {
     const rail = anchor.closest(`.${cls("sf-rail")}`);
     if (rail) {
       const spot = el("div", { class: cls("point-anchor") });
-      spot.style.left = `${window.innerWidth - STUDIO_RIGHT_W + 8}px`;
-      spot.style.top = `${TOP_H + 8}px`;
+      spot.style.left = `${window.innerWidth - STUDIO_RIGHT_W + 12}px`;
+      spot.style.top = `${TOP_H - 4}px`;
       this.root.append(spot);
+      body[0]
+        ?.closest(`.${cls("sh-ask")}`)
+        ?.classList.add(cls("sh-ask-docked"));
       menu.open(spot, "below", { onClose: () => spot.remove() });
     } else {
       menu.open(anchor, "below");
