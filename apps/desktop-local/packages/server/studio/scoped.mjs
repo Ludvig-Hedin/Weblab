@@ -146,7 +146,9 @@ export function scopedEdit(
       webflowCurrent,
     });
   }
-  staticClasses(current, { ...element, line });
+  // An earlier one-off in this save already changed the element's classes:
+  // check them against that planned source, not the file on disk.
+  staticClasses(pending.get(file) ?? current, { ...element, line });
   const before = readSource(root, choice.file);
   if (before !== inventory.files[choice.file]) {
     throw changedTarget();

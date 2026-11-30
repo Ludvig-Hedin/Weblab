@@ -65,3 +65,16 @@ describe("Studio scope per edit", () => {
     expect(stamps.scopeOf(node, change, "only")).toBe("class");
   });
 });
+
+describe("the class a Studio edit targets", () => {
+  it("skips a one-off utility the project does not count as a class", async () => {
+    const { classTargetIndex } = await import("./classes");
+    expect(
+      classTargetIndex([
+        { name: "work-card", usage: 3 },
+        { name: "[rotate:2deg]", usage: null },
+      ])
+    ).toBe(0);
+    expect(classTargetIndex([{ name: "x", usage: null }])).toBe(0);
+  });
+});

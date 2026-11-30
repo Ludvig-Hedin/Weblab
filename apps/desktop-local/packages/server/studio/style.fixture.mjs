@@ -414,3 +414,26 @@ test(
     assert.ok(read(page).includes('className="title [rotate:-2deg]"'));
   })
 );
+
+test(
+  "a one-off and then a class edit on one element save together",
+  fixture(async ({ read, saveEdits, write }) => {
+    const nested = (outer) =>
+      `export default function Page() { return <div className="${outer}"><div className="card-title">Arka</div></div>; }\n`;
+    write(page, nested("card"));
+    await saveEdits(
+      ["card"],
+      [
+        {
+          changes: [change("cursor", "help")],
+          studioMode: "only-this-one",
+        },
+        { changes: [change("overflow", "hidden")] },
+      ],
+      "min",
+      "div"
+    );
+    assert.equal(read(page), nested("card [cursor:help]"));
+    assert.ok(read(css).includes("overflow: hidden"));
+  })
+);

@@ -58,13 +58,16 @@ export interface StudioHeadDeps {
  */
 export function renderStudioHead(deps: StudioHeadDeps): HTMLElement {
   const [first] = deps.classes;
+  // The class edits go to: the last one the project knows. A one-off
+  // utility written by "Only this one" (`[rotate:2deg]`) is not a class.
+  const targetIndex = classTargetIndex(deps.classes);
   const pills = el(
     "div",
     { class: cls("sh-pills") },
     deps.classes.length
       ? deps.classes.map((c, i) =>
           el("span", {
-            class: `${cls("sh-pill")}${i === deps.classes.length - 1 && deps.scope === "class" ? ` ${cls("sh-pill-on")}` : ""}`,
+            class: `${cls("sh-pill")}${i === targetIndex && deps.scope === "class" ? ` ${cls("sh-pill-on")}` : ""}`,
             text: c.name,
           })
         )
@@ -85,7 +88,7 @@ export function renderStudioHead(deps: StudioHeadDeps): HTMLElement {
     el("div", { class: cls("sh-label") }, [el("span", { text: "Class" })]),
     el("div", { class: cls("sh-box") }, [pills, menuBtn]),
   ];
-  const target = deps.classes.at(-1);
+  const target = deps.classes[targetIndex];
   if (target) {
     const n = target.usage;
     const all = el(
@@ -199,6 +202,16 @@ export function markLegend(
   return `Orange fields are set for ${here}. The rest come from ${from}.`;
 }
 
+/** Index of the last class with a known usage, else the last class. */
+export function classTargetIndex(classes: readonly ClassInfo[]): number {
+  for (let i = classes.length - 1; i >= 0; i -= 1) {
+    if (classes[i].usage !== null) {
+      return i;
+    }
+  }
+  return classes.length - 1;
+}
+
 export interface ClassMenuDeps {
   ask: (title: string, initial: string, done: (value: string) => void) => void;
   classes: ClassInfo[];
@@ -256,7 +269,7 @@ export function studioClassMenu(deps: ClassMenuDeps): MenuEntry[] {
         })
       ),
   });
-  const last = deps.classes.at(-1);
+  const last = deps.classes[classTargetIndex(deps.classes)];
   if (last) {
     entries.push({
       icon: "pencil",

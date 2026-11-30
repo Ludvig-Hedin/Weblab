@@ -70,6 +70,9 @@ later without re-discovering the context.
   - The macOS volume id can change after a restart; the source-location bookmark then fails its identity check and every site asks "Confirm location" again (`source-location.js` `equalIdentity` compares `dev`).
   - Header `+` menus near the panel bottom open upward and clip (Filters' 20 items) with no scroll cue.
   - One pending value per property: editing the same property in both scopes keeps only the latest scope's value.
+  - After a job is undone from the Agent tab its Undo stays live; pressing it shows "Undo failed: undo failed: The file changed after Save…" (doubled words, shared job history in `app.ts` `undo:result`).
+  - Toasts ("Couldn't save…", "May be overridden here…") sit over the floating bottom toolbar.
+  - In "All with this class", a field can show this element's one-off value (for example Rotation 2°) without saying it is element-only.
 
 ### Webflow import editor integration and fidelity checks
 
