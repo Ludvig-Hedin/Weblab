@@ -232,6 +232,12 @@ function register(ctx) {
     )
   );
   handle("forms:resend", (_session, open) => siteForms().resend(open.path));
+  handle(
+    "forms:repair",
+    whenIdle((_session, open) =>
+      exclusive(open.path, () => siteForms().repair(open.path))
+    )
+  );
   handle("forms:pause", (_session, open, paused) =>
     siteForms().setPaused(open.path, Boolean(paused))
   );

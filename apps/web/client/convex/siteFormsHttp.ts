@@ -133,7 +133,9 @@ export const registerSite = httpAction(async (ctx, request) => {
     if (!result.ok) {
         return json({ ok: false, reason: result.reason }, result.status);
     }
-    const sent = await sendMail({ to: recipient, ...renderVerifyEmail(confirmLink(verifyToken)) });
+    const sent = result.sendConfirmation
+        ? await sendMail({ to: recipient, ...renderVerifyEmail(confirmLink(verifyToken)) })
+        : null;
     const status = await ctx.runQuery(internal.siteForms._status, {
         manageTokenHash: await sha256Hex(manageToken),
     });
@@ -176,7 +178,9 @@ export const setRecipient = httpAction(async (ctx, request) => {
     if (!result.ok) {
         return json({ ok: false, reason: result.reason }, result.status);
     }
-    const sent = await sendMail({ to: recipient, ...renderVerifyEmail(confirmLink(verifyToken)) });
+    const sent = result.sendConfirmation
+        ? await sendMail({ to: recipient, ...renderVerifyEmail(confirmLink(verifyToken)) })
+        : null;
     const status = await ctx.runQuery(internal.siteForms._status, { manageTokenHash });
     return json({ confirmationSent: Boolean(sent), ok: true, status });
 });

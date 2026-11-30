@@ -121,6 +121,7 @@ contextBridge.exposeInMainWorld("weblab", {
   },
   forms: {
     pause: (paused) => ipcRenderer.invoke("forms:pause", paused),
+    repair: () => ipcRenderer.invoke("forms:repair"),
     resend: () => ipcRenderer.invoke("forms:resend"),
     setRecipient: (email) => ipcRenderer.invoke("forms:setRecipient", email),
     status: () => ipcRenderer.invoke("forms:status"),

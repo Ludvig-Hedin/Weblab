@@ -33,6 +33,12 @@ export const RATE_LIMITS = {
     registerVisitor: { limit: 10, windowMs: HOUR },
     /** Confirmation emails to one address. */
     verifyRecipient: { limit: 3, windowMs: DAY },
+    /**
+     * Confirmation emails overall: a ceiling on mail to new addresses. When
+     * it is reached, setups still save and the email waits for "Send again",
+     * so using up this bucket can't block anyone's form setup.
+     */
+    verifyGlobal: { limit: 500, windowMs: DAY },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

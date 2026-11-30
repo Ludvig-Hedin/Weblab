@@ -253,9 +253,16 @@ test("changing the address, pausing and a refused address", async () => {
 test("a removed layout line is reported and put back", async () => {
   const f = formsFixture();
   await f.siteForms.setRecipient(root, "a@example.com");
+  f.remote.recipientVerified = true;
   fs.writeFileSync(path.join(root, "app/layout.tsx"), LAYOUT);
   expect((await f.siteForms.status(root)).layoutReady).toBe(false);
-  const repaired = await f.siteForms.setRecipient(root, "a@example.com");
+  const before = f.calls.length;
+  const repaired = await f.siteForms.repair(root);
+  // Repair never re-sends the confirmation or changes the address.
+  expect(f.calls.slice(before).every((call) => call.body === undefined)).toBe(
+    true
+  );
+  expect(repaired.state).toBe("on");
   expect(repaired.changed).toEqual(["app/layout.tsx"]);
   expect(repaired.layoutReady).toBe(true);
 });

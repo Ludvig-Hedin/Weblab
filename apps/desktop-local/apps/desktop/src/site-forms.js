@@ -380,12 +380,17 @@ function createSiteForms({
     const email = String(recipient || "").trim();
     const { installed, saved } = connection(root);
     if (installed && saved) {
-      await call(fetchImpl, saved.endpoint, "/sites/recipient", {
+      const sent = await call(fetchImpl, saved.endpoint, "/sites/recipient", {
         body: { recipient: email },
         token: saved.manageToken,
       });
       const changed = install(root, installed);
-      return { changed, ok: true, ...(await status(root)) };
+      return {
+        changed,
+        confirmationSent: sent.confirmationSent !== false,
+        ok: true,
+        ...(await status(root)),
+      };
     }
     if (!findLayout(root)) {
       throw new Error(
@@ -405,6 +410,21 @@ function createSiteForms({
     }
     vault.write({ endpoint: base, manageToken: data.manageToken, siteId });
     const changed = install(root, { endpoint: base, siteId });
+    return {
+      changed,
+      confirmationSent: data.confirmationSent !== false,
+      ok: true,
+      ...(await status(root)),
+    };
+  }
+
+  /** Puts the script and layout line back without touching the address. */
+  async function repair(root) {
+    const { installed, saved } = connection(root);
+    if (!(installed && saved)) {
+      throw new Error("Forms are not set up on this Mac.");
+    }
+    const changed = install(root, installed);
     return { changed, ok: true, ...(await status(root)) };
   }
 
@@ -429,7 +449,7 @@ function createSiteForms({
     return status(root);
   }
 
-  return { resend, setPaused, setRecipient, status };
+  return { repair, resend, setPaused, setRecipient, status };
 }
 
 module.exports = {

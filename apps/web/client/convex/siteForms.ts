@@ -86,6 +86,7 @@ export const _register = internalMutation({
         if (clash) {
             return { ok: false as const, reason: 'Try again.', status: 409 };
         }
+        const mailRefused = await spend(ctx, 'verifyGlobal', 'all', args.now);
         await ctx.db.insert('siteForms', {
             createdAt: args.now,
             manageTokenHash: args.manageTokenHash,
@@ -97,7 +98,7 @@ export const _register = internalMutation({
             verifySentAt: args.now,
             verifyTokenHash: args.verifyTokenHash,
         });
-        return { ok: true as const };
+        return { ok: true as const, sendConfirmation: !mailRefused };
     },
 });
 
@@ -130,6 +131,7 @@ export const _setRecipient = internalMutation({
         if (refused) {
             return refused;
         }
+        const mailRefused = await spend(ctx, 'verifyGlobal', 'all', args.now);
         await ctx.db.patch(site._id, {
             disabledAt: undefined,
             recipient: args.recipient,
@@ -138,7 +140,7 @@ export const _setRecipient = internalMutation({
             verifySentAt: args.now,
             verifyTokenHash: args.verifyTokenHash,
         });
-        return { ok: true as const };
+        return { ok: true as const, sendConfirmation: !mailRefused };
     },
 });
 

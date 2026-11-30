@@ -1548,7 +1548,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       }
       f.status = result;
       f.editing = false;
-      f.notice = notice;
+      f.notice = typeof notice === "function" ? notice(result) : notice;
       if (result.changed?.length) {
         refresh();
         loadChanges();
@@ -1739,14 +1739,17 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     "forms-repair": () =>
       formsCall(
         "Adding the forms script",
-        () => host.forms.setRecipient(golive.forms.status?.recipient || ""),
+        () => host.forms.repair(),
         "The script is back. Publish to send it to visitors."
       ),
     "forms-resend": () =>
       formsCall(
         "Sending the confirmation again",
         () => host.forms.resend(),
-        "Sent. Open the email and press Confirm."
+        (result) =>
+          result.confirmationSent === false
+            ? "The confirmation email couldn’t go out right now. Try again in a while."
+            : "Sent. Open the email and press Confirm."
       ),
     "forms-resume": () =>
       formsCall("Resuming forms", () => host.forms.pause(false)),
@@ -1757,7 +1760,10 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
           ? "Turning on forms"
           : "Saving the address",
         () => host.forms.setRecipient(email),
-        `Confirmation sent to ${email}.`
+        (result) =>
+          result.confirmationSent === false
+            ? "Saved. The confirmation email couldn’t go out right now. Press Send again in a while."
+            : `Confirmation sent to ${email}.`
       );
     },
     "open-live": () => host.publish.openLink(state.deploy.status?.liveUrl),
