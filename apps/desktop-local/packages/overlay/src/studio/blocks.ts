@@ -250,6 +250,22 @@ export function mergeByGroup(
   return out;
 }
 
+/** Another child of `parent` that is the saved version of this preview. */
+export function hasTwin(parent: Element, preview: Element): boolean {
+  const text = preview.textContent?.trim() ?? "";
+  return Array.from(parent.children).some(
+    (child) =>
+      child !== preview &&
+      child.tagName === preview.tagName &&
+      (child.textContent?.trim() ?? "") === text &&
+      [...preview.attributes].every(
+        (a) =>
+          !a.name.startsWith("data-weblab") ||
+          child.getAttribute(a.name) === a.value
+      )
+  );
+}
+
 /** How long a preview may wait for the real element before it goes anyway. */
 export const PREVIEW_HANDOFF_MS = 4000;
 
@@ -267,6 +283,11 @@ export function dropWhenReplaced(
   for (const node of nodes) {
     const parent = node.parentElement;
     if (!(parent && node.isConnected)) {
+      continue;
+    }
+    // The page already re-rendered with the saved block: go now.
+    if (hasTwin(parent, node)) {
+      node.remove();
       continue;
     }
     waiting.set(parent, [...(waiting.get(parent) ?? []), node]);

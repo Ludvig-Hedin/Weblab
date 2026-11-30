@@ -264,6 +264,21 @@ ${S} .${P}-sh-dot { width: 6px; height: 6px; border-radius: 3px; background: var
 .${P}-sh-ask { padding: 2px 8px 6px; min-width: 240px; }
 .${P}-sh-ask .${P}-ctl-input { width: 100%; height: 28px; }
 .${P}-sh-error { color: var(--ap-semantic-error); font-size: 11px; min-height: 14px; margin-top: 4px; }
+/* Studio's component instance block, above the class field. */
+${S} .${P}-sh-comp {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; margin-bottom: 4px;
+  border-radius: 8px; background: var(--ap-surface-hover);
+}
+${S} .${P}-sh-comp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+${S} .${P}-sh-comp-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ap-text-primary); min-width: 0; }
+${S} .${P}-sh-comp-kind { color: var(--ap-text-tertiary); font-size: 11px; }
+${S} .${P}-sh-comp-note { color: var(--ap-text-secondary); font-size: 11.5px; line-height: 1.45; }
+${S} .${P}-sh-comp-prop { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 8px; }
+${S} .${P}-sh-comp-prop-name { color: var(--ap-text-secondary); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+${S} .${P}-sh-comp-field { display: flex; height: 28px; border-radius: 6px; background: var(--ap-surface-panel); }
+${S} .${P}-sh-comp-actions { display: flex; gap: 6px; }
+${S} .${P}-sh-comp-actions .${P}-sf-btn, ${S} .${P}-sh-comp-head .${P}-sf-btn { height: 28px; padding: 0 10px; }
+
 /* Studio's prompts for a code embed, a video link or alt text. */
 .${P}-sh-ask-wide { min-width: 320px; max-width: 360px; }
 .${P}-sh-ask .${P}-sh-code {

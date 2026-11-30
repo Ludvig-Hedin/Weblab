@@ -396,11 +396,19 @@ export const StudioSourceTargetSchema = z.object({
 });
 export type StudioSourceTarget = z.infer<typeof StudioSourceTargetSchema>;
 
-/** A component instance, addressed where `<Name …>` is written. */
+/**
+ * A component instance, addressed where `<Name …>` is written: its call
+ * site when known, else the page it is on and which of that component's
+ * instances it is there (Studio's engine finds the call site).
+ */
 export const StudioInstanceSchema = z.object({
-  callSite: SourceLocationSchema,
+  callSite: SourceLocationSchema.nullable().default(null),
   definition: z.string().nullable().default(null),
   name: z.string().min(1).max(64),
+  /** Which instance of `name` on the page, in page order, from 0. */
+  ordinal: z.number().int().min(0).max(1000).optional(),
+  /** The page's path, such as `/` or `/about`. */
+  route: z.string().max(512).optional(),
 });
 export type StudioInstance = z.infer<typeof StudioInstanceSchema>;
 
@@ -997,6 +1005,14 @@ export type ServerEvent =
       error?: string;
     }
   | {
+      type: "studio:instance:result";
+      error?: string;
+      /** The component's file. */
+      file?: string | null;
+      key: string;
+      props?: { default: string | null; name: string; value: string | null }[];
+    }
+  | {
       type: "studio:inventory:result";
       components?: StudioComponentInfo[];
       error?: string;
@@ -1102,6 +1118,12 @@ export type ServerEvent =
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("studio:classes") }),
   z.object({ type: z.literal("studio:inventory") }),
+  z.object({
+    instance: StudioInstanceSchema,
+    /** Echoed back so a late answer for an older selection is ignored. */
+    key: z.string().max(128),
+    type: z.literal("studio:instance"),
+  }),
   z.object({
     frameWidth: z.number().int().positive().max(10_000).optional(),
     type: z.literal("studio:settings"),

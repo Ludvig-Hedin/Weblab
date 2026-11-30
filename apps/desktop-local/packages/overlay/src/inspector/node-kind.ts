@@ -128,7 +128,11 @@ export function layerName(node: Element, displayName?: string | null): string {
     if (node.tagName.toLowerCase() === "body") {
       return "Body";
     }
-    const own = Array.from(node.classList).find((c) => !c.startsWith("__"));
+    // A one-off (`[font-size:48px]`, `hover:[rotate:2deg]`) is a value, not
+    // a name: such a layer is named as if it had no class.
+    const own = Array.from(node.classList).find(
+      (c) => !(c.startsWith("__") || c.includes("["))
+    );
     if (own) {
       return own;
     }

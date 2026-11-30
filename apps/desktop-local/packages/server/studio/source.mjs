@@ -76,35 +76,82 @@ function nameOf(opening) {
   return opening.name.type === "JSXIdentifier" ? opening.name.name : null;
 }
 
-/**
- * The one JSX element at `line` with this tag and, when two share the line,
- * exactly these static classes. Anything less certain is refused.
- */
-export function findElement(source, { line, tagName, classes }) {
-  const ast = program(source);
-  const matches = [];
-  for (const [node, parent] of nodes(ast.program)) {
-    if (
-      node.type === "JSXElement" &&
-      nameOf(node.openingElement) === tagName &&
-      node.openingElement.loc.start.line === line
-    ) {
-      matches.push({ node, parent });
-    }
-  }
-  const exact =
-    matches.length > 1 && classes
-      ? matches.filter(
-          ({ node }) =>
-            staticWords(node.openingElement)?.join(" ") === classes.join(" ")
-        )
-      : matches;
-  if (exact.length !== 1) {
-    refuse(
-      `Could not find the selected <${tagName}> in the source. Select it again.`
+/** The plain text an element writes, as the browser would show it. */
+function textOf(node) {
+  return node.children
+    .map((child) => {
+      if (child.type === "JSXText") {
+        return child.value;
+      }
+      if (
+        child.type === "JSXExpressionContainer" &&
+        child.expression.type === "StringLiteral"
+      ) {
+        return child.expression.value;
+      }
+      return child.type === "JSXElement" ? textOf(child) : "";
+    })
+    .join("")
+    .replace(runOfSpace, " ")
+    .trim();
+}
+
+/** Narrow candidates by exact static classes, then by visible text. */
+function narrow(matches, { classes, text }) {
+  let found = matches;
+  if (found.length > 1 && classes) {
+    found = found.filter(
+      ({ node }) =>
+        staticWords(node.openingElement)?.join(" ") === classes.join(" ")
     );
   }
-  return { ...exact[0], ast };
+  const wanted = text?.replace(runOfSpace, " ").trim();
+  if (found.length > 1 && wanted) {
+    found = found.filter(({ node }) => {
+      const own = textOf(node);
+      return own === wanted || (wanted.length >= 20 && own.startsWith(wanted));
+    });
+  }
+  return found;
+}
+
+/**
+ * The one JSX element with this tag at `line`, told apart from same-line
+ * siblings by its static classes and its text. When the line no longer
+ * holds it (the file changed since the selection), the one element in the
+ * file with exactly this tag, these classes and this text. Anything less
+ * certain is refused.
+ */
+export function findElement(source, { line, tagName, classes, text }) {
+  const ast = program(source);
+  const all = [];
+  for (const [node, parent] of nodes(ast.program)) {
+    if (node.type === "JSXElement" && nameOf(node.openingElement) === tagName) {
+      all.push({ node, parent });
+    }
+  }
+  const onLine = narrow(
+    all.filter(({ node }) => node.openingElement.loc.start.line === line),
+    { classes, text }
+  );
+  if (onLine.length === 1) {
+    return { ...onLine[0], ast };
+  }
+  const anywhere = classes
+    ? narrow(
+        all.filter(
+          ({ node }) =>
+            staticWords(node.openingElement)?.join(" ") === classes.join(" ")
+        ),
+        { classes: null, text }
+      )
+    : [];
+  if (anywhere.length === 1) {
+    return { ...anywhere[0], ast };
+  }
+  refuse(
+    `Could not find the selected <${tagName}> in the source. Select it again.`
+  );
 }
 
 function lineStart(source, pos) {
@@ -225,8 +272,10 @@ function literalValue(attr) {
 }
 
 /** Set, add or remove one static attribute on an opening element. */
-export function setAttributeAt(source, opening, rawName, value) {
-  const name = jsxAttributeName(rawName);
+export function setAttributeAt(source, opening, rawName, value, exact = false) {
+  // A component property keeps its own spelling; an HTML attribute takes
+  // React's (`srcset` → `srcSet`).
+  const name = exact ? rawName : jsxAttributeName(rawName);
   assertWritableAttribute(name);
   if (opening.attributes.some((a) => a.type === "JSXSpreadAttribute")) {
     refuse("This element takes its attributes from code. Change it in Code.");
@@ -499,6 +548,22 @@ export function componentFile(name, lines, step = "  ") {
   ].join("\n");
 }
 
+/** The opening element of the JSX a new component file returns. */
+function findRootOpening(source) {
+  for (const [node] of nodes(program(source).program)) {
+    if (node.type === "ReturnStatement") {
+      let arg = node.argument;
+      while (arg?.type === "ParenthesizedExpression") {
+        arg = arg.expression;
+      }
+      if (arg?.type === "JSXElement") {
+        return arg.openingElement;
+      }
+    }
+  }
+  refuse("Studio could not read the new component.");
+}
+
 /**
  * Turn the selected markup into `components/<Name>.tsx` and put `<Name />`
  * in its place. Returns the file edits.
@@ -525,12 +590,11 @@ export function createComponent(root, read, file, target, name) {
     name,
     importPath(file, created)
   );
+  const body = componentFile(name, dedented(source, node), step);
+  const rootOpening = findRootOpening(body);
+  const marked = setAttributeAt(body, rootOpening, INSTANCE_MARK, name);
   return [
-    {
-      after: componentFile(name, dedented(source, node), step),
-      before: null,
-      file: created,
-    },
+    { after: marked, before: null, file: created },
     { after: next, before: source, file },
   ];
 }
@@ -700,7 +764,7 @@ export function setInstanceProp(source, callSite, name, prop, value) {
     refuse("Studio cannot set this property.");
   }
   const { node } = instanceAt(source, callSite, name);
-  return setAttributeAt(source, node.openingElement, prop, value);
+  return setAttributeAt(source, node.openingElement, prop, value, true);
 }
 
 /** The JSX a component returns, when it is one plain return of markup. */
@@ -819,6 +883,15 @@ export function detachInstance(callSource, callSite, name, definitionSource) {
   const jsx = returnedJsx(declaration);
   const known = { ...propDefaults(fnOf(declaration)), ...values };
   const edits = propEdits(jsx, known);
+  // A detached copy is plain markup again, not an instance.
+  const mark = attributeOf(jsx.openingElement, INSTANCE_MARK);
+  if (mark) {
+    let { start } = mark;
+    while (whitespaceChar.test(definitionSource[start - 1])) {
+      start -= 1;
+    }
+    edits.push({ end: mark.end, start, text: "" });
+  }
   let markup = definitionSource.slice(jsx.start, jsx.end);
   for (const edit of edits.sort((a, b) => b.start - a.start)) {
     markup = splice(
@@ -836,6 +909,120 @@ export function detachInstance(callSource, callSite, name, definitionSource) {
     .map((l, i) => (i && l.startsWith(from) ? to + l.slice(from.length) : l));
   const next = splice(callSource, node.start, node.end, lines.join("\n"));
   return dropUnusedImport(next, name);
+}
+
+/** The marker Studio puts on a component's top element to find instances. */
+export const INSTANCE_MARK = "data-weblab-component";
+
+/** The page file a route is served from, or the 404 page for `/404`. */
+export function routeFile(root, route = "/") {
+  const app = appDir(root);
+  const parts = route.split("/").filter(Boolean);
+  if (parts.some((part) => part.startsWith(".") || part.includes("\\"))) {
+    refuse("Studio could not read this page's address.");
+  }
+  for (const ext of ["tsx", "jsx", "js"]) {
+    const file = [app, ...parts, `page.${ext}`].join("/");
+    if (existsSync(join(root, file))) {
+      return file;
+    }
+  }
+  const notFound = notFoundPage(root);
+  if (notFound) {
+    return notFound;
+  }
+  refuse("Studio could not find this page's file. Open the page from Pages.");
+}
+
+/** Layout files that wrap a route, outermost first. */
+function layoutsOf(root, route = "/") {
+  const app = appDir(root);
+  const parts = route.split("/").filter(Boolean);
+  const out = [];
+  for (let depth = 0; depth <= parts.length; depth += 1) {
+    for (const ext of ["tsx", "jsx", "js"]) {
+      const file = [app, ...parts.slice(0, depth), `layout.${ext}`].join("/");
+      if (existsSync(join(root, file))) {
+        out.push(file);
+      }
+    }
+  }
+  return out;
+}
+
+/** Every `<Name` element in a file, in source order, with its parents. */
+function usesOf(source, name) {
+  const found = [];
+  for (const [node, parent] of nodes(program(source).program)) {
+    if (node.type === "JSXElement" && nameOf(node.openingElement) === name) {
+      found.push({ node, parent });
+    }
+  }
+  return found.sort((a, b) => a.node.start - b.node.start);
+}
+
+/**
+ * Where one instance is used: the n-th `<Name` in its page's file. Only
+ * certain when the page lists its instances as plain markup, so a map, a
+ * condition or a use in a layout is refused rather than guessed.
+ */
+export function resolveInstance(root, read, instance) {
+  const { callSite, name, ordinal, route } = instance;
+  if (callSite?.file && callSite.line && !callSite.file.startsWith("/")) {
+    return callSite;
+  }
+  if (ordinal === undefined) {
+    refuse(`Select this ${name} on the canvas again.`);
+  }
+  for (const layout of layoutsOf(root, route)) {
+    if (usesOf(read(layout), name).length) {
+      refuse(
+        `${name} is also used in ${layout}. Edit that instance from its own file for now.`
+      );
+    }
+  }
+  const file = routeFile(root, route);
+  const uses = usesOf(read(file), name);
+  if (
+    uses.some(
+      ({ parent }) =>
+        !isJsxParent(parent) &&
+        parent?.type !== "ReturnStatement" &&
+        parent?.type !== "ParenthesizedExpression"
+    )
+  ) {
+    refuse(`This page builds its ${name} list in code. Edit it in Code.`);
+  }
+  const use = uses[ordinal];
+  if (!use) {
+    refuse(`Could not find this ${name} in ${file}. Select it again.`);
+  }
+  return { file, line: use.node.openingElement.loc.start.line };
+}
+
+/**
+ * One instance's properties for the panel: each declared property with its
+ * default and the value this instance sets, or null when it uses the default.
+ */
+export function instanceProps(root, read, instance) {
+  const callSite = resolveInstance(root, read, instance);
+  const { node } = instanceAt(read(callSite.file), callSite, instance.name);
+  const component = listComponents(root).find((c) => c.name === instance.name);
+  const values = {};
+  for (const attr of node.openingElement.attributes) {
+    if (attr.type === "JSXAttribute") {
+      values[attr.name.name] = literalValue(attr) ?? null;
+    }
+  }
+  return {
+    callSite,
+    file: component?.file ?? null,
+    props: (component?.props ?? []).map((p) => ({
+      default: p.default,
+      name: p.name,
+      value: values[p.name] ?? null,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------

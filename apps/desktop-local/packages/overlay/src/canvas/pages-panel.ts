@@ -590,7 +590,9 @@ export class PagesPanel {
     } else if (unsaved) {
       tip = `${tip} · unsaved edits`;
     }
-    return { broken, on, tip, title: this.titleOf(path), unsaved };
+    // A utility page is named for what it is, not the site's title.
+    const title = spec.utility ? undefined : this.titleOf(path);
+    return { broken, on, tip, title, unsaved };
   }
 
   private row(spec: RowSpec): HTMLElement {

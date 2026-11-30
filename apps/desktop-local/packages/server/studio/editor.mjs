@@ -23,6 +23,7 @@ import {
   withFreshness,
 } from "./planner.mjs";
 import { scopedEdit } from "./scoped.mjs";
+import { instanceProps } from "./source.mjs";
 import { applySourceOps } from "./sourceops.mjs";
 import { compiledUtilities } from "./utility.mjs";
 
@@ -37,6 +38,12 @@ export { listClasses } from "./classes.mjs";
 export { videoSource } from "./jsx.mjs";
 export { planClass, planDisplay, planUtility } from "./planner.mjs";
 export { listComponents, notFoundPage } from "./source.mjs";
+
+/** One instance's call site and property values, for the panel. */
+export function studioInstance(project, instance) {
+  const root = realpathSync(project);
+  return instanceProps(root, (file) => readSource(root, file), instance);
+}
 
 const jsxFile = /\.(?:js|jsx|tsx)$/;
 
@@ -501,11 +508,14 @@ function savedResult(ref, changes, effect, fallback, notes = []) {
   const styleWarning = cascadeNotice(effect);
   const where = changes.map(({ file }) => file).join(" and ") || fallback;
   const done = notes.length ? `${[...new Set(notes)].join(". ")}.` : "";
+  const saved = changes.length
+    ? `Saved ${where} directly.`
+    : "Nothing changed; the file already says this.";
   return {
     ...resultFor(ref, changes),
     studioEffect: effect.effect,
     styleWarning,
-    summary: [done, `Saved ${where} directly.`, styleWarning]
+    summary: [changes.length ? done : "", saved, styleWarning]
       .filter(Boolean)
       .join(" "),
   };

@@ -240,10 +240,24 @@ export class StructureSet {
     return this.entries()
       .filter((e) => e.op === "insert")
       .flatMap((e) =>
+        // By node type, not `instanceof`: page nodes belong to the frame's
+        // own realm, whose Element is not this window's.
         (e.inner?.length ? e.inner : [e.node]).filter(
-          (n): n is Element => n instanceof Element
+          (n): n is Element => n.nodeType === Node.ELEMENT_NODE
         )
       );
+  }
+
+  /**
+   * Studio: take back every added element whose save failed, so a refused
+   * block never rides along on the next, unrelated save.
+   */
+  dropInserts(): number {
+    const inserts = this.records.filter((r) => r.op === "insert");
+    for (const record of inserts.reverse()) {
+      this.remove(record);
+    }
+    return inserts.length;
   }
 
   /** Undo every structural change and restore every original string. */

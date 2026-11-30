@@ -3,7 +3,6 @@
 // class list is seen; within a file they run bottom-up, so an added block
 // never moves the line of an edit still to come. Model: Claude Opus 5.5.
 import { readMaybe, readSource } from "./files.mjs";
-import { rebasedLine } from "./planner.mjs";
 import {
   addImport,
   appDir,
@@ -12,9 +11,11 @@ import {
   createComponent,
   detachInstance,
   insertLines,
+  listComponents,
   makeProperty,
   notFoundPage,
   notFoundSource,
+  resolveInstance,
   SourceRefused,
   setAttribute,
   setEmbed,
@@ -28,11 +29,11 @@ function opFile(op) {
   if (op.op === "page") {
     return "";
   }
-  return op.instance?.callSite.file ?? op.target.source.file;
+  return op.instance?.callSite?.file ?? op.target?.source.file ?? "";
 }
 
 function opLine(op) {
-  return op.instance?.callSite.line ?? op.target?.source.line ?? 0;
+  return op.instance?.callSite?.line ?? op.target?.source.line ?? 0;
 }
 
 // Attribute edits never add lines, so they go before a block on the same line.
@@ -65,11 +66,11 @@ function hasTailwind(root) {
 }
 
 /**
- * The element an op is about, as the source is now: its receipt rebases the
- * line when its component moved, and earlier one-offs in this save may have
- * changed its classes.
+ * The element an op is about: its receipt's verified line, the classes an
+ * earlier one-off in this save may have changed, and its text to tell
+ * same-line siblings apart. `findElement` checks all of it in the source.
  */
-function locate(root, previews, op, classesBy) {
+function locate(previews, op, classesBy) {
   const { element, source } = op.target;
   if (!(source.line && jsxFile.test(source.file))) {
     throw new SourceRefused(
@@ -78,30 +79,20 @@ function locate(root, previews, op, classesBy) {
   }
   const preview =
     previews instanceof Map ? previews.get(source.studioPreview) : previews;
-  let { line } = source;
-  if (preview && preview.file === source.file && preview.line) {
-    if (
-      preview.element.tagName !== element.tagName ||
-      preview.element.classes.join(" ") !== element.classes.join(" ")
-    ) {
-      throw new SourceRefused("Selection changed. Select the element again.");
-    }
-    try {
-      line = rebasedLine(
-        preview.source,
-        readSource(root, source.file),
-        preview.line,
-        preview.element
-      );
-    } catch (err) {
-      throw new SourceRefused(err.message, { cause: err });
-    }
+  if (
+    preview &&
+    (preview.element.tagName !== element.tagName ||
+      preview.element.classes.join(" ") !== element.classes.join(" "))
+  ) {
+    throw new SourceRefused("Selection changed. Select the element again.");
   }
+  const { line } = source;
   const key = `${source.file}:${line}:${element.tagName}:${element.classes.join(" ")}`;
   return {
     classes: classesBy.get(key) ?? element.classes,
     line,
     tagName: element.tagName,
+    text: element.textPreview,
   };
 }
 
@@ -155,8 +146,12 @@ const handlers = {
       }
     }
   },
-  detach: (op, { edit, existing }) => {
-    const { callSite, definition, name } = op.instance;
+  detach: (op, { edit, existing, root }) => {
+    const { name } = op.instance;
+    const callSite = resolveInstance(root, existing, op.instance);
+    const definition =
+      op.instance.definition ??
+      listComponents(root).find((c) => c.name === name)?.file;
     if (!definition) {
       throw new SourceRefused(`Could not find where ${name} is defined.`);
     }
@@ -166,14 +161,12 @@ const handlers = {
   },
   embed: (op, { at, edit }) =>
     edit(op.target.source.file, (text) => setEmbed(text, at(op), op.code)),
-  insert: (op, { at, edit, root, tailwind }) => {
-    const file = op.instance?.callSite.file ?? op.target.source.file;
-    const target = op.instance
-      ? {
-          classes: null,
-          line: op.instance.callSite.line,
-          tagName: op.instance.name,
-        }
+  insert: (op, { at, edit, existing, root, tailwind }) => {
+    const callSite =
+      op.instance && resolveInstance(root, existing, op.instance);
+    const file = callSite?.file ?? op.target.source.file;
+    const target = callSite
+      ? { classes: null, line: callSite.line, tagName: op.instance.name }
       : at(op);
     edit(file, (text) => {
       const next = insertLines(
@@ -202,8 +195,9 @@ const handlers = {
       "404 page"
     );
   },
-  prop: (op, { edit }) => {
-    const { callSite, name } = op.instance;
+  prop: (op, { edit, existing, root }) => {
+    const { name } = op.instance;
+    const callSite = resolveInstance(root, existing, op.instance);
     edit(callSite.file, (text) =>
       setInstanceProp(text, callSite, name, op.prop, op.value)
     );
@@ -218,7 +212,32 @@ const handlers = {
  * Apply every op to the save's pending files. `files` maps a path to its
  * { before, after } (before is null for a new file). Returns what was done.
  */
-export function applySourceOps(root, previews, ops, files, classesBy) {
+/**
+ * The op with its element's real file and line from its selection receipt.
+ * A Next server component reports a compiled location (`/(rsc)/./app/…`);
+ * the receipt holds the project file Studio verified at selection.
+ */
+function withReceipt(op, previews) {
+  if (!op.target?.source) {
+    return op;
+  }
+  const { source } = op.target;
+  const preview =
+    previews instanceof Map ? previews.get(source.studioPreview) : previews;
+  if (!(preview?.file && preview.line)) {
+    return op;
+  }
+  return {
+    ...op,
+    target: {
+      ...op.target,
+      source: { ...source, file: preview.file, line: preview.line },
+    },
+  };
+}
+
+export function applySourceOps(root, previews, rawOps, files, classesBy) {
+  const ops = rawOps.map((op) => withReceipt(op, previews));
   const read = (file) =>
     files.has(file) ? files.get(file).after : readMaybe(root, file);
   const existing = (file) => {
@@ -229,7 +248,7 @@ export function applySourceOps(root, previews, ops, files, classesBy) {
     return text;
   };
   const context = {
-    at: (op) => locate(root, previews, op, classesBy),
+    at: (op) => locate(previews, op, classesBy),
     created: (file, after, what) => {
       if (read(file) !== null) {
         throw new SourceRefused(`A ${what} already exists at ${file}.`);

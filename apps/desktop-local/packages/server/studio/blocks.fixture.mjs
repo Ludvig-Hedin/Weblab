@@ -27,6 +27,8 @@ import {
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
 const noRootChange = () => undefined;
+const selectAgain = /Select it again/;
+const inCode = /builds its Card list in code/;
 const addedElement = /Added an element/;
 const insideInstead = /Add the block inside it instead/;
 const videoLink = /Paste a YouTube or Vimeo link/;
@@ -446,7 +448,7 @@ test(
       read("components/Hero.tsx"),
       `export function Hero() {
   return (
-    <section className="hero">
+    <section className="hero" data-weblab-component="Hero">
       <h1 className="title">Hello</h1>
       <img src="/images/hero.jpg" alt="" className="hero-image" />
     </section>
@@ -536,7 +538,7 @@ test(
   fixture(async ({ read, saveOps, select, write }) => {
     write(
       "components/Card.tsx",
-      'export function Card() {\n  return (\n    <div className="card">\n      <h3 className="title">Lumen</h3>\n      <img src="/images/lumen.jpg" alt="" />\n    </div>\n  );\n}\n'
+      'export function Card() {\n  return (\n    <div className="card" data-weblab-component="Card">\n      <h3 className="title">Lumen</h3>\n      <img src="/images/lumen.jpg" alt="" />\n    </div>\n  );\n}\n'
     );
     write(
       page,
@@ -582,6 +584,7 @@ test(
     await saveOps([{ instance, op: "detach" }]);
     const detached = read(page);
     assert.ok(detached.includes('<h3 className="title">Saltö</h3>'), detached);
+    assert.ok(detached.includes('<div className="card">'), detached);
     assert.ok(detached.includes('<img src="/images/lumen.jpg" alt="" />'));
     // The first instance still uses the component, so its import stays.
     assert.ok(detached.includes('import { Card } from "../components/Card";'));
@@ -759,6 +762,128 @@ test(
         [stale]
       ),
       textChanged
+    );
+  })
+);
+
+test(
+  "a server component's compiled location saves to the file its receipt verified",
+  fixture(async ({ read, saveOps, select, undoResult }) => {
+    const title = select(page, "h1", ["title"], '<h1 className="title"');
+    const compiled = {
+      ...title.target,
+      source: {
+        ...title.target.source,
+        file: "/(rsc)/./app/page.tsx",
+        line: 86,
+      },
+    };
+    const result = await saveOps(
+      [
+        {
+          block: { kind: "form" },
+          op: "insert",
+          position: "after",
+          target: compiled,
+        },
+      ],
+      [title]
+    );
+    assert.deepEqual(
+      result.diffs.map((d) => d.file),
+      [page]
+    );
+    assert.ok(read(page).includes('<form name="contact"'));
+    await undoResult(result);
+    assert.equal(read(page), basePage);
+  })
+);
+
+test(
+  "an instance picked on the canvas is found by its order on the page",
+  fixture(async ({ read, saveOps, write }) => {
+    write(
+      "components/Card.tsx",
+      'export function Card({ title = "Lumen" }: { title?: string }) {\n  return <div className="card" data-weblab-component="Card">{title}</div>;\n}\n'
+    );
+    write(
+      page,
+      'import { Card } from "../components/Card";\n\nexport default function Page() {\n  return (\n    <main>\n      <Card />\n      <section>\n        <Card />\n      </section>\n    </main>\n  );\n}\n'
+    );
+    const second = { name: "Card", ordinal: 1, route: "/" };
+    await saveOps([
+      { instance: second, op: "prop", prop: "cardTitle", value: "Arka" },
+    ]);
+    assert.ok(
+      read(page).includes('        <Card cardTitle="Arka" />'),
+      read(page)
+    );
+    await saveOps([
+      {
+        block: { file: "components/Card.tsx", kind: "component", name: "Card" },
+        instance: { name: "Card", ordinal: 0, route: "/" },
+        op: "insert",
+        position: "after",
+        target: {
+          element: { classes: ["card"], tagName: "div" },
+          source: { file: "components/Card.tsx", line: 2 },
+        },
+      },
+    ]);
+    assert.equal(read(page).match(/<Card/g).length, 3);
+    assert.ok(
+      read(page).includes("      <Card />\n      <Card />\n      <section>")
+    );
+    await assert.rejects(
+      saveOps([
+        { instance: { name: "Card", ordinal: 7, route: "/" }, op: "detach" },
+      ]),
+      selectAgain
+    );
+    write(
+      page,
+      'import { Card } from "../components/Card";\n\nexport default function Page() {\n  return <main>{["a"].map((k) => <Card key={k} />)}</main>;\n}\n'
+    );
+    await assert.rejects(
+      saveOps([{ instance: second, op: "prop", prop: "title", value: "x" }]),
+      inCode
+    );
+  })
+);
+
+test(
+  "siblings on one line are told apart by their text, and a stale line is found again",
+  fixture(async ({ read, saveOps, write }) => {
+    write(
+      page,
+      'export default function Page() {\n  return (\n    <main>\n      <div className="logo-row"><span>LUMEN</span><span>ARKA</span><span>Nordhavn</span></div>\n      <p className="lead">Intro</p>\n    </main>\n  );\n}\n'
+    );
+    const arka = {
+      element: { classes: [], tagName: "span", textPreview: "ARKA" },
+      source: { file: page, line: 4 },
+    };
+    await saveOps([
+      {
+        block: { html: "<span>NEW</span>", kind: "html" },
+        op: "insert",
+        position: "after",
+        target: arka,
+      },
+    ]);
+    assert.ok(
+      read(page).includes("<span>ARKA</span>\n      <span>NEW</span>"),
+      read(page)
+    );
+    // The paragraph moved down a line; its old line still finds it by class.
+    const lead = {
+      element: { classes: ["lead"], tagName: "p", textPreview: "Intro" },
+      source: { file: page, line: 5 },
+    };
+    await saveOps([
+      { name: "title", op: "attr", target: lead, value: "Intro" },
+    ]);
+    assert.ok(
+      read(page).includes('<p className="lead" title="Intro">Intro</p>')
     );
   })
 );

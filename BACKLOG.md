@@ -74,6 +74,22 @@ later without re-discovering the context.
   - Toasts ("Couldn't save…", "May be overridden here…") sit over the floating bottom toolbar.
   - In "All with this class", a field can show this element's one-off value (for example Rotation 2°) without saying it is element-only.
 
+### Studio building blocks: known limits after the first slice
+
+- **Discovered:** 2026-11-30, F-841, desktop-local (Studio building blocks PR).
+- **Where:** `apps/desktop-local/packages/server/studio/{source,sourceops,jsx}.mjs`, `packages/overlay/src/studio/{blocks,instances,components-panel,source-ops}.ts`.
+- **Symptom / limits:**
+  - Server-rendered instances are found by a `data-weblab-component` marker Studio writes on components it creates, plus their order on the page. Components written by hand (no marker) are only recognized when the editor's component registry sees them (client components, or two or more uses). Instances used in a layout, or built in a `map` or a condition, are refused with a reason.
+  - Instance properties are text only (`<Card title="…" />`); image properties can be made but are set per instance in Code. Detach refuses components that compute markup.
+  - The Form block has no handler: it posts nowhere until Go live (slice 7) adds form submissions.
+  - Studio's blocks write single-property arbitrary utilities (`[padding-top:64px]`), which the Style panel edits cleanly but which read long in code. A later step could offer named classes for blocks.
+  - WebP conversion covers JPEG and PNG only, caps the long side at 2560 px at quality 0.82, and keeps only the WebP (the original upload is not stored).
+  - Variable binding writes CSS custom properties only; a utility-class token is refused. Class saves still show "May be overridden here" (see the Style panel entry above).
+  - The 404 page has one template; the Pages Router `pages/404` is not handled.
+  - The Studio component name prompt checks names against the inventory; two Studio windows on one site could still race (the engine refuses the second write).
+- **Next step:** Add the marker to existing components on request ("Make this a Studio component"), resolve layout instances by the layout's own order, and offer image properties per instance.
+- **Tags:** `#desktop` `#tech-debt`
+
 ### Webflow import editor integration and fidelity checks
 
 - **Discovered:** 2026-11-27, Webflow parity slice 6.

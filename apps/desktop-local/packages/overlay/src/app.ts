@@ -18,6 +18,8 @@ import {
   type StudioBreakpoint,
   type StudioClassAction,
   type StudioComponentInfo,
+  type StudioInstance,
+  type StudioSourceOp,
 } from "@airship/protocol";
 import { SEED_MODELS } from "@airship/protocol/models";
 import { isImageFile, setWebpUploads } from "./assets/client";
@@ -68,7 +70,7 @@ import {
 import { ChromeLayer } from "./chrome-layer";
 import { CommentSet } from "./comment-set";
 import { InlineContentEditor } from "./components/inline-content";
-import { ComponentLayer } from "./components/layer";
+import { ComponentLayer, suggestName } from "./components/layer";
 import { selectedLineRange } from "./diff-view";
 import {
   DND,
@@ -114,6 +116,7 @@ import {
 import {
   closeOpenPopover,
   createMenu,
+  type MenuEntry,
   mountPopoverHost,
   openPopover,
   type PopoverHandle,
@@ -164,6 +167,12 @@ import {
   type StudioRightTab,
   TOP_H,
 } from "./studio/frame";
+import {
+  type InstanceProp,
+  renderInstanceBlock,
+  renderOpenBlock,
+  StudioInstances,
+} from "./studio/instances";
 import { ScopeStamps, splitByScope } from "./studio/scope-stamps";
 import { withStudioSource } from "./studio/source-ops";
 import {
@@ -242,6 +251,9 @@ const DOCKS_KEY = `${PREFIX}-dock-layout-v2`;
 const LEFT_TAB_KEY = `${PREFIX}-left-tab`;
 
 type LeftTab = "pages" | "layers" | "assets" | "variables" | "components";
+
+/** Studio: how long a new 404 file has to settle before the canvas opens it. */
+const NOT_FOUND_OPEN_DELAY_MS = 1500;
 
 /** Studio: what a new component and a new property may be called. */
 const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]{0,63}$/;
@@ -937,6 +949,18 @@ export class AirshipApp {
   private componentsPanel: StudioComponentsPanel | null = null;
   /** Studio: open the 404 page once the save that creates it lands. */
   private pendingNotFound = false;
+  /** Studio: component instances on the canvas, and the open one. */
+  private readonly studioInstances = new StudioInstances(() =>
+    this.components.openRoot()
+  );
+  /** Studio: the selected instance's property values, by request key. */
+  private studioInstanceProps: {
+    error?: string;
+    key: string;
+    props: InstanceProp[] | null;
+  } | null = null;
+  /** Studio: source edits waiting to ride the next request. */
+  private pendingStudioOps: StudioSourceOp[] | null = null;
   private componentsBody: HTMLElement | null = null;
   private studioContext?: StudioContextEngine;
   private studioSelection?: ReturnType<typeof observeStudioSelection>;
@@ -1071,7 +1095,12 @@ export class AirshipApp {
         layer: stage.layer,
         onContextMenu: (at, node) => this.requestContextMenu(at, node),
         resolver: stage.resolver,
-        retarget: (node) => this.components.retarget(node),
+        retarget: (node) => {
+          const target = this.components.retarget(node);
+          return this.studioFrame
+            ? this.studioInstances.retarget(target)
+            : target;
+        },
         swallowPresses: stage.swallowPresses,
       }
     );
@@ -1146,7 +1175,7 @@ export class AirshipApp {
     this.panel = new DesignPanel({
       attrSet: this.attrSet,
       changeSet: this.changeSet,
-      components: this.components.panelHooks(),
+      components: this.studioPanelHooks(this.components.panelHooks()),
       controller: this.controller,
       history: this.history,
       layer: stage.layer,
@@ -1787,6 +1816,7 @@ export class AirshipApp {
         run: () => this.copySelector(),
       },
       ...this.components.menuItems(),
+      ...this.studioInstanceMenu(),
     ]);
     menu.open(spot, "below", { onClose: () => spot.remove() });
   }
@@ -4542,6 +4572,10 @@ export class AirshipApp {
 
   private onSelected(sel: Selection): void {
     this.selected = sel;
+    if (this.studioFrame) {
+      this.studioInstances.follow(sel.node);
+      this.requestInstanceProps(sel.node);
+    }
     this.studioFrame?.schedule();
     this.requestStudioBreakpoint(sel.node);
     this.captureStudioPreview(sel);
@@ -4685,6 +4719,20 @@ export class AirshipApp {
       return;
     }
     if (this.components.onDoubleClick(hit.node, at)) {
+      return;
+    }
+    // Studio: a double-click on an instance opens its component, with what
+    // was pointed at selected inside it.
+    const instance = this.studioFrame
+      ? this.studioInstances.rootOf(hit.node)
+      : null;
+    if (instance) {
+      this.studioInstances.enter(instance);
+      this.controller.select(
+        this.studioInstances.retarget(hit.node),
+        hit.surface,
+        "replace"
+      );
       return;
     }
     if (target) {
@@ -5582,12 +5630,25 @@ export class AirshipApp {
         studioClass,
       } as CreateJobRequest;
     }
-    if (!built) {
+    const ops = this.pendingStudioOps;
+    if (!(built || ops)) {
       return null;
     }
+    const base = (built ?? {
+      agent: this.agent,
+      model: this.models[this.agent],
+      prompt: "",
+      source: this.selected?.source ?? null,
+    }) as CreateJobRequest;
     // Added blocks, alt text, text, components and instance properties are
     // Studio's own writes: they go to its engine, not to an agent.
-    const direct = withStudioSource(built, this.structureSet.studioInserts());
+    const converted = withStudioSource(base, this.structureSet.studioInserts());
+    const direct: CreateJobRequest = ops
+      ? {
+          ...converted,
+          studioSource: [...(converted.studioSource ?? []), ...ops],
+        }
+      : converted;
     if (!direct.visualChanges?.length) {
       return direct;
     }
@@ -6034,26 +6095,132 @@ export class AirshipApp {
 
   /** Studio: write the site's 404 page, then open it on the canvas. */
   private createNotFoundPage(): void {
+    if (this.runStudioOps([{ op: "page", page: "not-found" }])) {
+      this.pendingNotFound = true;
+    }
+  }
+
+  /**
+   * Studio: save these source edits now, with anything else pending, through
+   * the normal save path. False when a save is already running.
+   */
+  private runStudioOps(ops: StudioSourceOp[]): boolean {
     if (this.awaiting) {
       toast("Wait for the current save to finish", { icon: "attention" });
+      return false;
+    }
+    this.pendingStudioOps = ops;
+    try {
+      this.submit();
+    } finally {
+      this.pendingStudioOps = null;
+    }
+    return true;
+  }
+
+  /** Studio: ask the engine for the selected instance's property values. */
+  private requestInstanceProps(node: Element): void {
+    if (!this.studioInstances.isInstance(node)) {
+      this.studioInstanceProps = null;
       return;
     }
-    if (!this.socket.isOpen()) {
-      toast("Not connected. Try again in a moment.", { tone: "error" });
-      return;
-    }
-    const request: CreateJobRequest = {
-      agent: this.agent,
-      model: this.models[this.agent],
-      prompt: "",
-      source: null,
-      studioSource: [{ op: "page", page: "not-found" }],
+    const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    this.studioInstanceProps = { key, props: null };
+    this.socket.send({
+      instance: this.studioInstances.ref(node),
+      key,
+      type: "studio:instance",
+    });
+  }
+
+  /**
+   * In Studio an instance shows Studio's own block (its properties save
+   * directly), whether or not the editor's component layer also knows it.
+   */
+  private studioPanelHooks(
+    hooks: ReturnType<ComponentLayer["panelHooks"]>
+  ): ReturnType<ComponentLayer["panelHooks"]> {
+    return {
+      ...hooks,
+      section: (node) =>
+        this.studioFrame && this.studioInstances.isInstance(node)
+          ? null
+          : hooks.section(node),
     };
-    this.pendingNotFound = true;
-    this.pushBubble(userBubble("Create the 404 page"));
-    this.beginJob();
-    this.applyingVisual = true;
-    this.socket.send({ request, type: "edit" });
+  }
+
+  /** Studio: the instance block, or the open component's bar. */
+  private studioInstanceBlock(node: Element): HTMLElement | null {
+    const open = this.studioInstances.open();
+    if (open?.contains(node)) {
+      const name = open.getAttribute("data-weblab-component") ?? "component";
+      return renderOpenBlock(name, () => {
+        this.studioInstances.exit();
+        this.controller.select(open);
+      });
+    }
+    if (!this.studioInstances.isInstance(node)) {
+      return null;
+    }
+    const ref = this.studioInstances.ref(node);
+    const loaded = this.studioInstanceProps;
+    return renderInstanceBlock({
+      detach: () => this.runStudioOps([{ instance: ref, op: "detach" }]),
+      edit: () => {
+        this.studioInstances.enter(node);
+        this.panel.rebuild();
+      },
+      name: ref.name,
+      props: loaded?.props ?? null,
+      propsError: loaded?.error,
+      setProp: (prop, value) =>
+        this.runStudioOps([{ instance: ref, op: "prop", prop, value }]),
+    });
+  }
+
+  /** Studio's right-click rows for components. */
+  private studioInstanceMenu(): MenuEntry[] {
+    const sel = this.selected;
+    if (!(this.studioFrame && sel)) {
+      return [];
+    }
+    if (this.studioInstances.isInstance(sel.node)) {
+      const ref = this.studioInstances.ref(sel.node);
+      return [
+        { separator: true },
+        {
+          icon: "layer-component",
+          label: "Edit component",
+          run: () => {
+            this.studioInstances.enter(sel.node);
+            this.panel.rebuild();
+          },
+        },
+        {
+          label: "Detach instance",
+          run: () => this.runStudioOps([{ instance: ref, op: "detach" }]),
+        },
+      ];
+    }
+    const open = this.studioInstances.open();
+    const propertyLike = sel.node.tagName === "IMG" || isEditableText(sel.node);
+    if (!(open?.contains(sel.node) && propertyLike && sel.source?.line)) {
+      return [];
+    }
+    const target = { element: sel.element, source: sel.source };
+    return [
+      { separator: true },
+      {
+        icon: "layer-component",
+        label: "Make property",
+        run: () =>
+          this.askComponentName(
+            "make-property",
+            suggestName("make-property", sel.node),
+            (name) => this.runStudioOps([{ name, op: "make-property", target }])
+          ),
+      },
+    ];
   }
 
   private studioHost(
@@ -6183,6 +6350,15 @@ export class AirshipApp {
 
   /** The approved block above the Style sections. */
   private studioHead(node: Element): HTMLElement | null {
+    const head = this.studioClassHead(node);
+    const block = this.studioInstanceBlock(node);
+    if (block && head) {
+      head.prepend(block);
+    }
+    return head ?? block;
+  }
+
+  private studioClassHead(node: Element): HTMLElement | null {
     const width = this.frameWidthOf(node);
     const breakpoint = this.studioBreakpointFor(node);
     return renderStudioHead({
@@ -6367,7 +6543,19 @@ export class AirshipApp {
     ]);
     const anchor =
       opts.anchor ?? this.studioFrame?.railButton("add") ?? this.root;
-    menu.open(anchor, "below");
+    // Beside a rail button, not under it: under it the prompt would cover
+    // the canvas and sit beneath the button's own tooltip.
+    const rail = anchor.closest(`.${cls("sf-rail")}`);
+    if (rail) {
+      const at = anchor.getBoundingClientRect();
+      const spot = el("div", { class: cls("point-anchor") });
+      spot.style.left = `${at.right + 8}px`;
+      spot.style.top = `${at.top - 8}px`;
+      this.root.append(spot);
+      menu.open(spot, "below", { onClose: () => spot.remove() });
+    } else {
+      menu.open(anchor, "below");
+    }
     requestAnimationFrame(() => {
       field.focus();
       field.select();
@@ -6481,10 +6669,17 @@ export class AirshipApp {
     }
     const hit = this.components.selectedInstance();
     const ref = hit ? this.components.instanceRef(hit) : null;
-    const instance =
-      ref?.callSite?.line && ref.callSite.file
-        ? { callSite: ref.callSite, definition: ref.definition, name: ref.name }
-        : undefined;
+    const node = this.selected?.node;
+    let instance: StudioInstance | undefined;
+    if (ref?.callSite?.line && ref.callSite.file) {
+      instance = {
+        callSite: ref.callSite,
+        definition: ref.definition,
+        name: ref.name,
+      };
+    } else if (node && this.studioInstances.isInstance(node)) {
+      instance = this.studioInstances.ref(node);
+    }
     const added = this.structure.insertHtml(insert.html, insert.label, {
       block: insert.block,
       instance,
@@ -6603,6 +6798,16 @@ export class AirshipApp {
           this.studioClasses = new Map(
             ev.classes.map((c) => [c.name, c.usageCount])
           );
+          this.panel.rebuild();
+        }
+        return true;
+      case "studio:instance:result":
+        if (this.studioInstanceProps?.key === ev.key) {
+          this.studioInstanceProps = {
+            error: ev.error,
+            key: ev.key,
+            props: ev.props ?? null,
+          };
           this.panel.rebuild();
         }
         return true;
@@ -6855,6 +7060,12 @@ export class AirshipApp {
             });
         }
       } else {
+        // Studio adds blocks with an immediate save; one that did not land
+        // leaves the page rather than every later save.
+        if (this.studioFrame) {
+          this.structureSet.dropInserts();
+          this.syncApplyGroup();
+        }
         this.keepVisual(bundle.status);
       }
     }
@@ -6953,7 +7164,12 @@ export class AirshipApp {
       dropWhenReplaced(this.structureSet.insertedNodes());
       this.refreshStudioInventory();
       if (this.pendingNotFound) {
-        this.stage.goTo?.(NOT_FOUND_PREVIEW_PATH);
+        // Give the dev server a moment to see the new file, or the canvas
+        // opens Next's built-in 404 instead of the site's own.
+        window.setTimeout(
+          () => this.stage.goTo?.(NOT_FOUND_PREVIEW_PATH),
+          NOT_FOUND_OPEN_DELAY_MS
+        );
       }
     }
     this.pendingNotFound = false;

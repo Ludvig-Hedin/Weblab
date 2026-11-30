@@ -13,6 +13,7 @@ import type {
   StudioBreakpoint,
   StudioComponentInfo,
   StudioDirection,
+  StudioInstance,
 } from "@airship/protocol";
 import { resolveServerSource } from "@airship/source/server";
 
@@ -48,6 +49,13 @@ interface Engine {
     historyDir: string,
     direction: StudioDirection
   ) => Promise<RunEditResult>;
+  studioInstance: (
+    root: string,
+    instance: StudioInstance
+  ) => {
+    file: string | null;
+    props: { default: string | null; name: string; value: string | null }[];
+  };
   undo: (
     root: string,
     profile: string,
@@ -195,6 +203,13 @@ export async function loadStudio(root: string, verify: () => void) {
       process.env.WEBLAB_STUDIO_FRAME_PROJECT,
       process.env.WEBLAB_STUDIO_FRAME_WIDTHS
     ),
+    instance(instance: StudioInstance) {
+      if (!engine) {
+        throw new Error("Studio's local engine is unavailable.");
+      }
+      const { file, props } = engine.studioInstance(root, instance);
+      return { file, props };
+    },
     inventory() {
       if (!engine) {
         throw new Error("Studio's local engine is unavailable.");

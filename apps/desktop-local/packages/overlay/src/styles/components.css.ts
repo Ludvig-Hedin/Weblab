@@ -19,6 +19,8 @@ const COMPONENT_BG = "rgba(151, 71, 255, 0.12)";
 const DIM = "rgba(17, 17, 17, 0.55)";
 
 export const css = `
+/* Studio's instance block names the component in its colour. */
+.${PREFIX}-sh-comp-name .${PREFIX}-ic { color: ${COMPONENT}; }
 .${PREFIX}-hover-box.${PREFIX}-component,
 .${PREFIX}-sel-box.${PREFIX}-component {
   border-color: ${COMPONENT};

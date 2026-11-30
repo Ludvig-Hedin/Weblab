@@ -152,7 +152,10 @@ export class ComponentLayer {
     this.hits = new WeakMap();
     // A hot reload can remount the component you are inside; its old element
     // is gone and there is nothing left to be inside of.
-    if (this.scope.current() && !this.scope.current()?.hit.root.isConnected) {
+    // So can a page change: the old document is gone even though its nodes
+    // still report themselves connected to it.
+    const root = this.scope.current()?.hit.root;
+    if (root && !(root.isConnected && root.ownerDocument.defaultView)) {
       this.scope.exit(0);
     }
     this.scope.draw();
@@ -197,6 +200,11 @@ export class ComponentLayer {
   identify(node: Element): { component: boolean; name: string } | null {
     const hit = this.hitFor(node);
     return hit?.root === node ? { component: true, name: hit.link.name } : null;
+  }
+
+  /** The instance whose component is open, if any. */
+  openRoot(): Element | null {
+    return this.scope.current()?.hit.root ?? null;
   }
 
   /** The instance the selection is, if it is one. */

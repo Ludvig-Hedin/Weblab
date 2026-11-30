@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   componentInsert,
+  dropWhenReplaced,
   embedInsert,
   formInsert,
+  hasTwin,
   imageInsert,
   mergeByGroup,
   studioAddRows,
@@ -101,5 +103,27 @@ describe("Studio blocks", () => {
       "Advanced:Code embed",
       "Components:A",
     ]);
+  });
+
+  it("hands a preview over to the saved element", async () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    parent.innerHTML =
+      '<p>Hi</p><form name="contact"><button>Go</button></form>';
+    const preview = parent.querySelector("form") as Element;
+    expect(hasTwin(parent, preview)).toBe(false);
+    dropWhenReplaced([preview], 50);
+    const real = document.createElement("form");
+    real.innerHTML = "<button>Go</button>";
+    parent.append(real);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(parent.querySelectorAll("form")).toHaveLength(1);
+    expect(parent.querySelector("form")).toBe(real);
+    // Already re-rendered before the save answered: removed at once.
+    const again = document.createElement("form");
+    again.innerHTML = "<button>Go</button>";
+    parent.append(again);
+    dropWhenReplaced([again], 5000);
+    expect(parent.querySelectorAll("form")).toHaveLength(1);
   });
 });
