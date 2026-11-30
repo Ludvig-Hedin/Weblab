@@ -970,6 +970,7 @@ This file is owned by **whoever ships the feature**. There is no central reviewe
 | 2026-11-28 | F-689 | Track browser URL ownership through linked stylesheets and report uncertainty for conditional layer registration and unverified selector specificity. |
 | 2026-11-28 | F-689 | Resolve stylesheet ownership through TypeScript bundler lookup and evaluate nested selectors, escaped CSS and simulated states from syntax trees. |
 | 2026-11-28 | F-689 | Expose the cascade effect separately from each proposed edit and restrict project rename to owned source files. |
+| 2026-11-30 | F-856 | Weblab Forms released to production forms-only (routes, tables, cron); sender `forms@weblab.build` set; Resend key for `weblab.build` pending. |
 | 2026-11-30 | F-856, F-857 | Studio Go live: publish review with what changed and before/after, publish history with Restore of any earlier publish, Forms to email through the new Weblab Forms endpoint (Convex HTTP + Resend, honeypot, timing and rate limits), and custom domains with DNS records and status. T-910, T-911. |
 | 2026-11-30 | F-841 | Studio canvas check after direct saves and Undo; adding with nothing selected asks where the block goes; Add panel elements save directly; pending chips name what was added. T-909. |
 | 2026-11-30 | F-841 | Studio building blocks: direct saves for Add panel blocks (Form block, Code embed, YouTube, Vimeo), Assets images with alt text and bounded WebP, components and instance properties, CSS variable bindings and the 404 page; light Publish panel; Preview below the bar. T-909. |
