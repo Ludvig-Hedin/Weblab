@@ -15,7 +15,7 @@ const keyOf = (c: Pick<Change, "property" | "state">): string =>
   `${c.property}|${c.state ?? ""}`;
 
 export class ScopeStamps {
-  private stamps = new WeakMap<
+  private readonly stamps = new WeakMap<
     Element,
     Map<string, { scope: StudioScope; to: string }>
   >();
