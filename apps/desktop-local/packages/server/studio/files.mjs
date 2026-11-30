@@ -2,14 +2,18 @@ import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   fsyncSync,
   ftruncateSync,
   lstatSync,
+  mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
   statSync,
+  unlinkSync,
+  utimesSync,
   watch,
   writeFileSync,
   writeSync,
@@ -25,7 +29,7 @@ const limit = 256 * 1024;
 export const revision = (text) =>
   createHash("sha256").update(text).digest("hex");
 
-function location(root, file, inventory = false) {
+function checkedPath(root, file, inventory = false) {
   if (
     isAbsolute(file) ||
     !(extensions.test(file) || (inventory && file.endsWith(".json"))) ||
@@ -34,7 +38,48 @@ function location(root, file, inventory = false) {
   ) {
     throw new Error("Unsupported source location.");
   }
-  const abs = resolve(root, file);
+  return resolve(root, file);
+}
+
+/**
+ * Where a file Studio creates goes. Every folder that already exists on the
+ * way must be a real folder inside the project, never a link out of it.
+ */
+function newLocation(root, file) {
+  const abs = checkedPath(root, file);
+  let dir = dirname(abs);
+  while (!existsSync(dir)) {
+    dir = dirname(dir);
+  }
+  if (
+    realpathSync(dir) !== dir ||
+    !(dir === root || dir.startsWith(`${root}/`))
+  ) {
+    throw new Error("Linked source folders require an agent.");
+  }
+  return abs;
+}
+
+/** Whether the file exists, without following a link. */
+export function sourceExists(root, file) {
+  try {
+    lstatSync(checkedPath(root, file));
+    return true;
+  } catch (err) {
+    if (err.code === "ENOENT") {
+      return false;
+    }
+    throw err;
+  }
+}
+
+/** The current text, or null when the file does not exist. */
+export function readMaybe(root, file) {
+  return sourceExists(root, file) ? readSource(root, file) : null;
+}
+
+function location(root, file, inventory = false) {
+  const abs = checkedPath(root, file, inventory);
   if (realpathSync(abs) !== abs) {
     throw new Error("Linked source folders require an agent.");
   }
@@ -114,7 +159,82 @@ export function replace(
   );
 }
 
-function writeSource(root, { file, before, after }, verifyRoot, onWrite) {
+function createSource(root, { file, after }, verifyRoot, onWrite) {
+  verifyRoot();
+  const abs = newLocation(root, file);
+  mkdirSync(dirname(abs), { mode: 0o755, recursive: true });
+  // The new folder chain must still resolve to itself inside the project.
+  if (realpathSync(dirname(abs)) !== dirname(abs)) {
+    throw new Error("Linked source folders require an agent.");
+  }
+  let fd;
+  try {
+    fd = openSync(
+      abs,
+      // biome-ignore lint/suspicious/noBitwiseOperators: Combine POSIX open flags.
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        constants.O_NOFOLLOW,
+      0o644
+    );
+  } catch (err) {
+    if (err.code === "EEXIST") {
+      throw new RevisionChanged("Another editor created the file first.", {
+        cause: err,
+      });
+    }
+    throw err;
+  }
+  try {
+    onWrite?.();
+    const bytes = Buffer.from(after);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const n = writeSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (!n) {
+        throw new Error("Incomplete source write.");
+      }
+      offset += n;
+    }
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  verifyRoot();
+  if (readSource(root, file) !== after) {
+    const error = new Error(
+      "Another editor changed the file during verification."
+    );
+    error.observed = readSource(root, file);
+    throw error;
+  }
+}
+
+// Only a file whose bytes are exactly the ones Studio wrote is removed: the
+// Undo of a file Studio created.
+function removeSource(root, { file, before }, verifyRoot, onWrite) {
+  verifyRoot();
+  const abs = location(root, file);
+  if (revision(readFileSync(abs)) !== revision(before)) {
+    throw new RevisionChanged("Source changed before writing.");
+  }
+  onWrite?.();
+  unlinkSync(abs);
+  verifyRoot();
+  if (sourceExists(root, file)) {
+    throw new Error("Another editor changed the file during verification.");
+  }
+}
+
+function writeSource(root, change, verifyRoot, onWrite) {
+  if (change.before === null) {
+    return createSource(root, change, verifyRoot, onWrite);
+  }
+  if (change.after === null) {
+    return removeSource(root, change, verifyRoot, onWrite);
+  }
+  const { file, before, after } = change;
   verifyRoot();
   const abs = location(root, file);
   const fd = openSync(
@@ -163,11 +283,25 @@ function writeSource(root, { file, before, after }, verifyRoot, onWrite) {
 
 function prepareChange(root, change) {
   const { file, before, after } = change;
-  if (readSource(root, file) !== before) {
+  if (before === null && after === null) {
+    throw new Error("Invalid Studio write batch.");
+  }
+  if (before === null) {
+    newLocation(root, file);
+    if (sourceExists(root, file)) {
+      throw new RevisionChanged("Source changed before checkpoint.");
+    }
+  } else if (readSource(root, file) !== before) {
     throw new RevisionChanged("Source changed before checkpoint.");
   }
-  if (Buffer.byteLength(after) > limit || after.includes("\0")) {
+  if (
+    after !== null &&
+    (Buffer.byteLength(after) > limit || after.includes("\0"))
+  ) {
     throw new Error("Unsupported intended source.");
+  }
+  if (before === null) {
+    return { ...change, mode: "100644" };
   }
   const executable =
     // biome-ignore lint/suspicious/noBitwiseOperators: Preserve executable POSIX mode bits.
@@ -177,7 +311,7 @@ function prepareChange(root, change) {
 
 function verifyBatch(root, changes, field, message, ErrorType = Error) {
   for (const change of changes) {
-    if (readSource(root, change.file) !== change[field]) {
+    if (readMaybe(root, change.file) !== change[field]) {
       throw new ErrorType(`${message} ${change.file}`);
     }
   }
@@ -261,4 +395,27 @@ export function replaceBatch(
     // A missing marker pins the recovery, including after a crash.
   }
   return ref;
+}
+
+/**
+ * A dev server's file watcher can miss a write (macOS coalesces file events,
+ * and an in-place write arrives as a truncate plus a write). Then the page
+ * keeps serving the old code until the next change. When the editor sees
+ * that a save changed nothing on the page, it asks for this: touch each
+ * file, bytes unchanged, so the watcher sees one more change. Only then: a
+ * second rebuild of a page that did update would re-run its code (and wipe
+ * what an embed's script just filled in).
+ */
+export function touchSources(root, files) {
+  const now = new Date();
+  let touched = 0;
+  for (const file of files) {
+    try {
+      utimesSync(location(root, file), now, now);
+      touched += 1;
+    } catch {
+      // Gone or outside the site: nothing to wake.
+    }
+  }
+  return touched;
 }

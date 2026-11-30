@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  PREVIEW_MARK,
+  pageShape,
+  sameShape,
+  serverMissed,
+  syncFrame,
+} from "./canvas-sync";
+
+const body = (html: string): HTMLElement => {
+  const doc = document.implementation.createHTMLDocument("t");
+  doc.body.innerHTML = html;
+  return doc.body;
+};
+
+describe("pageShape", () => {
+  it("lists the page's elements by depth and tag", () => {
+    expect(pageShape(body("<main><p>a</p><hr></main>"))).toEqual([
+      "0:main",
+      "1:p",
+      "1:hr",
+    ]);
+  });
+
+  it("leaves out scripts, framework chrome, streamed fragments and the editor", () => {
+    const page = body(
+      '<main><p>a</p></main><script>1</script><nextjs-portal></nextjs-portal><div hidden id="S:0"><p></p></div><div class="__airship-x"></div><div id="__airship-root"></div>'
+    );
+    expect(pageShape(page)).toEqual(["0:main", "1:p"]);
+  });
+
+  it("does not look inside a code embed, whose script may change it", () => {
+    const page = body(
+      '<div data-weblab-embed=""><p id="booking">Ready</p><span></span></div>'
+    );
+    expect(pageShape(page)).toEqual(["0:div"]);
+  });
+
+  it("notices a component instance that was detached in the file", () => {
+    const canvas = pageShape(
+      body('<main><div data-weblab-component="WorkCard"></div></main>')
+    );
+    expect(canvas).toEqual(["0:main", "1:div#WorkCard"]);
+    expect(sameShape(canvas, pageShape(body("<main><div></div></main>")))).toBe(
+      false
+    );
+  });
+
+  it("tells a page with an extra block from the file's", () => {
+    const canvas = pageShape(body("<main><p></p><form></form></main>"));
+    const server = pageShape(body("<main><p></p></main>"));
+    expect(sameShape(canvas, server)).toBe(false);
+    expect(sameShape(server, pageShape(body("<main><p></p></main>")))).toBe(
+      true
+    );
+  });
+});
+
+/** A same-origin frame whose "server" answers with `serverHtml`. */
+function frameWith(canvasHtml: string, serverHtml: string) {
+  const iframe = document.createElement("iframe");
+  document.body.append(iframe);
+  const view = iframe.contentWindow as Window;
+  const doc = iframe.contentDocument as Document;
+  doc.body.innerHTML = canvasHtml;
+  view.fetch = vi.fn(async () => new Response(serverHtml)) as typeof fetch;
+  return { doc, iframe, view };
+}
+
+describe("syncFrame", () => {
+  it("does nothing when the canvas already matches", async () => {
+    const { iframe } = frameWith(
+      "<main><p></p></main>",
+      "<main><p></p></main>"
+    );
+    const reload = vi.fn();
+    const result = await syncFrame(
+      iframe,
+      new AbortController().signal,
+      reload
+    );
+    expect(result).toBe("in-sync");
+    expect(reload).not.toHaveBeenCalled();
+    iframe.remove();
+  });
+
+  it("asks the page's router for a fresh render first", async () => {
+    const { doc, iframe, view } = frameWith(
+      "<main><p></p><form></form></main>",
+      "<main><p></p></main>"
+    );
+    const refresh = vi.fn(() => doc.querySelector("form")?.remove());
+    (view as unknown as { nd: unknown }).nd = { router: { refresh } };
+    const reload = vi.fn();
+    const result = await syncFrame(
+      iframe,
+      new AbortController().signal,
+      reload
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(result).toBe("refreshed");
+    expect(reload).not.toHaveBeenCalled();
+    iframe.remove();
+  });
+
+  it("clears an editor preview left behind", async () => {
+    const { iframe } = frameWith(
+      `<main><p></p><hr ${PREVIEW_MARK}="0"></main>`,
+      "<main><p></p></main>"
+    );
+    const reload = vi.fn();
+    const result = await syncFrame(
+      iframe,
+      new AbortController().signal,
+      reload
+    );
+    expect(result).toBe("previews-cleared");
+    expect(reload).not.toHaveBeenCalled();
+    iframe.remove();
+  });
+
+  it("reloads the frame only as a last resort", async () => {
+    const { iframe } = frameWith(
+      "<main><p></p></main>",
+      "<main><p></p><hr></main>"
+    );
+    const reload = vi.fn();
+    const result = await syncFrame(
+      iframe,
+      new AbortController().signal,
+      reload
+    );
+    expect(result).toBe("reloaded");
+    expect(reload).toHaveBeenCalledWith(iframe);
+    iframe.remove();
+  });
+});
+
+describe("serverMissed", () => {
+  it("is true only while the server still serves the page from before the save", async () => {
+    const { iframe, view } = frameWith(
+      "<main><p></p></main>",
+      "<main><p></p></main><script>self.__x = 1</script>"
+    );
+    const before = Promise.resolve({
+      href: view.location.href,
+      print: "<main><p></p></main>",
+    });
+    expect(await serverMissed(view, before)).toBe(true);
+    view.fetch = vi.fn(
+      async () => new Response("<main><p></p><hr></main>")
+    ) as typeof fetch;
+    expect(await serverMissed(view, before)).toBe(false);
+    // Nothing known from before the save: never guess.
+    expect(await serverMissed(view, null)).toBe(false);
+    iframe.remove();
+  });
+});

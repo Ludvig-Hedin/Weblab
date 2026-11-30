@@ -616,7 +616,10 @@ function serveComponentsApi(
     );
     return;
   }
-  handleComponentsRequest(req, res, { projectRoot }).catch(() => {
+  handleComponentsRequest(req, res, {
+    ownComponents: Boolean(process.env.WEBLAB_STUDIO_HISTORY),
+    projectRoot,
+  }).catch(() => {
     // handleComponentsRequest answers every failure itself.
   });
 }

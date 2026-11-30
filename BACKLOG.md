@@ -74,6 +74,35 @@ later without re-discovering the context.
   - Toasts ("Couldn't save…", "May be overridden here…") sit over the floating bottom toolbar.
   - In "All with this class", a field can show this element's one-off value (for example Rotation 2°) without saying it is element-only.
 
+### Studio building blocks: known limits after the first slice
+
+- **Discovered:** 2026-11-30, F-841, desktop-local (Studio building blocks PR).
+- **Where:** `apps/desktop-local/packages/server/studio/{source,sourceops,jsx}.mjs`, `packages/overlay/src/studio/{blocks,instances,components-panel,source-ops}.ts`.
+- **Symptom / limits:**
+  - Server-rendered instances are found by a `data-weblab-component` marker Studio writes on components it creates, plus their order on the page. Components written by hand (no marker) are only recognized when the editor's component registry sees them (client components, or two or more uses). Instances used in a layout, or built in a `map` or a condition, are refused with a reason.
+  - Instance properties are text only (`<Card title="…" />`); image properties can be made but are set per instance in Code. Detach refuses components that compute markup.
+  - The Form block has no handler: it posts nowhere until Go live (slice 7) adds form submissions.
+  - Studio's blocks write single-property arbitrary utilities (`[padding-top:64px]`), which the Style panel edits cleanly but which read long in code. A later step could offer named classes for blocks.
+  - WebP conversion covers JPEG and PNG only, caps the long side at 2560 px at quality 0.82, and keeps only the WebP (the original upload is not stored).
+  - Variable binding writes CSS custom properties only; a utility-class token is refused. Class saves still show "May be overridden here" (see the Style panel entry above).
+  - The 404 page has one template; the Pages Router `pages/404` is not handled.
+  - The Studio component name prompt checks names against the inventory; two Studio windows on one site could still race (the engine refuses the second write).
+  - From the independent review (round 1), not fixed in this slice:
+    - Binding a radius writes four corner longhands next to an existing `border-radius` shorthand, and Detach leaves the old shorthand behind; binding a colour adds `background-color` next to a `background` shorthand. The rule works (later wins) but reads contradictory. The class writer should replace the shorthand.
+    - A colour bound through a one-off (`[color:var(--color-brand)]`) shows the variable name but a black swatch; a Stroke row appears on plain text.
+    - The 404 template has no site navigation (Northwind keeps its nav in the page, not the layout) and uses neutral styles, not the site's classes.
+    - Blocks and Add panel elements save at once while Style edits wait for ⌘S; one model for both is a product decision. Drawn boxes, pastes, duplicates, wraps and deletes also still wait for Save.
+    - The editor's own component bar's "×" needs a manual check; the Next.js dev badge shows in Preview. (The lingering "Add" tooltip was fixed after the lead check.)
+  - From the lead check (after review round 3):
+    - The canvas is now compared with the page the dev server renders after every direct save and Undo, and refreshed in place when they differ (proven with the site's live reload cut off). The dev server's file watcher was also seen missing one save right after an Undo (the server kept serving the old page); Studio now reads the page from the dev server just before a save or Undo and again 2.5 s after it; only when the server still serves exactly the old page does it touch the files it wrote (same bytes) so the watcher sees them again, and it checks the canvas a second time. It never touches after a save the server picked up, because a second rebuild re-runs page scripts (an embed would lose what it filled in). If the first read has not come back before the save lands, Studio does not touch. A save that does not change the current page's markup (a component not on the page, a property whose default stays) still gets one needless touch, and so may a polling watcher (Docker, network drives) slower than 2.5 s; a page that renders differently on every request is never touched.
+    - On the canvas, a code embed's script output resets to its starting markup on the next save to that page (Next runs an inline script once per page load, and the page re-renders). Reload, Preview and the live site show it filled in. This belongs to the open decision on running embed scripts while editing. The check compares the element outline and component markers only, not text or classes, so a stale text edit would not be caught. The last-resort frame reload is skipped while Style changes are pending, and a page whose browser markup always differs from its server markup is reloaded at most once per session.
+    - With nothing selected, Studio asks where the block goes. Guessing the end of `<main>` put blocks outside the site's columns on Northwind (no side padding there); a smarter default (the last section's content column) is a later step.
+    - Breadcrumbs and the element toolbar still name an added divider "hr" while the pending chip says "Divider".
+    - From review round 2: Redo is not offered after ⌘Z undoes a direct save, and that undo waits for the engine's 2 s quiet window before the canvas changes. Embeds run their scripts on the canvas too (Webflow shows a placeholder in the Designer); keep or change is a product choice.
+    - Studio writes `data-weblab-component` and `data-weblab-video` into the site's code (they reach the live site); an image added from Assets has no width or height.
+- **Next step:** Add the marker to existing components on request ("Make this a Studio component"), resolve layout instances by the layout's own order, and offer image properties per instance.
+- **Tags:** `#desktop` `#tech-debt`
+
 ### Webflow import editor integration and fidelity checks
 
 - **Discovered:** 2026-11-27, Webflow parity slice 6.

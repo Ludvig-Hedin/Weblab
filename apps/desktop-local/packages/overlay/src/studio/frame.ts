@@ -36,7 +36,12 @@ import {
  * open in Studio, so the public flavor never sees any of it.
  */
 
-export type StudioLeftTab = "layers" | "pages" | "assets" | "variables";
+export type StudioLeftTab =
+  | "layers"
+  | "pages"
+  | "assets"
+  | "variables"
+  | "components";
 export type StudioRightTab = "edit" | "settings" | "interactions" | "agent";
 
 /** The approved state names, mapped onto the editor's simulated states. */
@@ -138,19 +143,14 @@ export interface StudioFrameHost {
 }
 
 const RAIL: readonly {
-  id: StudioLeftTab | "add" | "components" | "cms";
+  id: StudioLeftTab | "add" | "cms";
   icon: IconName;
   label: string;
   later?: string;
 }[] = [
   { icon: "plus", id: "add", label: "Add" },
   { icon: "layer-group", id: "layers", label: "Navigator" },
-  {
-    icon: "component",
-    id: "components",
-    label: "Components",
-    later: "Components",
-  },
+  { icon: "component", id: "components", label: "Components" },
   { icon: "page", id: "pages", label: "Pages" },
   { icon: "database", id: "cms", label: "CMS", later: "CMS collections" },
   { icon: "image", id: "assets", label: "Assets" },
@@ -173,6 +173,7 @@ const MORE_ITEMS: readonly {
 
 const LEFT_LABEL: Record<StudioLeftTab, string> = {
   assets: "Assets",
+  components: "Components",
   layers: "Navigator",
   pages: "Pages",
   variables: "Variables",
@@ -232,7 +233,10 @@ function nodeLabel(node: Element): string {
   if (tag === "body") {
     return "Body";
   }
-  const cls0 = Array.from(node.classList).find((c) => !c.startsWith("__"));
+  // A one-off value (`[font-size:48px]`) is not a name; fall back to the tag.
+  const cls0 = Array.from(node.classList).find(
+    (c) => !(c.startsWith("__") || c.includes("["))
+  );
   return cls0 ?? tag;
 }
 
@@ -814,6 +818,9 @@ export class StudioFrame {
       return;
     }
     if (id === "add") {
+      // The Add panel hands focus back when it closes; a focus ring left on
+      // "+" would read as a panel still open.
+      this.railBtns.get("add")?.blur();
       this.host.addElement();
       return;
     }
@@ -1669,5 +1676,10 @@ export class StudioFrame {
   /** Title for the left panel's head, from the rail's words. */
   static leftLabel(tab: StudioLeftTab): string {
     return LEFT_LABEL[tab];
+  }
+
+  /** A rail button, to anchor a small prompt next to the panel it opened. */
+  railButton(id: string): HTMLElement | null {
+    return this.railBtns.get(id) ?? null;
   }
 }

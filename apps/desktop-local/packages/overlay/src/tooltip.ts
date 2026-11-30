@@ -89,10 +89,14 @@ export class Tooltips {
 
   private readonly onOver = (e: Event): void => {
     const target = (e.target as Element | null)?.closest?.("[data-tip]");
-    if (target !== this.pressed) {
-      this.pressed = null;
-    } else if (target) {
+    // The pressed control stays quiet until the pointer reaches another
+    // control. Passing over what it opened (a menu, a prompt) and coming
+    // back is not a new hover: the tip would hang over the open prompt.
+    if (target === this.pressed && target) {
       return;
+    }
+    if (target) {
+      this.pressed = null;
     }
     if (!(target instanceof HTMLElement)) {
       if (this.current) {

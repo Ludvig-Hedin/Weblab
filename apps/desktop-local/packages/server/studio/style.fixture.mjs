@@ -22,7 +22,7 @@ import {
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
 const noRootChange = () => undefined;
-const tokenReason = /Token bindings require an agent/;
+const tokenReason = /Studio binds CSS variables/;
 const dynamicReason = /dynamic classes/;
 const staticReason = /static Tailwind utility/;
 const css = "app/globals.css";
@@ -299,7 +299,7 @@ test(
 );
 
 test(
-  "token bindings, dynamic markup and quoted values are refused with a reason",
+  "utility-class bindings, dynamic markup and quoted values are refused with a reason",
   fixture(async ({ read, saveEdits, write }) => {
     await assert.rejects(
       saveEdits(
@@ -308,7 +308,15 @@ test(
           {
             changes: [
               change("opacity", "0.5"),
-              { ...change("box-shadow", "var(--shadow-md)"), token: "shadow" },
+              {
+                ...change("box-shadow", "0 4px 6px rgb(0 0 0 / 0.1)"),
+                token: {
+                  exact: true,
+                  kind: "utility-class",
+                  name: "shadow-md",
+                  via: "reference",
+                },
+              },
             ],
           },
         ]

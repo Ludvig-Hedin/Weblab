@@ -4,7 +4,14 @@ import { indexStylesheet } from "studio:stylesheet";
 import { createPatch } from "diff";
 import postcss from "postcss";
 import { classChanges, inventory } from "./classes.mjs";
-import { quiet, RevisionChanged, readSource, replaceBatch } from "./files.mjs";
+import {
+  quiet,
+  RevisionChanged,
+  readMaybe,
+  readSource,
+  replaceBatch,
+  sourceExists,
+} from "./files.mjs";
 import {
   displayEffect,
   elementTarget,
@@ -16,6 +23,8 @@ import {
   withFreshness,
 } from "./planner.mjs";
 import { scopedEdit } from "./scoped.mjs";
+import { instanceProps } from "./source.mjs";
+import { applySourceOps } from "./sourceops.mjs";
 import { compiledUtilities } from "./utility.mjs";
 
 // biome-ignore lint/performance/noBarrelFile: These exports are the packaged server API.
@@ -26,7 +35,16 @@ export {
   recoveryDirectory,
 } from "./checkpoints.mjs";
 export { listClasses } from "./classes.mjs";
+export { touchSources } from "./files.mjs";
+export { videoSource } from "./jsx.mjs";
 export { planClass, planDisplay, planUtility } from "./planner.mjs";
+export { listComponents, notFoundPage } from "./source.mjs";
+
+/** One instance's call site and property values, for the panel. */
+export function studioInstance(project, instance) {
+  const root = realpathSync(project);
+  return instanceProps(root, (file) => readSource(root, file), instance);
+}
 
 const jsxFile = /\.(?:js|jsx|tsx)$/;
 
@@ -124,6 +142,22 @@ export function changedTarget() {
   return error;
 }
 
+// A variable the user picked is written as `var(--name)`. A value that only
+// happens to equal a variable, and a detached one, are written as values.
+const cssVariable = /^--[a-zA-Z0-9_-]+$/;
+export function boundChange(change) {
+  const { token, hardcode, ...rest } = change;
+  if (hardcode || token?.via !== "reference") {
+    return rest;
+  }
+  if (token.kind !== "css-var" || !cssVariable.test(token.name)) {
+    throw new Error(
+      "Studio binds CSS variables. This one is a utility class; apply it in Code."
+    );
+  }
+  return { ...rest, to: `var(${token.name})` };
+}
+
 const studioStates = new Set(["hover", "focus-visible", "active", "current"]);
 const leadingColon = /^:/;
 
@@ -150,9 +184,7 @@ function targetContext(root, preview, target, direction) {
   if (JSON.stringify(element) !== JSON.stringify(target.element)) {
     throw new Error("Selection changed.");
   }
-  if (target.changes.some((change) => change.token || change.hardcode)) {
-    throw new Error("Token bindings require an agent.");
-  }
+  target.changes = target.changes.map(boundChange);
   const current = readSource(root, file);
   const line = rebasedLine(source, current, preview.line, element);
   const state =
@@ -242,14 +274,14 @@ function previewFor(previews, target) {
     : previews;
 }
 
-function prepare(root, previews, targets, direction) {
+function prepare(root, previews, targets, direction, ops = []) {
   if (
     !(
-      targets.length &&
+      (targets.length || ops.length) &&
       targets.every((t) => t.changes.length && previewFor(previews, t))
     )
   ) {
-    throw new Error("This selection needs an agent.");
+    throw new Error("Select the element again before saving.");
   }
   const files = new Map();
   const classesBy = new Map();
@@ -267,13 +299,17 @@ function prepare(root, previews, targets, direction) {
       effects.push(step.effect);
     }
   }
-  const effect =
-    effects.find((outcome) => outcome.effect !== "applies") ?? effects.at(-1);
+  const notes = ops.length
+    ? applySourceOps(root, previews, ops, files, classesBy)
+    : [];
+  const effect = effects.find((outcome) => outcome.effect !== "applies") ??
+    effects.at(-1) ?? { effect: "applies" };
   return {
     changes: [...files]
       .filter(([, entry]) => entry.before !== entry.after)
       .map(([file, { after, before }]) => ({ after, before, file })),
     effect,
+    notes,
   };
 }
 
@@ -375,6 +411,23 @@ function cascadeNotice(outcome) {
   return `May be overridden here. ${detail}`;
 }
 
+// What only an agent can do: free text and the edits Studio does not write.
+const agentArrays = [
+  "attrChanges",
+  "comments",
+  "componentActions",
+  "images",
+  "moveChanges",
+  "propChanges",
+  "structuralChanges",
+  "textChanges",
+];
+function assertDirectBatch(request) {
+  if (request.prompt.trim() || agentArrays.some((k) => request[k]?.length)) {
+    throw new Error("This batch includes instructions or multiple edits.");
+  }
+}
+
 export async function save(
   project,
   profile,
@@ -389,20 +442,9 @@ export async function save(
   if (existsSync(join(profile, "save-through-agent"))) {
     throw new Error("Save through agent is on.");
   }
-  const arrays = [
-    "attrChanges",
-    "comments",
-    "componentActions",
-    "images",
-    "moveChanges",
-    "propChanges",
-    "structuralChanges",
-    "textChanges",
-  ];
-  if (request.prompt.trim() || arrays.some((k) => request[k]?.length)) {
-    throw new Error("This batch includes instructions or multiple edits.");
-  }
-  if (request.studioClass && !request.visualChanges?.length) {
+  assertDirectBatch(request);
+  const ops = request.studioSource ?? [];
+  if (request.studioClass && !request.visualChanges?.length && !ops.length) {
     return saveClass(
       project,
       profile,
@@ -414,18 +456,26 @@ export async function save(
       historyDir
     );
   }
-  if (request.studioClass || !request.visualChanges?.length) {
+  if (request.studioClass || !(request.visualChanges?.length || ops.length)) {
     throw new Error("This batch includes instructions or multiple edits.");
   }
   const root = realpathSync(project);
-  const targets = request.visualChanges;
-  const first = prepare(root, preview, targets, direction);
-  const primary = previewFor(preview, targets[0]);
+  const targets = request.visualChanges ?? [];
+  const first = prepare(root, preview, targets, direction, ops);
+  const primaryFile = targets.length
+    ? previewFor(preview, targets[0]).file
+    : first.changes[0]?.file;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: A retry must observe a new quiet window.
-    await quietAll(root, first.changes, primary.file, signal);
+    await quietAll(root, first.changes, primaryFile, signal);
     verifyRoot();
-    const { changes, effect } = prepare(root, preview, targets, direction);
+    const { changes, effect, notes } = prepare(
+      root,
+      preview,
+      targets,
+      direction,
+      ops
+    );
     if (existsSync(join(profile, "save-through-agent"))) {
       throw new Error("Save through agent is on.");
     }
@@ -441,25 +491,32 @@ export async function save(
       }
       throw err;
     }
-    return savedResult(ref, changes, effect, primary.file);
+    return savedResult(ref, changes, effect, primaryFile, notes);
   }
 }
 
 // Wait for each file the save writes to go quiet; with nothing to write,
 // the element's own file still has to settle before a no-op result.
+// A file Studio is about to create has nothing to wait for yet.
 function quietAll(root, changes, fallback, signal) {
-  const files = changes.length ? changes.map(({ file }) => file) : [fallback];
+  const files = (
+    changes.length ? changes.map(({ file }) => file) : [fallback]
+  ).filter((file) => file && sourceExists(root, file));
   return Promise.all(files.map((file) => quiet(root, file, signal)));
 }
 
-function savedResult(ref, changes, effect, fallback) {
+function savedResult(ref, changes, effect, fallback, notes = []) {
   const styleWarning = cascadeNotice(effect);
   const where = changes.map(({ file }) => file).join(" and ") || fallback;
+  const done = notes.length ? `${[...new Set(notes)].join(". ")}.` : "";
+  const saved = changes.length
+    ? `Saved ${where} directly.`
+    : "Nothing changed; the file already says this.";
   return {
     ...resultFor(ref, changes),
     studioEffect: effect.effect,
     styleWarning,
-    summary: [`Saved ${where} directly.`, styleWarning]
+    summary: [changes.length ? done : "", saved, styleWarning]
       .filter(Boolean)
       .join(" "),
   };
@@ -469,14 +526,18 @@ function resultFor(ref, changes) {
   return {
     checkpointId: ref,
     diffs: changes.map((change) => {
-      const patch = createPatch(change.file, change.before, change.after);
+      const patch = createPatch(
+        change.file,
+        change.before ?? "",
+        change.after ?? ""
+      );
       const lines = patch.split("\n").slice(4);
       return {
         ...change,
         additions: lines.filter((line) => line.startsWith("+")).length,
         deletions: lines.filter((line) => line.startsWith("-")).length,
-        isDeleted: false,
-        isNew: false,
+        isDeleted: change.after === null,
+        isNew: change.before === null,
         patch,
       };
     }),
@@ -592,8 +653,12 @@ export async function undo(
 ) {
   const root = realpathSync(project);
   const batch = Array.isArray(diffs) ? diffs : [diffs];
-  await Promise.all(batch.map(({ file }) => quiet(root, file, signal)));
-  if (batch.some((diff) => readSource(root, diff.file) !== diff.after)) {
+  await Promise.all(
+    batch
+      .filter(({ file }) => sourceExists(root, file))
+      .map(({ file }) => quiet(root, file, signal))
+  );
+  if (batch.some((diff) => readMaybe(root, diff.file) !== diff.after)) {
     throw new Error(
       "The file changed after Save. Its current contents have been kept."
     );

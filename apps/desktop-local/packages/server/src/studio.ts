@@ -11,7 +11,9 @@ import type {
   FileDiff,
   JobDiffBundle,
   StudioBreakpoint,
+  StudioComponentInfo,
   StudioDirection,
+  StudioInstance,
 } from "@airship/protocol";
 import { resolveServerSource } from "@airship/source/server";
 
@@ -31,6 +33,8 @@ interface Engine {
     id: string
   ) => string | undefined;
   listClasses: (root: string) => { counts: Record<string, number> };
+  listComponents: (root: string) => StudioComponentInfo[];
+  notFoundPage: (root: string) => string | null;
   projectRecoveryDirectory: (root: string, profile: string) => string;
   recoveryDiffs: (dir: string) => Pick<FileDiff, "after" | "before" | "file">[];
   recoveryDirectory: (root: string, profile: string, ref: string) => string;
@@ -45,6 +49,14 @@ interface Engine {
     historyDir: string,
     direction: StudioDirection
   ) => Promise<RunEditResult>;
+  studioInstance: (
+    root: string,
+    instance: StudioInstance
+  ) => {
+    file: string | null;
+    props: { default: string | null; name: string; value: string | null }[];
+  };
+  touchSources: (root: string, files: string[]) => number;
   undo: (
     root: string,
     profile: string,
@@ -192,6 +204,22 @@ export async function loadStudio(root: string, verify: () => void) {
       process.env.WEBLAB_STUDIO_FRAME_PROJECT,
       process.env.WEBLAB_STUDIO_FRAME_WIDTHS
     ),
+    instance(instance: StudioInstance) {
+      if (!engine) {
+        throw new Error("Studio's local engine is unavailable.");
+      }
+      const { file, props } = engine.studioInstance(root, instance);
+      return { file, props };
+    },
+    inventory() {
+      if (!engine) {
+        throw new Error("Studio's local engine is unavailable.");
+      }
+      return {
+        components: engine.listComponents(root),
+        notFound: engine.notFoundPage(root),
+      };
+    },
     listClasses() {
       if (!engine) {
         throw new Error("Studio's local class engine is unavailable.");
@@ -199,6 +227,10 @@ export async function loadStudio(root: string, verify: () => void) {
       return Object.entries(engine.listClasses(root).counts)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, usageCount]) => ({ name, usageCount }));
+    },
+    /** Wake the site's file watcher for files a save wrote (see `touchSources`). */
+    nudge(files: string[]) {
+      return engine ? engine.touchSources(root, files) : 0;
     },
     recoverHistory(bundle: JobDiffBundle, ref: string) {
       if (!engine) {
@@ -233,12 +265,15 @@ export async function loadStudio(root: string, verify: () => void) {
       const receipts = cache.get(client);
       // Edits on several elements: each target names its own selection.
       const keys = [
-        ...new Set(
-          (request.visualChanges ?? []).map((t) => t.source?.studioPreview)
-        ),
-      ];
+        ...new Set([
+          ...(request.visualChanges ?? []).map((t) => t.source?.studioPreview),
+          ...(request.studioSource ?? []).map((op) =>
+            "target" in op ? op.target.source.studioPreview : undefined
+          ),
+        ]),
+      ].filter(Boolean);
       const receipt =
-        keys.length > 1
+        keys.length > 1 || request.studioSource?.length
           ? new Map(keys.map((id) => [id, id && receipts?.get(id)]))
           : key && receipts?.get(key);
       return engine.save(

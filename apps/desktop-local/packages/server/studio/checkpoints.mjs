@@ -124,9 +124,14 @@ export function recoveryDiffs(
 ) {
   return (record.files ?? [record.file]).map((file, index) => {
     const location = record.files ? join(dir, String(index)) : dir;
+    // A created file has no before image; a deleted one has no intended one.
+    const image = (name, marker) =>
+      existsSync(join(location, marker)) && !existsSync(join(location, name))
+        ? null
+        : readFileSync(join(location, name), "utf8");
     return {
-      after: readFileSync(join(location, "intended"), "utf8"),
-      before: readFileSync(join(location, "before"), "utf8"),
+      after: image("intended", "deleted"),
+      before: image("before", "absent"),
       file,
     };
   });
@@ -199,6 +204,42 @@ export function checkpoint(
   );
 }
 
+/**
+ * Keep both byte images of one file and stage its before image in the
+ * private index. A file Studio creates has no before image: its absence is
+ * recorded and the checkpoint tree leaves it out, so Undo removes it again.
+ * A file Studio deletes has no intended image.
+ */
+function recordImages(store, env, location, change) {
+  const { after, before, file, mode, zero } = change;
+  if (before === null) {
+    writeFileSync(join(location, "absent"), "", { flush: true, mode: 0o600 });
+    // Mode 0 removes the path from the private index (a bare store has no
+    // work tree for --force-remove).
+    git(store, ["update-index", "--index-info"], `0 ${zero}\t${file}\n`, env);
+  } else {
+    writeFileSync(join(location, "before"), before, {
+      flush: true,
+      mode: 0o600,
+    });
+    if (readFileSync(join(location, "before"), "utf8") !== before) {
+      throw new Error("Recovery copy verification failed.");
+    }
+    const blob = git(store, ["hash-object", "-w", "--stdin"], before);
+    git(
+      store,
+      ["update-index", "--add", "--cacheinfo", mode, blob, file],
+      undefined,
+      env
+    );
+  }
+  const intended = after === null ? "deleted" : "intended";
+  writeFileSync(join(location, intended), after ?? "", {
+    flush: true,
+    mode: 0o600,
+  });
+}
+
 export function checkpointBatch(
   root,
   profile,
@@ -266,24 +307,8 @@ export function checkpointBatch(
     for (const [index, { file, before, after, mode }] of changes.entries()) {
       const location = changes.length === 1 ? dir : join(dir, String(index));
       mkdirSync(location, { mode: 0o700, recursive: true });
-      writeFileSync(join(location, "before"), before, {
-        flush: true,
-        mode: 0o600,
-      });
-      if (readFileSync(join(location, "before"), "utf8") !== before) {
-        throw new Error("Recovery copy verification failed.");
-      }
-      writeFileSync(join(location, "intended"), after, {
-        flush: true,
-        mode: 0o600,
-      });
-      const blob = git(store, ["hash-object", "-w", "--stdin"], before);
-      git(
-        store,
-        ["update-index", "--add", "--cacheinfo", mode, blob, file],
-        undefined,
-        env
-      );
+      const zero = "0".repeat(head.length);
+      recordImages(store, env, location, { after, before, file, mode, zero });
       const fd = openSync(location, "r");
       try {
         fsyncSync(fd);
