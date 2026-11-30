@@ -66,7 +66,10 @@ later without re-discovering the context.
 - **2026-11-29 (Style panel slice):** Base edits, several properties and Default-plus-state targets now save directly with one Undo. Fixed on a real Next.js site: server-component locations, tsconfig without `paths`, the motion-freeze sheet blocking evidence, same-tag siblings on one line. Open:
   - "May be overridden here" still shows for class rules that contain colours (the browser re-spells `#3a352e` as `rgb(…)`, so `compiledBinding` finds no matching projection), for every "Only this one" save and for states. Normalize declaration values before comparing, or bind by selector and conditions, then re-check the provenance argument.
   - A save drops the canvas selection, so the next edit needs a reselect.
-  - A base edit the direct writer cannot take still falls back to a Claude turn without asking. In testing before the location fix this ran one turn on the owner's subscription. Consider asking before an agent fallback in Studio.
+  - A base edit the direct writer cannot take still falls back to a Claude turn without asking (merged #31 behaviour). During testing this ran two turns on the owner's subscription before the causes were fixed (server-component locations, multi-element saves). Consider asking before an agent fallback in Studio.
+  - The macOS volume id can change after a restart; the source-location bookmark then fails its identity check and every site asks "Confirm location" again (`source-location.js` `equalIdentity` compares `dev`).
+  - Header `+` menus near the panel bottom open upward and clip (Filters' 20 items) with no scroll cue.
+  - One pending value per property: editing the same property in both scopes keeps only the latest scope's value.
 
 ### Webflow import editor integration and fidelity checks
 
