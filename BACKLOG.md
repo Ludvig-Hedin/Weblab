@@ -38,6 +38,19 @@ later without re-discovering the context.
 
 ## Open
 
+### Web editor: Webflow-parity limits after the rare-CSS slice
+
+- **Discovered:** 2026-12-01, web editor parity audit and first slice (F-264).
+- **Where:** `apps/web/server/src/router/routes/sandbox.ts:11-16`, `apps/web/client/src/lib/editor-scope.ts`, `packages/utility/src/tailwind.ts`.
+- **Symptom / limits:**
+  1. **Plain cloud projects cannot save anything.** Every sandbox file call returns `FORBIDDEN` ("Cloud sandbox access is unavailable until project authorization is implemented", plan `docs/superpowers/plans/2026-09-23-paid-local-editing.md:14`). The canvas stays on "Starting your preview". Web editor style edits save only for local desktop projects (`apps/desktop` shell) and the gated cloud editor (`WEBLAB_CLOUD_EDITOR_ENABLED`). Every web-editor parity slice inherits this: live proof runs on a local desktop project.
+  2. Grid display (`EDITOR_SCOPE.gridLayout`) and gradient backgrounds (`gradientBackground`) stay off: the panel has no track editor and the gradient type is a "coming soon" stub (`background.tsx:234-237`). Studio has both (#37).
+  3. The rest of the CSS translator still carries Tailwind v3 presets that are not checked against v4 (shadow sizes, rounded sizes, some spacing presets). This slice fixed only the values the rare-CSS controls send (blur scale, drop-shadow presets, ease keywords, transforms, touch-action, custom properties).
+  4. `transform-origin: top left` saves as `origin-top-left`, which compiles to `0 0`; the browser reports both as `0px 0px`, so the panel shows pixels after a save.
+  5. Typecheck on a fresh install reports three errors in files this slice does not touch (`convex/lib/sanityBlogReader.ts:55,58`, `packages/utility/test/frame.ts:9`).
+- **Next step:** decide the project-authorization design for cloud sandboxes (or route web parity through the cloud editor), then build the grid track and gradient editors from Studio's (#37).
+- **Tags:** `#editor` `#test-gap` `#tech-debt`
+
 ### Studio "Coming from Webflow" guide (F-858): limits after the first slice
 
 - **Discovered:** 2026-11-30, slice 8 prep (PR #41), independent Opus review.
