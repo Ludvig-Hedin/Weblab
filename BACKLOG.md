@@ -43,17 +43,27 @@ later without re-discovering the context.
 - **Discovered:** 2026-11-30, Webflow parity slice 7 (Go live) build.
 - **Where:** `apps/web/client/convex/siteForms*.ts`, `apps/desktop-local/apps/desktop/src/{site-forms,site-domain,release-flow,release-shots}.js`, `renderer/publish.js`.
 - **Symptom / limits:**
-  1. Forms only send once the production Convex deployment has the `/forms/v1` routes (CI deploys on merge) **and** `RESEND_API_KEY` plus `WEBLAB_FORMS_FROM_EMAIL` are set on prod with a verified sending domain. Until then Studio's default endpoint answers 404. Tested on Convex dev only.
-  2. The Resend account in use is on the free tier (100 emails a day, 3,000 a month, shared by every site). Real client traffic needs a paid plan; owner decision.
+  1. **Production state (2026-11-30):** the `/forms/v1` routes are live on prod (`rapid-crab-113`), released forms-only on top of what prod already ran (see "Production Convex is frozen" below). `WEBLAB_FORMS_FROM_EMAIL=Weblab Forms <forms@weblab.build>` is set on prod. **`RESEND_API_KEY` is not set on prod yet**: `weblab.build` is registered in a different Resend account than the key on the build Mac (`resend-api-key`, which owns `notifications.ludvighedin.com`), so Resend refuses to add it there. Until a full-access key from the account that owns `weblab.build` is set, setups save but no confirmation or form email goes out (submissions answer 502 after confirmation; nothing can be confirmed yet). Honeypot, timing, CORS and refusal checks pass on prod (`output/webflow-parity/go-live/release/prod-checks.txt`).
+  2. Owner decision 2026-11-30: send from `forms@weblab.build` on Resend's **free plan** (100 emails a day, 3,000 a month, shared by every site); no paid upgrade for now.
   3. Turning forms on writes `public/weblab-forms.js` and one `<Script>` line in the root layout outside Studio's checkpoint and ⌘Z Undo (the change shows in the publish review). App Router sites only; static HTML and Pages Router sites are refused with a reason.
   4. Anyone can register a form site (no Weblab account needed). Abuse is bounded by per-network and per-address caps and a daily ceiling on confirmation mail; tying setup to a Weblab or Vercel account would be stronger.
   5. Before/after compares the live site with this Mac's running dev server, not the built test version; dynamic routes (`[slug]`) are not offered.
   6. "What changed" needs a file list saved at build time, so the first publish after this change compares against nothing ("published before Weblab kept file lists").
   7. Restore of a version older than the previous one uses `vercel rollback`, then falls back to `vercel promote` of that build. Vercel plans differ here; the packaged run records which path worked on the personal Hobby account.
   8. Domain: no apex↔www redirect setup, no registrar purchase; "Certificate ready" is an HTTPS probe from this Mac.
-- **Next step:** after merge, set the two prod env vars and a verified sender, then submit a form on a test site against prod; decide on the Resend plan before the agency beta (slice 8).
+- **Next step:** get a full-access Resend key from the account that owns `weblab.build` (owner), set it as `RESEND_API_KEY` on prod (`convex-private env set`, target `prod:rapid-crab-113`), confirm the domain shows "verified" there, then register the Northwind test site against prod with the sink `delivered@resend.dev`, confirm, submit the live Form block, and pause that test setup afterwards.
 - **Risk if ignored:** Forms on published client sites show their error message.
 - **Tags:** `#infra` `#release-gate` `#tech-debt`
+
+### Production Convex is frozen at early October (GitHub Actions are off)
+
+- **Discovered:** 2026-11-30, while releasing #39.
+- **Where:** `.github/workflows/convex-deploy-production.yml`; repo Actions setting (`enabled: false` since about 2026-10-21); Railway production deployments last ran 2026-10-22.
+- **State:** prod Convex (`rapid-crab-113`) runs the backend of commit `6df628b86` (last successful workflow deploy, 2026-10-05) plus the forms release of 2026-11-30, and nothing else from main: its function list matched `6df628b86` exactly (526 functions) before the forms release. Main's cloud editor imports, properties, text, release credentials and retained-version removal functions are **not** on prod. weblab.build serves a 2026-10-22 build. Merging to main does not release anything.
+- **How the forms release was done (owner-approved, forms only):** temp worktree at `6df628b86`, forms files and the three schema/http/cron lines added, pushed to a local anonymous Convex to prove the function list equals prod plus forms only, `deploy --dry-run` (6 added indexes, nothing deleted), then `convex-private deploy` and a post-deploy function-spec diff. Evidence: `output/webflow-parity/go-live/release/`.
+- **Next step:** owner decides when to release main (and whether to turn Actions back on). Until then, any further prod change needs the same forms-only style proof, not a deploy of main.
+- **Risk if ignored:** the next "merge = deploy" assumption ships two months of unreleased backend at once, or a fix silently never reaches prod.
+- **Tags:** `#infra` `#release-gate` `#convex`
 
 ### Web editor trust fixes (#27) still need live proof before release
 

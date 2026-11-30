@@ -16,6 +16,13 @@ Links: changelog / blog / migration / docs
 
 ---
 
+## 2026-11-30 — Weblab Studio Go live (slice 7) and forms-only prod release
+Author: Claude (claude-opus-5-5)
+Area: `apps/desktop-local` (Studio Publish panel), `apps/web/client/convex` (Weblab Forms), Convex production
+Summary: Studio's Publish panel gained what changed + before/after, a publish history with Restore of any earlier publish, Forms to email (new Convex HTTP endpoint with Resend, honeypot, timing and rate limits) and custom domains with DNS records and status. Production Convex was released forms-only on top of the frozen October backend after proving the function list equals prod plus forms. `RESEND_API_KEY` for `weblab.build` is still missing on prod (domain lives in another Resend account).
+Files: `apps/desktop-local/apps/desktop/{renderer/publish.js,src/release-*.js,src/site-forms.js,src/site-domain.js}`, `apps/web/client/convex/siteForms*.ts`, `convex/lib/siteForms.ts`
+Links: PR #39, F-856, F-857, T-910, T-911; evidence `output/webflow-parity/go-live/` (incl. `release/`).
+
 ## 2026-10-21 — Mac Sites folders and moved-source integration
 Author: Codex
 Area: `apps/desktop-local`
