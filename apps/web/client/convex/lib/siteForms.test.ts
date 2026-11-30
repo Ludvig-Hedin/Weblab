@@ -128,6 +128,16 @@ describe('email rendering', () => {
         expect(mail.text).toContain('<img src=x onerror=alert(1)>');
     });
 
+    it('keeps the subject on one line and labels fields readably', () => {
+        const mail = renderSubmissionEmail({
+            fields: [{ name: 'message', value: 'hi' }],
+            form: 'con\ntact',
+            where: 'site.test',
+        });
+        expect(mail.subject).toBe('New form submission: con tact on site.test');
+        expect(mail.html).toContain('>Message</td>');
+    });
+
     it('keeps the confirmation email fixed apart from the link', () => {
         const mail = renderVerifyEmail('https://x.convex.site/forms/v1/confirm?token=a"b');
         expect(mail.subject).toBe('Confirm form emails for your website');
@@ -136,6 +146,7 @@ describe('email rendering', () => {
 
     it('labels the page by origin host and path only', () => {
         expect(pageLabel('https://northwind.test', '/contact')).toBe('northwind.test/contact');
+        expect(pageLabel('https://northwind.test', '/')).toBe('northwind.test');
         expect(pageLabel('javascript:alert(1)', '/x')).toBe('/x');
         expect(pageLabel(null, 'not-a-path')).toBe('your website');
         expect(escapeHtml(`"'&`)).toBe('&quot;&#39;&amp;');

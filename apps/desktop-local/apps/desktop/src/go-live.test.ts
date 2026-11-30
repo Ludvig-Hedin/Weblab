@@ -267,6 +267,18 @@ test("a removed layout line is reported and put back", async () => {
   expect(repaired.layoutReady).toBe(true);
 });
 
+test("sending the confirmation again never rewrites the site's files", async () => {
+  const f = formsFixture();
+  await f.siteForms.setRecipient(root, "a@example.com");
+  fs.writeFileSync(path.join(root, "app/layout.tsx"), LAYOUT);
+  const resent = await f.siteForms.resend(root);
+  expect(f.calls.at(-2)?.body).toEqual({ recipient: "a@example.com" });
+  expect(resent.state).toBe("waiting");
+  expect(fs.readFileSync(path.join(root, "app/layout.tsx"), "utf8")).toBe(
+    LAYOUT
+  );
+});
+
 test("forms set up on another Mac, and sites without a layout", async () => {
   const f = formsFixture();
   await f.siteForms.setRecipient(root, "a@example.com");

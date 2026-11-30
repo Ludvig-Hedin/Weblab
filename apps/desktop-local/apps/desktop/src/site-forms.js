@@ -384,11 +384,15 @@ function createSiteForms({
         body: { recipient: email },
         token: saved.manageToken,
       });
-      const changed = install(root, installed);
+      const changed = install(root, {
+        endpoint: saved.endpoint,
+        siteId: installed.siteId,
+      });
       return {
         changed,
         confirmationSent: sent.confirmationSent !== false,
         ok: true,
+        unchanged: Boolean(sent.unchanged),
         ...(await status(root)),
       };
     }
@@ -424,7 +428,10 @@ function createSiteForms({
     if (!(installed && saved)) {
       throw new Error("Forms are not set up on this Mac.");
     }
-    const changed = install(root, installed);
+    const changed = install(root, {
+      endpoint: saved.endpoint,
+      siteId: installed.siteId,
+    });
     return { changed, ok: true, ...(await status(root)) };
   }
 
@@ -433,8 +440,18 @@ function createSiteForms({
     if (!saved) {
       throw new Error("Forms are not set up on this Mac.");
     }
+    // Only asks for the email again; the site's files stay as they are.
     const current = await status(root);
-    return setRecipient(root, current.recipient);
+    const sent = await call(fetchImpl, saved.endpoint, "/sites/recipient", {
+      body: { recipient: current.recipient },
+      token: saved.manageToken,
+    });
+    return {
+      confirmationSent: sent.confirmationSent !== false,
+      ok: true,
+      unchanged: Boolean(sent.unchanged),
+      ...(await status(root)),
+    };
   }
 
   async function setPaused(root, paused) {

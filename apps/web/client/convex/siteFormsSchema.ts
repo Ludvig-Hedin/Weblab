@@ -29,5 +29,7 @@ export const siteFormTables = {
         key: v.string(),
         windowStart: v.number(),
         count: v.number(),
-    }).index('by_key', ['key']),
+    })
+        .index('by_key', ['key'])
+        .index('by_window', ['windowStart']),
 };

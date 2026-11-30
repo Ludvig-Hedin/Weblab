@@ -127,20 +127,24 @@ export const _setRecipient = internalMutation({
         if (!site) {
             return { ok: false as const, reason: 'Forms are not set up for this site.', status: 404 };
         }
+        if (site.recipient === args.recipient && site.recipientVerified) {
+            // Saving the same confirmed address changes nothing.
+            return { ok: true as const, sendConfirmation: false, unchanged: true };
+        }
         const refused = await spend(ctx, 'verifyRecipient', args.recipientHash, args.now);
         if (refused) {
             return refused;
         }
         const mailRefused = await spend(ctx, 'verifyGlobal', 'all', args.now);
+        // A paused form stays paused; only the address and its confirmation change.
         await ctx.db.patch(site._id, {
-            disabledAt: undefined,
             recipient: args.recipient,
             recipientVerified: false,
             verifyExpiresAt: args.now + VERIFY_TTL_MS,
             verifySentAt: args.now,
             verifyTokenHash: args.verifyTokenHash,
         });
-        return { ok: true as const, sendConfirmation: !mailRefused };
+        return { ok: true as const, sendConfirmation: !mailRefused, unchanged: false };
     },
 });
 
@@ -172,6 +176,36 @@ export const _verify = internalMutation({
             verifyTokenHash: undefined,
         });
         return { ok: true as const };
+    },
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Daily cleanup: rate-limit windows older than two days, and form setups whose
+ * address was never confirmed before the link ran out (30 days old). Bounded
+ * per run; the next run continues.
+ */
+export const _prune = internalMutation({
+    args: {},
+    handler: async (ctx) => {
+        const now = Date.now();
+        let removed = 0;
+        const stale = await ctx.db
+            .query('siteFormRateBuckets')
+            .withIndex('by_window', (q) => q.lt('windowStart', now - 2 * DAY_MS))
+            .take(500);
+        for (const bucket of stale) {
+            await ctx.db.delete(bucket._id);
+            removed += 1;
+        }
+        for (const site of await ctx.db.query('siteForms').take(500)) {
+            if (!site.recipientVerified && site.submissionCount === 0 && site.createdAt < now - 30 * DAY_MS) {
+                await ctx.db.delete(site._id);
+                removed += 1;
+            }
+        }
+        return removed;
     },
 });
 

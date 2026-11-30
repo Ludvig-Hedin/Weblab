@@ -1,9 +1,11 @@
 // Before/after pictures for the publish review: one page of the live site
 // next to the same page on this Mac's running copy. Pictures are taken in a
-// hidden, sandboxed window with its own throwaway session, so they never see
-// the editor, the person's cookies or Studio's own pages.
+// hidden, sandboxed window with its own in-memory session (no "persist:"
+// prefix, so nothing is written to disk), so they never see the editor, the
+// person's cookies or Studio's own pages. That session refuses every
+// permission prompt and download.
 
-const { BrowserWindow } = require("electron");
+const { BrowserWindow, session } = require("electron");
 
 const ROUTE = /^\/[A-Za-z0-9._~\-/%]*$/;
 const LOCAL = /^http:\/\/(?:localhost|127\.0\.0\.1):\d{2,5}\/?$/;
@@ -24,6 +26,20 @@ function pageUrl(base, route, pattern) {
   return `${base.replace(TRAILING_SLASHES, "")}${route}`;
 }
 
+let locked = false;
+function shotSession() {
+  const shots = session.fromPartition("weblab-release-shots");
+  if (!locked) {
+    locked = true;
+    shots.setPermissionRequestHandler((_contents, _permission, done) =>
+      done(false)
+    );
+    shots.setPermissionCheckHandler(() => false);
+    shots.on("will-download", (event) => event.preventDefault());
+  }
+  return shots;
+}
+
 async function capture(url) {
   const win = new BrowserWindow({
     height: HEIGHT,
@@ -33,8 +49,8 @@ async function capture(url) {
       contextIsolation: true,
       nodeIntegration: false,
       offscreen: true,
-      partition: "weblab-release-shots",
       sandbox: true,
+      session: shotSession(),
     },
     width: WIDTH,
   });

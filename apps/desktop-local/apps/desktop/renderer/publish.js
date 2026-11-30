@@ -798,7 +798,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
 
   /** Studio adds the Publish / Forms / Domain tabs around the publish steps. */
   function deployHtml() {
-    if (!STUDIO || state.deploy.phase === "loading") {
+    if (!STUDIO) {
       return publishHtml();
     }
     let body = publishHtml();
@@ -826,11 +826,11 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       case "keys":
         return keysHtml();
       case "busy":
-        return `${head(d.operation || "Checking release")}<div class="pub-body">${steps(DEPLOY_STEPS, d.step)}<span class="pub-faint">Keep this window open until the result is confirmed.</span></div>`;
+        return `${head(d.operation || "Checking release")}<div class="pub-body">${d.builds ? steps(DEPLOY_STEPS, d.step) : steps([["go", esc(d.operation || "Checking release")]], "go")}<span class="pub-faint">Keep this window open until the result is confirmed.</span></div>`;
       case "restore":
         return `${head("Restore the previous live version?", "Visitors will see the previous published version. Your local files stay as they are.")}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-restore", "Restore previous live version", "primary")}</div>`;
       case "restore-version":
-        return `${head("Make this version live again?", `Visitors will see the version published ${esc(when(golive.restoreAt))}. Your files on this Mac stay as they are.`)}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-restore-version", "Restore this version", "primary")}</div>`;
+        return `${head("Make this version live again?", `Visitors will see the version published ${esc(when(golive.restoreAt, true))}. Your files on this Mac stay as they are.`)}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-restore-version", "Restore this version", "primary")}</div>`;
       case "abandon-build":
         return `${head("Discard this build attempt?", "Weblab will check that Vercel has no matching build and the live site has not changed. A late build may still finish, but Weblab will not publish it. You can then try a new build.")}<div class="pub-foot">${button("again", "Cancel")}${button("confirm-abandon-build", "Check and discard attempt", "primary")}</div>`;
       case "fail":
@@ -845,7 +845,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return "";
     }
     const opened = state.deploy.opened.has(entry.id);
-    return `<div class="pub-head"><h2>${esc(title)}</h2><span class="pub-faint">${esc(entry.url)}</span></div><div class="pub-body">${entry.reviewed ? `<span class="pub-faint">You checked this version.</span>` : `<span class="pub-faint">Open the link. Check text, fonts, links and mobile layout.</span>`}<div>${button("open-release", `${ICON.open}Open version`, "", `data-id="${esc(entry.id)}"`)}${entry.reviewed ? "" : button("review", "I checked this version", "solid", `data-id="${esc(entry.id)}" ${opened ? "" : "disabled"}`)}</div></div>`;
+    return `<div class="pub-head"><h2>${esc(title)}</h2><span class="pub-faint">${esc(entry.url)}</span></div><div class="pub-body">${entry.reviewed ? `<span class="pub-faint">You checked this version.</span>` : `<span class="pub-faint">Open the link. Check text, fonts, links and mobile layout.</span>`}<div class="pub-actions">${button("open-release", `${ICON.open}Open version`, "", `data-id="${esc(entry.id)}"`)}${entry.reviewed ? "" : button("review", "I checked this version", "solid", `data-id="${esc(entry.id)}" ${opened ? "" : "disabled"}`)}</div></div>`;
   }
 
   /** Public Weblab: one restore button. Studio: review and publish list. */
@@ -915,10 +915,11 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     return `${head("Release step not confirmed")}<div class="pub-body">${callout(`Check release status before trying again.${said}`, true)}${log}</div><div class="pub-foot">${button("again", "Back")}${button("reconcile", "Check release status", "primary")}${canAsk ? button("ask-ai", "Ask AI to fix it") : ""}</div>`;
   }
 
-  async function releaseAction(label, action, notice) {
+  async function releaseAction(label, action, notice, builds = false) {
     const d = state.deploy;
     const siteId = currentSite?.id;
     Object.assign(d, {
+      builds,
       error: null,
       notice: "",
       operation: label,
@@ -949,6 +950,9 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       Object.assign(d, { notice, phase: "pick", result, status });
       state.deployDot = "ok";
       if (STUDIO) {
+        // The live side of the pictures changed; take them again on request.
+        shotAsk += 1;
+        Object.assign(golive.shot, { data: null, error: "", loading: false });
         loadChanges();
       }
     } catch (error) {
@@ -970,7 +974,8 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       () => host.deploy.start(live ? "production" : "preview"),
       live
         ? "Live version prepared. Check it before you publish. The public address has not changed."
-        : "Test version ready. Open it and check it before the next step."
+        : "Test version ready. Open it and check it before the next step.",
+      true
     );
   }
 
@@ -1215,19 +1220,24 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
 
   const STATUS_WORD = { added: "New", changed: "Changed", removed: "Removed" };
 
-  function when(value) {
+  /** "Today 3:47 PM", or "today at 3:47 PM" inside a sentence. */
+  function when(value, inline = false) {
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) {
       return "";
     }
     const today = new Date().toDateString() === date.toDateString();
     const time = date.toLocaleTimeString([], {
-      hour: "2-digit",
+      hour: "numeric",
       minute: "2-digit",
     });
-    return today
-      ? `Today ${time}`
-      : `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+    const day = today
+      ? "Today"
+      : date.toLocaleDateString([], { day: "numeric", month: "short" });
+    if (!inline) {
+      return `${day} ${time}`;
+    }
+    return today ? `today at ${time}` : `${day} at ${time}`;
   }
 
   /** The heading and first line of the review, by how much is known. */
@@ -1298,7 +1308,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       "toggle-files",
       golive.showFiles
         ? "Hide files"
-        : `Show ${plural(c.files.length, "file", "files")}`,
+        : `Show all ${plural(c.files.length, "file", "files")}`,
       "",
       `aria-expanded="${golive.showFiles}"`
     );
@@ -1326,7 +1336,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return empty(`<span class="pub-error">${esc(s.error)}</span>`);
     }
     if (!s.data) {
-      return empty(button("shot-load", "Show before and after", "solid"));
+      return `<div class="pub-shot-start">${button("shot-load", "Show before and after", "solid")}<span class="pub-faint">Pictures of this page, live and on this Mac.</span></div>`;
     }
     const src = s.side === "before" ? s.data.before : s.data.after;
     if (!src) {
@@ -1355,7 +1365,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     ]
       .map(
         ([key, label]) =>
-          `<button type="button" class="pub-seg-btn" data-act="shot-side" data-side="${key}" aria-pressed="${s.side === key}">${label}</button>`
+          `<button type="button" class="pub-seg-btn" data-act="shot-side" data-side="${key}" aria-pressed="${s.side === key}" ${key === "before" && !c.live ? "disabled" : ""}>${label}</button>`
       )
       .join("");
     return `<div class="pub-compare"><div class="pub-compare-bar"><label class="pub-select"><span class="pub-label">Page</span><select data-field="shot-route" data-focus-key="shot-route" aria-label="Page to compare">${options}</select></label><div class="pub-seg" role="group" aria-label="Before or after">${seg}</div></div>${shotPicture()}</div>`;
@@ -1391,7 +1401,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
         const isLive = !liveMarked && entry.id === liveId;
         liveMarked ||= isLive;
         const restoredFrom = entry.restoredFrom
-          ? ` the ${esc(when(entry.restoredFrom))} version`
+          ? ` the version from ${esc(when(entry.restoredFrom, true))}`
           : "";
         const what =
           entry.kind === "restore"
@@ -1440,13 +1450,16 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     paintDeploy();
   }
 
+  let shotAsk = 0;
   async function loadShot() {
     const s = golive.shot;
     const { route } = s;
+    shotAsk += 1;
+    const ask = shotAsk;
     Object.assign(s, { data: null, error: "", loading: true });
     paintDeploy();
     const result = await host.deploy.shots(route);
-    if (s.route !== route) {
+    if (ask !== shotAsk) {
       return;
     }
     s.loading = false;
@@ -1511,11 +1524,18 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     return { failed, install };
   }
 
+  /** The last action's result; "Confirmation sent" repeats the waiting text. */
+  function formsNotice(f) {
+    const repeats =
+      f.status?.state === "waiting" && f.notice.startsWith("Confirmation sent");
+    return f.notice && !repeats ? doneNote(esc(f.notice)) : "";
+  }
+
   function formsHtml() {
     const f = golive.forms;
     const s = f.status;
     const error = f.error ? `<p class="pub-error">${esc(f.error)}</p>` : "";
-    const done = f.notice ? doneNote(esc(f.notice)) : "";
+    const done = formsNotice(f);
     if (f.busy) {
       return `${head("Forms")}<div class="pub-body">${steps([["go", esc(f.busy)]], "go")}</div>`;
     }
@@ -1649,7 +1669,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
         return `<div class="pub-domain"><div class="pub-domain-head"><b>${esc(domain.name)}</b><span class="pub-state" data-state="${esc(domain.state)}">${word}</span></div><span class="pub-faint">${help}</span>${records}<div class="pub-actions">${domain.state === "ready" ? button("domain-open", `${ICON.open}Open`, "", `data-name="${esc(domain.name)}"`) : button("domain-check", "Check again", "solid", `data-name="${esc(domain.name)}"`)}${button("domain-remove", "Remove", "", `data-name="${esc(domain.name)}"`)}</div></div>`;
       })
       .join("");
-    const flow = `<div class="pub-flow" aria-label="Domain status steps"><span>Pending</span><span aria-hidden="true">›</span><span>Verified</span><span aria-hidden="true">›</span><span>Certificate ready</span></div>`;
+    const flow = `<p class="pub-faint">Each domain goes from Pending (add the records) to Verified to Certificate ready.</p>`;
     return `${head("Custom domain", "Connect the client’s own domain to the live site.")}<div class="pub-body">${flow}${list}</div>${add}`;
   }
 
@@ -1773,10 +1793,14 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
           ? "Turning on forms"
           : "Saving the address",
         () => host.forms.setRecipient(email),
-        (result) =>
-          result.confirmationSent === false
+        (result) => {
+          if (result.unchanged) {
+            return "That address is already confirmed. Nothing changed.";
+          }
+          return result.confirmationSent === false
             ? "Saved. The confirmation email couldn’t go out right now. Press Send again in a while."
-            : `Confirmation sent to ${email}.`
+            : `Confirmation sent to ${email}.`;
+        }
       );
     },
     "open-live": () => host.publish.openLink(state.deploy.status?.liveUrl),
@@ -1987,8 +2011,13 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return;
     }
     const s = golive.shot;
-    const shown = Boolean(s.data || s.error);
-    Object.assign(s, { data: null, error: "", route: event.target.value });
+    const shown = Boolean(s.data || s.error || s.loading);
+    Object.assign(s, {
+      data: null,
+      error: "",
+      loading: false,
+      route: event.target.value,
+    });
     if (shown) {
       loadShot();
     } else {

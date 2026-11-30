@@ -12,6 +12,9 @@ crons.interval('collect cloud customer images', { hours: 1 }, makeFunctionRefere
 crons.interval('collect cloud source receipts', { hours: 24 }, makeFunctionReference<'mutation', Record<string, never>, null>('cloudEditor:_collectReceipts'), {});
 
 
+// Weblab Forms (F-856): drop old rate-limit windows and never-confirmed setups.
+crons.interval('prune site form records', { hours: 24 }, internal.siteForms._prune);
+
 // Purge stale cursor rows every 5 minutes. Without this the `cursors` table
 // accumulates one orphan row per disconnected client (browser crash, tab
 // close without `presence.leave` firing). Over time the `by_project_lastSeen`

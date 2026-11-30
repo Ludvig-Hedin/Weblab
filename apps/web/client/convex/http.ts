@@ -314,6 +314,11 @@ http.route({
 // entirely; auth is the `WEBLAB_AGENT_API_TOKEN` Bearer secret and all data is
 // scoped to the `WEBLAB_AGENT_USER_ID` agent account. Base URL for callers:
 // `https://<deployment>.convex.site/agent/*`.
+http.route({ path: '/agent/health', method: 'GET', handler: agentHealth });
+http.route({ path: '/agent/projects', method: 'GET', handler: agentListProjects });
+http.route({ path: '/agent/project', method: 'GET', handler: agentGetProject });
+http.route({ path: '/agent/project/status', method: 'GET', handler: agentGetProjectStatus });
+
 // ─── Weblab Forms (F-856) ───────────────────────────────────────────────────
 http.route({ path: `${FORMS_PREFIX}/submit`, method: 'POST', handler: formsSubmit });
 http.route({ path: `${FORMS_PREFIX}/submit`, method: 'OPTIONS', handler: formsSubmitPreflight });
@@ -323,10 +328,5 @@ http.route({ path: `${FORMS_PREFIX}/sites/recipient`, method: 'POST', handler: f
 http.route({ path: `${FORMS_PREFIX}/sites/disabled`, method: 'POST', handler: formsSetDisabled });
 http.route({ path: `${FORMS_PREFIX}/confirm`, method: 'GET', handler: formsConfirmPage });
 http.route({ path: `${FORMS_PREFIX}/confirm`, method: 'POST', handler: formsConfirm });
-
-http.route({ path: '/agent/health', method: 'GET', handler: agentHealth });
-http.route({ path: '/agent/projects', method: 'GET', handler: agentListProjects });
-http.route({ path: '/agent/project', method: 'GET', handler: agentGetProject });
-http.route({ path: '/agent/project/status', method: 'GET', handler: agentGetProjectStatus });
 
 export default http;

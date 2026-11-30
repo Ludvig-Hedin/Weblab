@@ -182,7 +182,7 @@ export const setRecipient = httpAction(async (ctx, request) => {
         ? await sendMail({ to: recipient, ...renderVerifyEmail(confirmLink(verifyToken)) })
         : null;
     const status = await ctx.runQuery(internal.siteForms._status, { manageTokenHash });
-    return json({ confirmationSent: Boolean(sent), ok: true, status });
+    return json({ confirmationSent: Boolean(sent), ok: true, status, unchanged: result.unchanged });
 });
 
 /** POST /forms/v1/sites/disabled — pause or resume sending. */

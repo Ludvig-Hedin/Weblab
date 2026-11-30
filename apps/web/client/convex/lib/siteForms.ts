@@ -209,8 +209,8 @@ export function pageLabel(origin: string | null, page: string): string {
             host = '';
         }
     }
-    const path = page.startsWith('/') ? page : '';
-    return `${host}${path}` || 'your website';
+    const path = page.startsWith('/') && page !== '/' ? page : '';
+    return `${host}${path}`.replace(/\s+/g, ' ') || 'your website';
 }
 
 export function renderSubmissionEmail(input: {
@@ -218,18 +218,20 @@ export function renderSubmissionEmail(input: {
     form: string;
     where: string;
 }): { subject: string; text: string; html: string } {
-    const subject = `New form submission: ${input.form} on ${input.where}`.slice(0, 180);
+    // One line: a newline in a subject makes the provider refuse the email.
+    const subject = `New form submission: ${input.form} on ${input.where}`.replace(/\s+/g, ' ').slice(0, 180);
+    const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
     const text = [
         `${input.form} on ${input.where}`,
         '',
-        ...input.fields.map((field) => `${field.name}:\n${field.value || '(empty)'}\n`),
+        ...input.fields.map((field) => `${label(field.name)}:\n${field.value || '(empty)'}\n`),
         '—',
         'Sent by Weblab Forms. Reply to answer the person directly when they gave an email address.',
     ].join('\n');
     const rows = input.fields
         .map(
             (field) =>
-                `<tr><td style="padding:8px 12px 8px 0;vertical-align:top;color:#6b6b6b;white-space:nowrap">${escapeHtml(field.name)}</td><td style="padding:8px 0;white-space:pre-wrap">${escapeHtml(field.value || '(empty)')}</td></tr>`,
+                `<tr><td style="padding:8px 12px 8px 0;vertical-align:top;color:#6b6b6b;white-space:nowrap">${escapeHtml(label(field.name))}</td><td style="padding:8px 0;white-space:pre-wrap">${escapeHtml(field.value || '(empty)')}</td></tr>`,
         )
         .join('');
     const html = `<div style="font:15px/1.5 -apple-system,Segoe UI,sans-serif;color:#1c1a17"><p style="margin:0 0 12px"><b>${escapeHtml(input.form)}</b> on ${escapeHtml(input.where)}</p><table style="border-collapse:collapse">${rows}</table><p style="margin:16px 0 0;color:#6b6b6b;font-size:13px">Sent by Weblab Forms. Reply to answer the person directly when they gave an email address.</p></div>`;
