@@ -336,9 +336,9 @@ const getBorderRadiusDefaultVal = (val: string) => {
 
 const getFilterDefaultVal = (val: string) => {
     return {
-        'blur(0)': 'blur-none',
-        'blur(4px)': 'blur-sm',
-        'blur(8px)': 'blur',
+        // Tailwind v4 scale (v3's `blur-sm` was 4px; in v4 it is 8px).
+        'blur(4px)': 'blur-xs',
+        'blur(8px)': 'blur-sm',
         'blur(12px)': 'blur-md',
         'blur(16px)': 'blur-lg',
         'blur(24px)': 'blur-xl',
@@ -362,17 +362,6 @@ const getFilterDefaultVal = (val: string) => {
         'contrast(1.25)': 'contrast-125',
         'contrast(1.5)': 'contrast-150',
         'contrast(2)': 'contrast-200',
-        'drop-shadow(0 1px 1px rgba(0,0,0,0.05))': 'drop-shadow-sm',
-        'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.1)) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.06))':
-            'drop-shadow',
-        'drop-shadow(0 4px 3px rgba(0, 0, 0, 0.07)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.06))':
-            'drop-shadow-md',
-        'drop-shadow(0 10px 8px rgba(0, 0, 0, 0.04)) drop-shadow(0 4px 3px rgba(0, 0, 0, 0.1))':
-            'drop-shadow-lg',
-        'drop-shadow(0 20px 13px rgba(0, 0, 0, 0.03)) drop-shadow(0 8px 5px rgba(0, 0, 0, 0.08))':
-            'drop-shadow-xl',
-        'drop-shadow(0 25px 25px rgba(0, 0, 0, 0.15))': 'drop-shadow-2xl',
-        'drop-shadow(0 0 #0000)': 'drop-shadow-none',
         'grayscale(0)': 'grayscale-0',
         'grayscale(1)': 'grayscale',
         'hue-rotate(-180deg)': '-hue-rotate-180',
@@ -2224,6 +2213,18 @@ export const propertyMap: Map<
     ],
     ['text-shadow', (val) => `[text-shadow:${getCustomVal(val)}]`],
     [
+        'touch-action',
+        (val) =>
+            ({
+                auto: 'touch-auto',
+                none: 'touch-none',
+                manipulation: 'touch-manipulation',
+                'pan-x': 'touch-pan-x',
+                'pan-y': 'touch-pan-y',
+                'pinch-zoom': 'touch-pinch-zoom',
+            })[val] ?? `[touch-action:${getCustomVal(val)}]`,
+    ],
+    [
         'text-transform',
         {
             uppercase: 'uppercase',
@@ -2255,199 +2256,10 @@ export const propertyMap: Map<
     ],
     [
         'transform',
-        (val) => {
-            const defaultVal = { none: 'transform-none' }[val];
-            if (defaultVal) {
-                return defaultVal;
-            }
-
-            const scaleDefaultVs: Record<string, string> = {
-                '0': '0',
-                '1': '100',
-                '.5': '50',
-                '.75': '75',
-                '.9': '90',
-                '.95': '95',
-                '1.05': '105',
-                '1.1': '110',
-                '1.25': '125',
-                '1.5': '150',
-            };
-            const rotateDefaultVs: Record<string, string> = {
-                '0deg': '0',
-                '1deg': '1',
-                '2deg': '2',
-                '3deg': '3',
-                '6deg': '6',
-                '12deg': '12',
-                '45deg': '45',
-                '90deg': '90',
-                '180deg': '180',
-            };
-            const skewDefaultVs: Record<string, string> = {
-                '0deg': '0',
-                '1deg': '1',
-                '2deg': '2',
-                '3deg': '3',
-                '6deg': '6',
-                '12deg': '12',
-            };
-            const translateDefaultVs: Record<string, string> = {
-                '0px': '0',
-                '1px': 'px',
-                '0.125rem': '0.5',
-                '0.25rem': '1',
-                '0.375rem': '1.5',
-                '0.5rem': '2',
-                '0.625rem': '2.5',
-                '0.75rem': '3',
-                '0.875rem': '3.5',
-                '1rem': '4',
-                '1.25rem': '5',
-                '1.5rem': '6',
-                '1.75rem': '7',
-                '2rem': '8',
-                '2.25rem': '9',
-                '2.5rem': '10',
-                '2.75rem': '11',
-                '3rem': '12',
-                '3.5rem': '14',
-                '4rem': '16',
-                '5rem': '20',
-                '6rem': '24',
-                '7rem': '28',
-                '8rem': '32',
-                '9rem': '36',
-                '10rem': '40',
-                '11rem': '44',
-                '12rem': '48',
-                '13rem': '52',
-                '14rem': '56',
-                '15rem': '60',
-                '16rem': '64',
-                '18rem': '72',
-                '20rem': '80',
-                '24rem': '96',
-                '50%': '1/2',
-                '33.33%': '1/3',
-                '66.66%': '2/3',
-                '25%': '1/4',
-                '75%': '3/4',
-                '100%': 'full',
-            };
-            const transformValConfig: Record<string, (v: string) => string | undefined> = {
-                scale: (v: string) => {
-                    const vs = v.split(',');
-                    if (vs.length === 3) {
-                        return undefined;
-                    }
-                    if (vs[0] === vs[1] || vs.length === 1) {
-                        return `scale-${customTheme.scale?.[vs[0]] || (useAllDefaultValues && scaleDefaultVs[vs[0]]) || `[${vs[0]}]`}`;
-                    }
-                    return vs
-                        .map((v, idx) => {
-                            return `scale-${idx === 0 ? 'x' : 'y'}-${customTheme.scale?.[v] || (useAllDefaultValues && scaleDefaultVs[v]) || `[${v}]`}`;
-                        })
-                        .join(' ');
-                },
-                scaleX: (v: string) =>
-                    `scale-x-${customTheme.scale?.[v] || (useAllDefaultValues && scaleDefaultVs[v]) || `[${v}]`}`,
-                scaleY: (v: string) =>
-                    `scale-y-${customTheme.scale?.[v] || (useAllDefaultValues && scaleDefaultVs[v]) || `[${v}]`}`,
-                rotate: (v: string) => {
-                    const vs = v.split(',');
-                    if (vs.length > 1) {
-                        if (
-                            vs.length === 3 &&
-                            ['0', '0deg'].findIndex((v) => v === vs[0]) > -1 &&
-                            ['0', '0deg'].findIndex((v) => v === vs[1]) > -1
-                        ) {
-                            const t = hasNegative(vs[2]);
-                            return `${t[0]}rotate-${customTheme.rotate?.[t[1]] || (useAllDefaultValues && rotateDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                        }
-                        return undefined;
-                    }
-                    const t = hasNegative(vs[0]);
-                    return `${t[0]}rotate-${customTheme.rotate?.[t[1]] || (useAllDefaultValues && rotateDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                },
-                rotateZ: (v: string) => {
-                    const t = hasNegative(v);
-                    return `${t[0]}rotate-${customTheme.rotate?.[t[1]] || (useAllDefaultValues && rotateDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                },
-                translate: (v: string) => {
-                    const vs = v.split(',');
-                    if (vs.length === 3) {
-                        return undefined;
-                    }
-                    return vs
-                        .map((v, idx) => {
-                            const t = hasNegative(v);
-                            if (/^\d+\.[1-9]{2,}%$/.test(t[1])) {
-                                t[1] = `${Number(t[1].slice(0, -1))
-                                    .toFixed(6)
-                                    .replace(/(\.[1-9]{2})\d+/, '$1')}%`;
-                            }
-                            return `${t[0]}translate-${idx === 0 ? 'x' : 'y'}-${customTheme.translate?.[t[1]] || (useAllDefaultValues && translateDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                        })
-                        .join(' ');
-                },
-                translateX: (v: string) => {
-                    const t = hasNegative(v);
-                    if (/^\d+\.[1-9]{2,}%$/.test(t[1])) {
-                        t[1] = `${Number(t[1].slice(0, -1))
-                            .toFixed(6)
-                            .replace(/(\.[1-9]{2})\d+/, '$1')}%`;
-                    }
-                    return `${t[0]}translate-x-${customTheme.translate?.[t[1]] || (useAllDefaultValues && translateDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                },
-                translateY: (v: string) => {
-                    const t = hasNegative(v);
-                    if (/^\d+\.[1-9]{2,}%$/.test(t[1])) {
-                        t[1] = `${Number(t[1].slice(0, -1))
-                            .toFixed(6)
-                            .replace(/(\.[1-9]{2})\d+/, '$1')}%`;
-                    }
-                    return `${t[0]}translate-y-${customTheme.translate?.[t[1]] || (useAllDefaultValues && translateDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                },
-                skew: (v: string) => {
-                    const vs = v.split(',');
-                    if (vs.length === 3) {
-                        return undefined;
-                    }
-                    return vs
-                        .map((v, idx) => {
-                            const t = hasNegative(v);
-                            return `${t[0]}skew-${idx === 0 ? 'x' : 'y'}-${customTheme.skew?.[t[1]] || (useAllDefaultValues && skewDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                        })
-                        .join(' ');
-                },
-                skewX: (v: string) => {
-                    const t = hasNegative(v);
-                    return `${t[0]}skew-x-${customTheme.skew?.[t[1]] || (useAllDefaultValues && skewDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                },
-                skewY: (v: string) => {
-                    const t = hasNegative(v);
-                    return `${t[0]}skew-y-${customTheme.skew?.[t[1]] || (useAllDefaultValues && skewDefaultVs[t[1]]) || `[${t[1]}]`}`;
-                },
-            };
-            const vals = getCustomVal(val)
-                .replace(/\(.+?\)/g, (v) => v.replace(/_/g, ''))
-                .split(')_')
-                .map((v) => `${v})`);
-            vals[vals.length - 1] = vals[vals.length - 1].slice(0, -1);
-
-            let canUse = true;
-            const res = vals.map((v) => {
-                let canUsePipeV = false;
-                const pipeV = v.replace(/^([a-zA-Z0-9_-]+)\((.+?)\)$/, (r, k: string, v) => {
-                    canUsePipeV = true;
-                    const tmpRes = transformValConfig[k]?.(v) ?? (canUse = false);
-                    return typeof tmpRes === 'string' ? tmpRes : '';
-                });
-                return canUsePipeV ? pipeV : '';
-            });
-            return canUse ? `${[...new Set(res)].join(' ')}` : `[transform:${getCustomVal(val)}]`;
-        },
+        // Tailwind v4 scale/rotate/translate utilities write the separate
+        // `scale`/`rotate`/`translate` properties, so a decomposed transform
+        // reads back as `transform: none` after reload. Keep it exact.
+        (val) => (val === 'none' ? 'transform-none' : `[transform:${getCustomVal(val)}]`),
     ],
     [
         'transform-origin',
@@ -2534,10 +2346,11 @@ export const propertyMap: Map<
                     'cubic-bezier(0.4,0,1,1)': 'ease-in',
                     'cubic-bezier(0,0,0.2,1)': 'ease-out',
                     'cubic-bezier(0.4,0,0.2,1)': 'ease-in-out',
+                    // CSS keywords are not Tailwind's `ease-in*` curves; keep them exact.
                     ease: 'ease-[ease]',
-                    'ease-in': 'ease-in',
-                    'ease-out': 'ease-out',
-                    'ease-in-out': 'ease-in-out',
+                    'ease-in': 'ease-[ease-in]',
+                    'ease-out': 'ease-[ease-out]',
+                    'ease-in-out': 'ease-[ease-in-out]',
                 }[val] ?? (val.startsWith('cubic-bezier') ? `ease-[${getCustomVal(val)}]` : '')
             );
         },

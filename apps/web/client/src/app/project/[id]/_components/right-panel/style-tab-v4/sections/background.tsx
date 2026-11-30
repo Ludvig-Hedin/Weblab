@@ -60,7 +60,7 @@ export const BackgroundSection = observer(function BackgroundSection() {
 
     const BG_TYPE_OPTIONS = [
         { value: 'solid', label: t('background.solid'), icon: <IconBgSolid /> },
-        ...(EDITOR_SCOPE.advancedCss
+        ...(EDITOR_SCOPE.gradientBackground
             ? [{ value: 'gradient', label: t('background.gradient'), icon: <IconBgGradient /> }]
             : []),
         { value: 'image', label: t('background.image'), icon: <IconBgImage /> },

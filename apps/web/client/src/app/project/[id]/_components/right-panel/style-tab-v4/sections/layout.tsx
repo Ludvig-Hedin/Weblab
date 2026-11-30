@@ -62,7 +62,7 @@ export const LayoutSection = observer(function LayoutSection() {
         { value: 'block', label: t('layout.block'), icon: <IconBlock /> },
         { value: 'flex-col', label: t('layout.flexColumn'), icon: <IconFlexCol /> },
         { value: 'flex-row', label: t('layout.flexRow'), icon: <IconFlexRow /> },
-        ...(EDITOR_SCOPE.advancedCss
+        ...(EDITOR_SCOPE.gridLayout
             ? [{ value: 'grid', label: t('layout.grid'), icon: <IconGrid /> }]
             : []),
     ] as const;

@@ -46,9 +46,15 @@ export function getTailwindClasses(oid: string, styles: Record<string, StyleChan
         },
         {} as Record<string, StyleChange>,
     );
+    // The translator has no rule for custom properties (`--card-gap`), so
+    // write them as Tailwind arbitrary properties.
+    const customPropertyClasses = Object.entries(styles)
+        .filter(([key, style]) => key.startsWith('--') && style.type !== StyleChangeType.Custom)
+        .map(([key, style]) => `[${key}:${style.value.trim().replace(/\s+/g, '_')}]`)
+        .filter(cls => !cls.endsWith(':]'));
     const normalColors = Object.entries(styles).reduce(
         (acc, [key, style]) => {
-            if (style.type !== StyleChangeType.Custom) {
+            if (style.type !== StyleChangeType.Custom && !key.startsWith('--')) {
                 acc[key] = style;
             }
             return acc;
@@ -70,7 +76,7 @@ export function getTailwindClasses(oid: string, styles: Record<string, StyleChan
         })
         .filter((v) => v !== undefined);
 
-    return [...twClasses, ...customClasses];
+    return [...twClasses, ...customPropertyClasses, ...customClasses];
 }
 
 export function createCSSRuleString(oid: string, styles: Record<string, StyleChange>) {
