@@ -21,14 +21,20 @@ import type { StudioLeftTab, StudioRightTab } from "./frame";
  * control opens, with the editor's own flash over it.
  */
 
+/** A control in the Style tab's head, which shows once something is selected. */
+export type StylePart = "class" | "scope" | "state";
+
 /** What "Show me" opens or points at. */
 export type ShowTarget =
-  | { left: StudioLeftTab }
-  | { right: StudioRightTab }
+  | { left: StudioLeftTab; heading?: string }
+  | { right: StudioRightTab; part?: StylePart }
+  | { rail: "cms" }
   | { bar: "breakpoints" | "path" | "preview" | "save" }
   | { run: "add" | "palette" | "publish" | "settings" };
 
 export interface PlaceRow {
+  /** The Studio feature exists only as a "Later release" placeholder. */
+  later?: boolean;
   show?: ShowTarget;
   /** Studio's name for it, or "Not in Studio yet". */
   studio: string;
@@ -63,7 +69,7 @@ export const PLACES: readonly PlaceRow[] = [
     show: { run: "add" },
     studio: "Add",
     webflow: "Add panel",
-    where: "The + at the top of the left rail.",
+    where: "The + in the left rail.",
   },
   {
     show: { left: "layers" },
@@ -84,10 +90,10 @@ export const PLACES: readonly PlaceRow[] = [
     where: "Left rail.",
   },
   {
-    show: { left: "pages" },
+    show: { heading: "Utility pages", left: "pages" },
     studio: "Utility pages",
     webflow: "Utility pages",
-    where: "Pages › Utility pages has the 404 page. No password page yet.",
+    where: "At the end of Pages, with the 404 page. No password page yet.",
   },
   {
     show: { left: "assets" },
@@ -99,9 +105,10 @@ export const PLACES: readonly PlaceRow[] = [
     show: { left: "variables" },
     studio: "Variables",
     webflow: "Variables",
-    where: "Left rail. Colours, sizes, spacing, radii and fonts.",
+    where: "Left rail. Colours, spacing, sizes, type, radii, shadows and more.",
   },
   {
+    show: { rail: "cms" },
     studio: NOT_YET,
     webflow: "CMS",
     where: "The rail shows it as a later release.",
@@ -113,39 +120,42 @@ export const PLACES: readonly PlaceRow[] = [
     where: "First tab in the right panel.",
   },
   {
-    show: { right: "edit" },
+    show: { part: "class", right: "edit" },
     studio: "Class",
     webflow: "Selector",
     where: "Top of Style, and on the toolbar above the selection.",
   },
   {
-    show: { right: "edit" },
+    show: { part: "class", right: "edit" },
     studio: "Combo class",
     webflow: "Combo class",
-    where: "In the class menu: Add a combo class…",
+    where: "Class menu › Add a combo class…, once the element has a class.",
   },
   {
-    show: { right: "edit" },
+    show: { part: "class", right: "edit" },
     studio: NOT_YET,
     webflow: "Style manager",
     where: "The class menu renames a class everywhere it is used.",
   },
   {
-    show: { right: "edit" },
+    show: { part: "state", right: "edit" },
     studio: "State",
     webflow: "States",
     where: "Default, Hover, Focus and Pressed. No Current state yet.",
   },
   {
-    show: { right: "edit" },
-    studio: NOT_YET,
+    later: true,
+    show: { right: "settings" },
+    studio: "Settings",
     webflow: "Element settings",
-    where: "Links and alt text are in Style.",
+    where: "A later release. Links and alt text are in Style for now.",
   },
   {
-    studio: NOT_YET,
+    later: true,
+    show: { right: "interactions" },
+    studio: "Interactions",
     webflow: "Interactions",
-    where: "Interactions from an imported Webflow site still run.",
+    where: "A later release. Interactions from an imported site still run.",
   },
   {
     show: { bar: "breakpoints" },
@@ -173,15 +183,15 @@ export const PLACES: readonly PlaceRow[] = [
   },
   {
     show: { run: "publish" },
-    studio: "Publish › Forms",
+    studio: "Forms",
     webflow: "Form settings",
-    where: "Form blocks send to an email address you confirm.",
+    where: "A tab in Publish. Form blocks send to an email you confirm.",
   },
   {
     show: { run: "publish" },
-    studio: "Publish › Domain",
+    studio: "Domain",
     webflow: "Custom domain",
-    where: "Connect the client's domain.",
+    where: "A tab in Publish. Connect the client's domain.",
   },
   {
     show: { run: "settings" },
@@ -205,7 +215,7 @@ export const PLACES: readonly PlaceRow[] = [
     show: { run: "palette" },
     studio: "Command palette",
     webflow: "Quick find",
-    where: "Search in the left rail opens it.",
+    where: "Search in the left rail, or ⌘K.",
   },
   {
     show: { bar: "path" },
@@ -266,7 +276,7 @@ export const KEYS: readonly KeyRow[] = [
   {
     action: "Breakpoints",
     show: { bar: "breakpoints" },
-    studioNote: "No key. Use the top bar. ⇧1 zooms to fit.",
+    studioNote: "No key. Use the top bar.",
     webflow: ["1", "2", "3", "4"],
   },
   {
@@ -292,7 +302,7 @@ export const KEYS: readonly KeyRow[] = [
     action: "Save",
     show: { bar: "save" },
     studio: "edit.save",
-    studioNote: "Style changes wait for it.",
+    studioNote: "Saves your style changes.",
     webflowNote: "Saves as you go",
   },
   { action: "Edit text", studio: "element.editText", webflow: ["enter"] },
@@ -306,14 +316,15 @@ export const KEYS: readonly KeyRow[] = [
   },
   {
     action: "Add a class",
-    show: { right: "edit" },
+    show: { part: "class", right: "edit" },
     studioNote: "No key. Use the class menu.",
     webflow: ["mod+enter"],
   },
   {
     action: "Shortcut list",
     studio: "help.shortcuts",
-    webflow: ["shift+/"],
+    studioNote: "or ⌘/",
+    webflow: ["?"],
   },
 ];
 
@@ -323,7 +334,7 @@ export const DIFFERENCES: readonly DiffRow[] = [
   },
   {
     show: { bar: "save" },
-    text: "Style changes wait for ⌘S, and the top bar counts them until then. Blocks from Add save at once.",
+    text: "Style changes wait until you save with ⌘S, and the top bar counts them until then. Adding a block saves at once, and saves them too.",
   },
   {
     text: "⌘Z takes back a save and puts the file back exactly as it was.",
@@ -332,12 +343,12 @@ export const DIFFERENCES: readonly DiffRow[] = [
     text: "Code embeds run on the canvas, not as a grey box.",
   },
   {
-    show: { right: "edit" },
-    text: "Only this one styles a single element without making a combo class.",
+    show: { part: "scope", right: "edit" },
+    text: 'In Style, pick "Only this one" to style one element without making a combo class.',
   },
   {
     show: { run: "settings" },
-    text: "Desktop changes flow down to Tablet and Phone, as in Webflow. A site opened from a folder may flow up from Phone instead. Site settings says which.",
+    text: "Desktop changes flow down to Tablet and Phone, as in Webflow. A site opened from a folder flows up from Phone instead. Site settings says which.",
   },
   {
     show: { run: "publish" },
@@ -348,6 +359,54 @@ export const DIFFERENCES: readonly DiffRow[] = [
     text: "The Agent tab makes a change you describe in words.",
   },
 ];
+
+const LEFT_NAME: Record<StudioLeftTab, string> = {
+  assets: "Assets",
+  components: "Components",
+  layers: "Navigator",
+  pages: "Pages",
+  variables: "Variables",
+};
+const RIGHT_NAME: Record<StudioRightTab, string> = {
+  agent: "Agent tab",
+  edit: "Style tab",
+  interactions: "Interactions tab",
+  settings: "Settings tab",
+};
+const PART_NAME: Record<StylePart, string> = {
+  class: "Class in Style",
+  scope: "Only this one in Style",
+  state: "State in Style",
+};
+const BAR_NAME = {
+  breakpoints: "Breakpoints in the top bar",
+  path: "Selection path",
+  preview: "Preview in the top bar",
+  save: "Saved in the top bar",
+} as const;
+const RUN_NAME = {
+  add: "Add panel",
+  palette: "Command palette",
+  publish: "Publish panel",
+  settings: "Site settings",
+} as const;
+
+/** The place a Show me opens, in words: its accessible name. */
+export function placeName(target: ShowTarget): string {
+  if ("left" in target) {
+    return target.heading ?? LEFT_NAME[target.left];
+  }
+  if ("right" in target) {
+    return target.part ? PART_NAME[target.part] : RIGHT_NAME[target.right];
+  }
+  if ("rail" in target) {
+    return "CMS in the left rail";
+  }
+  if ("bar" in target) {
+    return BAR_NAME[target.bar];
+  }
+  return RUN_NAME[target.run];
+}
 
 export interface GuideHost {
   /** Can "Show me" reach this target here? Hidden when not. */
@@ -370,8 +429,7 @@ export function webflowGuideOpen(): boolean {
 
 function showMe(
   host: GuideHost,
-  target: ShowTarget | undefined,
-  label: string
+  target: ShowTarget | undefined
 ): HTMLElement | null {
   if (!(target && host.can(target))) {
     return null;
@@ -379,7 +437,7 @@ function showMe(
   return el(
     "button",
     {
-      "aria-label": `Show me: ${label}`,
+      "aria-label": `Show me: ${placeName(target)}`,
       class: `${cls("sf-btn")} ${cls("wf-show")}`,
       onClick: () => {
         closeWebflowGuide();
@@ -400,7 +458,7 @@ function head(cols: string[], modifier: string): HTMLElement {
 }
 
 function placeRow(host: GuideHost, row: PlaceRow): HTMLElement {
-  const missing = row.studio === NOT_YET;
+  const missing = row.studio === NOT_YET || Boolean(row.later);
   const node = el(
     "div",
     {
@@ -413,7 +471,7 @@ function placeRow(host: GuideHost, row: PlaceRow): HTMLElement {
         el("span", { class: cls("wf-name"), text: row.studio }),
         el("span", { class: cls("wf-note"), text: row.where }),
       ]),
-      showMe(host, row.show, row.studio === NOT_YET ? row.webflow : row.studio),
+      showMe(host, row.show),
     ]
   );
   node.classList.toggle(cls("wf-missing"), missing);
@@ -446,7 +504,7 @@ function keyRow(host: GuideHost, row: KeyRow): HTMLElement {
       el("span", { class: cls("wf-webflow"), text: row.action }),
       el("span", { class: cls("wf-wkeys") }, [webflowKeys(row)]),
       studioKeys(row),
-      showMe(host, row.show, row.action),
+      showMe(host, row.show),
     ]
   );
 }
@@ -454,7 +512,7 @@ function keyRow(host: GuideHost, row: KeyRow): HTMLElement {
 function diffRow(host: GuideHost, row: DiffRow): HTMLElement {
   return el("div", { class: `${cls("wf-row")} ${cls("wf-diff")}` }, [
     el("p", { class: cls("sc-note"), text: row.text }),
-    showMe(host, row.show, row.text),
+    showMe(host, row.show),
   ]);
 }
 

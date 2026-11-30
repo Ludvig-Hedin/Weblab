@@ -326,7 +326,17 @@ ${S} :is(.${P}-wf-row, .${P}-wf-cols) {
 ${S} :is(.${P}-wf-place, .${P}-wf-cols-place) { grid-template-columns: 168px minmax(0, 1fr) ${WF_SHOW_W}px; }
 ${S} :is(.${P}-wf-key, .${P}-wf-cols-key) { grid-template-columns: 120px 132px minmax(0, 1fr) ${WF_SHOW_W}px; }
 ${S} .${P}-wf-diff { grid-template-columns: minmax(0, 1fr) ${WF_SHOW_W}px; }
-${S} .${P}-wf-cols { min-height: 0; padding: 0 0 2px; color: var(--ap-text-tertiary); font-size: var(--ap-font-size-caption); }
+/* Rows are inset by the same 8 px they bleed out by, so the hover tint
+   has room and the columns still line up with the section heading. */
+${S} :is(.${P}-wf-row, .${P}-wf-cols) { margin-inline: -8px; padding-inline: 8px; border-radius: 6px; }
+${S} .${P}-wf-row:hover { background: var(--ap-surface-hover); }
+/* Webflow / Studio stay above the rows while a section scrolls. */
+${S} .${P}-wf-cols {
+  position: sticky; top: calc(-1 * var(--ap-space-base)); z-index: 1;
+  min-height: 0; padding-block: 4px; background: var(--ap-surface-panel);
+  border-bottom: 1px solid var(--ap-border-subtle); border-radius: 0; margin-bottom: 2px;
+  color: var(--ap-text-tertiary); font-size: var(--ap-font-size-caption);
+}
 ${S} .${P}-wf-webflow { color: var(--ap-text-secondary); }
 ${S} .${P}-wf-studio { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 ${S} .${P}-wf-name { color: var(--ap-text-primary); font-weight: 500; }
@@ -340,7 +350,7 @@ ${S} .${P}-wf-show {
   grid-column: -2; justify-self: end; height: 28px; padding: 0 10px;
   color: var(--ap-text-secondary);
 }
-${S} .${P}-wf-show:hover { color: var(--ap-text-primary); }
+${S} .${P}-wf-show:hover { color: var(--ap-text-primary); background: var(--ap-surface-active); }
 /* Show me's flash: the inspector's flash-box, played twice so the eye finds
    it. Without motion it holds still instead (see motion.css.ts). */
 ${S} .${P}-sf-point { animation-iteration-count: 2; }

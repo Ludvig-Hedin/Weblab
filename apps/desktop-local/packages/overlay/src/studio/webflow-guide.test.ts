@@ -10,6 +10,7 @@ import {
   NOT_YET,
   openWebflowGuide,
   PLACES,
+  placeName,
   type ShowTarget,
   webflowGuideOpen,
 } from "./webflow-guide";
@@ -77,7 +78,6 @@ describe("the rows", () => {
   it("tells the truth about the keys it says Studio uses differently", () => {
     expect(keysOf("element.wrapFlex")).toContain("shift+a");
     expect(keysOf("tool.hand")).toContain("h");
-    expect(keysOf("view.zoomToFit")).toContain("shift+1");
     expect(keysOf("element.nudge")).toContain("arrowup");
     expect(keysOf("element.add")).toContain("a");
     expect(keysOf("help.palette")).toContain("mod+k");
@@ -95,13 +95,22 @@ describe("the rows", () => {
     }
   });
 
-  it("offers no Show me where Studio has nothing to show", () => {
-    for (const row of PLACES) {
-      if (row.webflow === "CMS" || row.webflow === "Interactions") {
-        expect(row.studio).toBe(NOT_YET);
-        expect(row.show).toBeUndefined();
-      }
-    }
+  it("marks what Studio only has as a later release, and points at it", () => {
+    const row = (w: string) => PLACES.find((r) => r.webflow === w);
+    expect(row("CMS")?.studio).toBe(NOT_YET);
+    expect(row("CMS")?.show).toEqual({ rail: "cms" });
+    expect(row("Interactions")?.later).toBe(true);
+    expect(row("Interactions")?.show).toEqual({ right: "interactions" });
+    expect(row("Element settings")?.show).toEqual({ right: "settings" });
+  });
+
+  it("names the place each Show me opens", () => {
+    expect(placeName({ left: "layers" })).toBe("Navigator");
+    expect(placeName({ heading: "Utility pages", left: "pages" })).toBe(
+      "Utility pages"
+    );
+    expect(placeName({ part: "state", right: "edit" })).toBe("State in Style");
+    expect(placeName({ run: "publish" })).toBe("Publish panel");
   });
 
   it("gives every row that names a Studio place a Show me", () => {

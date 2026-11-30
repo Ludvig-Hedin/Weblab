@@ -190,6 +190,16 @@ const LEFT_LABEL: Record<StudioLeftTab, string> = {
   variables: "Variables",
 };
 
+/** Where each Style head control is, for Show me. */
+const STYLE_PART = {
+  class: `.${cls("sh-box")}`,
+  scope: '[aria-label="Which elements"]',
+  state: '[aria-label="State"]',
+} as const;
+
+/** Show me selects one of these first when nothing is selected. */
+const NAMED_FIRST = ["h1", "h2", "h3", "p", "a", "button"] as const;
+
 /** "Show me" waits this long for a panel to land, then flashes for this long. */
 const POINT_DELAY_MS = 260;
 const POINT_MS = 1300;
@@ -926,17 +936,19 @@ export class StudioFrame {
    */
   showMe(target: ShowTarget): void {
     if ("bar" in target) {
+      // The path names nothing until something is selected.
+      if (target.bar === "path") {
+        this.ensureSelection();
+      }
       this.point(() => this.barNode(target.bar));
       return;
     }
+    if ("rail" in target) {
+      this.point(() => this.railBtns.get(target.rail) ?? null);
+      return;
+    }
     if ("run" in target) {
-      if (target.run === "add") {
-        this.host.addElement();
-      } else if (target.run === "palette") {
-        this.host.openPalette();
-      } else {
-        this.host.hostBar?.run(target.run);
-      }
+      this.showRun(target.run);
       return;
     }
     // A panel lives in Edit; Preview has none to show.
@@ -948,19 +960,93 @@ export class StudioFrame {
       this.host.showLeft(target.left);
       this.navFolded = null;
       this.afterLayout();
-      this.point(() => this.host.panel("left"));
+      const { heading } = target;
+      this.point(() =>
+        heading
+          ? this.headingIn(this.host.panel("left"), heading)
+          : this.host.panel("left")
+      );
       return;
+    }
+    // The Style tab's class, scope and state controls show once an element
+    // is selected; with nothing selected the tab is an empty prompt.
+    if (target.part) {
+      this.ensureSelection();
     }
     this.host.openRight();
     this.host.selectRightTab(target.right);
     this.afterLayout();
-    this.point(
-      () =>
-        this.host
-          .panel("right")
-          ?.querySelector<HTMLElement>(`[data-tab="${target.right}"]`) ??
-        this.host.panel("right")
+    const { part } = target;
+    this.point(() => {
+      const panel = this.host.panel("right");
+      if (part) {
+        const node = panel?.querySelector<HTMLElement>(STYLE_PART[part]);
+        node?.scrollIntoView({ block: "nearest" });
+        return node ?? panel;
+      }
+      // The tab button: the panel body carries a data-tab of its own.
+      return (
+        panel?.querySelector<HTMLElement>(
+          `.${cls("insp-tab")}[data-tab="${target.right}"]`
+        ) ?? panel
+      );
+    });
+  }
+
+  private showRun(run: "add" | "palette" | "publish" | "settings"): void {
+    if (run === "add") {
+      this.host.addElement();
+      this.point(() => this.railBtns.get("add") ?? null);
+      return;
+    }
+    if (run === "palette") {
+      this.host.openPalette();
+      return;
+    }
+    // The Mac app takes a picture of the editor under its panel; wait until
+    // the guide has gone from the screen so the picture is not of the guide.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        window.setTimeout(() => this.host.hostBar?.run(run), 32);
+      })
     );
+  }
+
+  /** A heading inside a panel, by its words, scrolled into view. */
+  private headingIn(
+    panel: HTMLElement | null,
+    words: string
+  ): HTMLElement | null {
+    const node = Array.from(
+      panel?.querySelectorAll<HTMLElement>("*") ?? []
+    ).find((n) => n.childElementCount === 0 && n.textContent?.trim() === words);
+    node?.scrollIntoView({ block: "nearest" });
+    return node ?? panel;
+  }
+
+  /**
+   * With nothing selected, select the first named element of the page you
+   * are working on, so the controls a row names are there to see.
+   */
+  private ensureSelection(): void {
+    if (this.host.selection()) {
+      return;
+    }
+    const id = this.host.canvas.activeId();
+    const doc = id ? this.host.canvas.frameDocument(id) : null;
+    const named = (n: Element): boolean =>
+      Array.from(n.classList).some(
+        (c) => !(c.startsWith("__") || c.includes("["))
+      );
+    // The page's heading before its first link: tried in this order.
+    const node = [...NAMED_FIRST, "[class]"]
+      .map((sel) =>
+        Array.from(doc?.body?.querySelectorAll(sel) ?? []).find(named)
+      )
+      .find(Boolean);
+    if (node) {
+      this.host.select(node);
+    }
   }
 
   /** The inspector's flash, over a piece of Studio's own frame. */
