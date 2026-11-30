@@ -640,6 +640,7 @@ export interface StructureEditorDeps {
  */
 export class StructureEditor {
   private readonly deps: StructureEditorDeps;
+  private quiet = false;
 
   constructor(deps: StructureEditorDeps) {
     this.deps = deps;
@@ -897,7 +898,23 @@ export class StructureEditor {
       });
       return;
     }
-    toast(done);
+    if (!this.quiet) {
+      toast(done);
+    }
+  }
+
+  /**
+   * Run an edit without its "Added …" note, for a caller that reports the
+   * outcome itself (Studio saves an added block at once and says "Saved").
+   * A nesting warning still shows.
+   */
+  quietly(edit: () => void): void {
+    this.quiet = true;
+    try {
+      edit();
+    } finally {
+      this.quiet = false;
+    }
   }
 
   private requireSelection(verb: string): Selection | null {

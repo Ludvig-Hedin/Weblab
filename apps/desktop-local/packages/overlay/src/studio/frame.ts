@@ -818,6 +818,9 @@ export class StudioFrame {
       return;
     }
     if (id === "add") {
+      // The Add panel hands focus back when it closes; a focus ring left on
+      // "+" would read as a panel still open.
+      this.railBtns.get("add")?.blur();
       this.host.addElement();
       return;
     }

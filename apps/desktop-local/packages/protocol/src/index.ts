@@ -1118,6 +1118,11 @@ export type ServerEvent =
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("studio:classes") }),
   z.object({ type: z.literal("studio:inventory") }),
+  /** A save changed nothing on the page: wake the site's file watcher. */
+  z.object({
+    files: z.array(z.string().min(1).max(512)).max(50),
+    type: z.literal("studio:nudge"),
+  }),
   z.object({
     instance: StudioInstanceSchema,
     /** Echoed back so a late answer for an older selection is ignored. */

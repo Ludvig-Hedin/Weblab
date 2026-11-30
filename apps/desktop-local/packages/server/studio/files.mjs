@@ -13,6 +13,7 @@ import {
   realpathSync,
   statSync,
   unlinkSync,
+  utimesSync,
   watch,
   writeFileSync,
   writeSync,
@@ -394,4 +395,27 @@ export function replaceBatch(
     // A missing marker pins the recovery, including after a crash.
   }
   return ref;
+}
+
+/**
+ * A dev server's file watcher can miss a write (macOS coalesces file events,
+ * and an in-place write arrives as a truncate plus a write). Then the page
+ * keeps serving the old code until the next change. When the editor sees
+ * that a save changed nothing on the page, it asks for this: touch each
+ * file, bytes unchanged, so the watcher sees one more change. Only then: a
+ * second rebuild of a page that did update would re-run its code (and wipe
+ * what an embed's script just filled in).
+ */
+export function touchSources(root, files) {
+  const now = new Date();
+  let touched = 0;
+  for (const file of files) {
+    try {
+      utimesSync(location(root, file), now, now);
+      touched += 1;
+    } catch {
+      // Gone or outside the site: nothing to wake.
+    }
+  }
+  return touched;
 }

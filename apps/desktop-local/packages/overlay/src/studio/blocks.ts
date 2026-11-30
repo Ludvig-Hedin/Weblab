@@ -138,7 +138,7 @@ export function videoInsert(address: string): StudioBlockInsert | null {
   const title = video.provider === "youtube" ? "YouTube video" : "Vimeo video";
   return {
     block: { kind: "video", url: address.trim() },
-    html: `<div data-weblab-video="${video.provider}" style="position: relative; width: 100%; aspect-ratio: 16 / 9;"><iframe src="${esc(video.src)}" title="${title}" allowfullscreen loading="lazy" style="position: absolute; inset: 0; width: 100%; height: 100%; border: 0;"></iframe></div>`,
+    html: `<div data-weblab-video="${video.provider}" style="width: 100%; aspect-ratio: 16 / 9;"><iframe src="${esc(video.src)}" title="${title}" allowfullscreen loading="lazy" style="display: block; width: 100%; height: 100%; border: 0;"></iframe></div>`,
     label: title,
   };
 }
@@ -252,20 +252,24 @@ export function mergeByGroup(
 
 const TWINS = "data-weblab-twins";
 
-function twinsOf(parent: Element, preview: Element): number {
+function isTwin(child: Element, preview: Element): boolean {
   const text = preview.textContent?.trim() ?? "";
-  return Array.from(parent.children).filter(
-    (child) =>
-      child !== preview &&
-      child.tagName === preview.tagName &&
-      (child.textContent?.trim() ?? "") === text &&
-      [...preview.attributes].every(
-        (a) =>
-          !a.name.startsWith("data-weblab") ||
-          a.name === TWINS ||
-          child.getAttribute(a.name) === a.value
-      )
-  ).length;
+  return (
+    child !== preview &&
+    child.tagName === preview.tagName &&
+    (child.textContent?.trim() ?? "") === text &&
+    [...preview.attributes].every(
+      (a) =>
+        !a.name.startsWith("data-weblab") ||
+        a.name === TWINS ||
+        child.getAttribute(a.name) === a.value
+    )
+  );
+}
+
+function twinsOf(parent: Element, preview: Element): number {
+  return Array.from(parent.children).filter((child) => isTwin(child, preview))
+    .length;
 }
 
 /**
@@ -292,12 +296,13 @@ export const PREVIEW_HANDOFF_MS = 4000;
  * Remove canvas previews of added blocks once the page re-renders with the
  * saved markup, so the block never shows twice and never blinks out while
  * the dev server is still compiling. A preview whose parent never changes
- * goes after `PREVIEW_HANDOFF_MS`.
+ * goes after `PREVIEW_HANDOFF_MS`. Resolves when every preview is gone.
  */
 export function dropWhenReplaced(
   nodes: readonly Element[],
   timeout = PREVIEW_HANDOFF_MS
 ): Promise<void> {
+  const drop = (node: Element): void => node.remove();
   const waiting = new Map<Element, Element[]>();
   for (const node of nodes) {
     const parent = node.parentElement;
@@ -306,7 +311,7 @@ export function dropWhenReplaced(
     }
     // The page already re-rendered with the saved block: go now.
     if (hasTwin(parent, node)) {
-      node.remove();
+      drop(node);
       continue;
     }
     waiting.set(parent, [...(waiting.get(parent) ?? []), node]);
@@ -324,9 +329,9 @@ export function dropWhenReplaced(
           }
           done = true;
           observer.disconnect();
-          view?.clearTimeout(timer);
+          window.clearTimeout(timer);
           for (const node of previews) {
-            node.remove();
+            drop(node);
           }
           resolve();
         };
@@ -341,7 +346,9 @@ export function dropWhenReplaced(
           }
         });
         observer.observe(parent, { childList: true });
-        const timer = (view ?? window).setTimeout(finish, timeout);
+        // The editor's own clock: a timer started on the frame's window from
+        // here may never fire, and a missed reload would keep the preview.
+        const timer = window.setTimeout(finish, timeout);
       })
   );
   return Promise.all(handoffs).then(() => undefined);

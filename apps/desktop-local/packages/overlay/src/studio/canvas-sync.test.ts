@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { PREVIEW_MARK, pageShape, sameShape, syncFrame } from "./canvas-sync";
+import {
+  PREVIEW_MARK,
+  pageShape,
+  sameShape,
+  serverMissed,
+  syncFrame,
+} from "./canvas-sync";
 
 const body = (html: string): HTMLElement => {
   const doc = document.implementation.createHTMLDocument("t");
@@ -126,6 +132,27 @@ describe("syncFrame", () => {
     );
     expect(result).toBe("reloaded");
     expect(reload).toHaveBeenCalledWith(iframe);
+    iframe.remove();
+  });
+});
+
+describe("serverMissed", () => {
+  it("is true only while the server still serves the page from before the save", async () => {
+    const { iframe, view } = frameWith(
+      "<main><p></p></main>",
+      "<main><p></p></main><script>self.__x = 1</script>"
+    );
+    const before = Promise.resolve({
+      href: view.location.href,
+      print: "<main><p></p></main>",
+    });
+    expect(await serverMissed(view, before)).toBe(true);
+    view.fetch = vi.fn(
+      async () => new Response("<main><p></p><hr></main>")
+    ) as typeof fetch;
+    expect(await serverMissed(view, before)).toBe(false);
+    // Nothing known from before the save: never guess.
+    expect(await serverMissed(view, null)).toBe(false);
     iframe.remove();
   });
 });

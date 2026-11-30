@@ -12,6 +12,8 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +24,7 @@ import {
   listComponents,
   notFoundPage,
   save,
+  touchSources,
   undo,
   videoSource,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
@@ -154,6 +157,33 @@ function fixture(run) {
 }
 
 test(
+  "a save leaves the file's time alone; a nudge touches it without changing a byte",
+  fixture(async ({ read, root, saveOps, select }) => {
+    const hero = select(page, "section", ["hero"], '<section className="hero"');
+    await saveOps(
+      [
+        {
+          block: { html: "<hr />", kind: "html" },
+          op: "insert",
+          position: "after",
+          target: hero.target,
+        },
+      ],
+      [hero]
+    );
+    const saved = read(page);
+    const old = new Date("2020-01-01T00:00:00Z");
+    utimesSync(join(root, page), old, old);
+    // No second rebuild after a save: that would re-run an embed's script.
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    assert.equal(statSync(join(root, page)).mtime.getTime(), old.getTime());
+    assert.equal(touchSources(root, [page, "../outside.tsx"]), 1);
+    assert.ok(statSync(join(root, page)).mtime > old);
+    assert.equal(read(page), saved);
+  })
+);
+
+test(
   "a layout block from the Add panel lands after the selection as editable one-offs",
   fixture(async ({ read, saveOps, select, undoResult }) => {
     const hero = select(page, "section", ["hero"], '<section className="hero"');
@@ -273,7 +303,7 @@ test(
       '<button type="submit"',
       'role="status" data-form-success=""',
       'role="alert" data-form-error=""',
-      'className="hidden">Thank you!',
+      'className="[display:none]">Thank you!',
     ]) {
       assert.ok(after.includes(piece), piece);
     }

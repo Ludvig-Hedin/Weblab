@@ -56,6 +56,7 @@ interface Engine {
     file: string | null;
     props: { default: string | null; name: string; value: string | null }[];
   };
+  touchSources: (root: string, files: string[]) => number;
   undo: (
     root: string,
     profile: string,
@@ -226,6 +227,10 @@ export async function loadStudio(root: string, verify: () => void) {
       return Object.entries(engine.listClasses(root).counts)
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, usageCount]) => ({ name, usageCount }));
+    },
+    /** Wake the site's file watcher for files a save wrote (see `touchSources`). */
+    nudge(files: string[]) {
+      return engine ? engine.touchSources(root, files) : 0;
     },
     recoverHistory(bundle: JobDiffBundle, ref: string) {
       if (!engine) {

@@ -35,6 +35,7 @@ export {
   recoveryDirectory,
 } from "./checkpoints.mjs";
 export { listClasses } from "./classes.mjs";
+export { touchSources } from "./files.mjs";
 export { videoSource } from "./jsx.mjs";
 export { planClass, planDisplay, planUtility } from "./planner.mjs";
 export { listComponents, notFoundPage } from "./source.mjs";

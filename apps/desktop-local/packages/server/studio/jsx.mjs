@@ -227,8 +227,20 @@ export function styleDeclarations(style) {
   return out;
 }
 
+const displayKeyword = /^[a-z][a-z-]*$/;
+
+/**
+ * A block's one-off utilities. `display` is written as a one-off too
+ * (`[display:flex]`), not as the named utility: a named utility such as
+ * `flex` reads as a shared class in the Style panel ("All with this class"),
+ * and a block's layout belongs to the block alone.
+ */
 export function utilities(declarations) {
-  return declarations.map(([property, value]) => utilityFor(property, value));
+  return declarations.map(([property, value]) =>
+    property === "display" && displayKeyword.test(value.trim())
+      ? `[display:${value.trim()}]`
+      : utilityFor(property, value)
+  );
 }
 
 const camel = /-([a-z])/g;
@@ -495,14 +507,13 @@ export function videoBlock(address, tailwind) {
   if (!video) {
     throw new Error("Paste a YouTube or Vimeo link.");
   }
+  // No positioning: the wrapper keeps the 16:9 box, and the player fills it.
   const frame = [
-    ["position", "relative"],
     ["width", "100%"],
     ["aspect-ratio", "16 / 9"],
   ];
   const player = [
-    ["position", "absolute"],
-    ["inset", "0"],
+    ["display", "block"],
     ["width", "100%"],
     ["height", "100%"],
     ["border", "0"],

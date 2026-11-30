@@ -48,11 +48,7 @@ function skipped(node: Element): boolean {
   if (node.tagName.includes("-") || node.hasAttribute("hidden")) {
     return true;
   }
-  const id = node.getAttribute("id") ?? "";
-  if (id.startsWith(EDITOR_PREFIX)) {
-    return true;
-  }
-  return Array.from(node.classList).some((c) => c.startsWith(EDITOR_PREFIX));
+  return skippedEditorNode(node);
 }
 
 /**
@@ -90,7 +86,11 @@ export function sameShape(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((entry, i) => entry === b[i]);
 }
 
-/** Resolve once nothing under `body` has changed for `QUIET_MS`. */
+/**
+ * Resolve once nothing under `body` has changed for `QUIET_MS`. Timed on the
+ * editor's own clock: a timer started on the frame's window from here may
+ * never fire.
+ */
 export function settled(doc: Document, signal: AbortSignal): Promise<void> {
   const view = doc.defaultView;
   return new Promise((resolve) => {
@@ -98,19 +98,18 @@ export function settled(doc: Document, signal: AbortSignal): Promise<void> {
       resolve();
       return;
     }
-    const Observer = view.MutationObserver;
-    let quiet = view.setTimeout(done, QUIET_MS);
-    const cap = view.setTimeout(done, SETTLE_MAX_MS);
-    const observer = new Observer(() => {
-      view.clearTimeout(quiet);
-      quiet = view.setTimeout(done, QUIET_MS);
+    let quiet = window.setTimeout(done, QUIET_MS);
+    const cap = window.setTimeout(done, SETTLE_MAX_MS);
+    const observer = new view.MutationObserver(() => {
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(done, QUIET_MS);
     });
     observer.observe(doc.body, { childList: true, subtree: true });
     signal.addEventListener("abort", done);
     function done(): void {
       observer.disconnect();
-      view?.clearTimeout(quiet);
-      view?.clearTimeout(cap);
+      window.clearTimeout(quiet);
+      window.clearTimeout(cap);
       signal.removeEventListener("abort", done);
       resolve();
     }
@@ -118,7 +117,7 @@ export function settled(doc: Document, signal: AbortSignal): Promise<void> {
 }
 
 /** What the dev server renders for this frame's page now. */
-async function serverShape(view: Window): Promise<string[] | null> {
+export async function serverShape(view: Window): Promise<string[] | null> {
   try {
     const res = await view.fetch(view.location.href, {
       cache: "no-store",
@@ -135,6 +134,26 @@ async function serverShape(view: Window): Promise<string[] | null> {
     // The dev server is restarting, or the page moved. Nothing to compare.
     return null;
   }
+}
+
+/** Reads the server's outline of a page. */
+export type ShapeReader = (view: Window) => Promise<string[] | null>;
+
+/**
+ * One read per page for a whole check: frames side by side show the same
+ * page, and one server render answers them all.
+ */
+export function sharedShapes(): ShapeReader {
+  const seen = new Map<string, Promise<string[] | null>>();
+  return (view) => {
+    const key = view.location.href;
+    let shape = seen.get(key);
+    if (!shape) {
+      shape = serverShape(view);
+      seen.set(key, shape);
+    }
+    return shape;
+  };
 }
 
 interface NextDevRouter {
@@ -162,7 +181,8 @@ export type SyncResult =
 export async function syncFrame(
   iframe: HTMLIFrameElement,
   signal: AbortSignal,
-  reload: (iframe: HTMLIFrameElement) => void
+  reload: (iframe: HTMLIFrameElement) => void,
+  shapes: ShapeReader = serverShape
 ): Promise<SyncResult> {
   const view = iframe.contentWindow;
   const doc = iframe.contentDocument;
@@ -170,7 +190,7 @@ export async function syncFrame(
     return "skipped";
   }
   await settled(doc, signal);
-  const want = await serverShape(view);
+  const want = await shapes(view);
   if (!want || signal.aborted) {
     return "skipped";
   }
@@ -202,4 +222,67 @@ export async function syncFrame(
   }
   reload(iframe);
   return "reloaded";
+}
+
+function skippedEditorNode(node: Element): boolean {
+  const id = node.getAttribute("id") ?? "";
+  return (
+    id.startsWith(EDITOR_PREFIX) ||
+    Array.from(node.classList).some((c) => c.startsWith(EDITOR_PREFIX))
+  );
+}
+
+/** One page as the dev server renders it, at one moment. */
+export interface PagePrint {
+  href: string;
+  print: string;
+}
+
+/**
+ * The server's markup for this frame's page right now, without scripts and
+ * styles. Two reads of an unchanged page give the same print; a save the
+ * dev server picked up changes it (Next answers only once it has rebuilt).
+ */
+export async function pagePrint(view: Window): Promise<PagePrint | null> {
+  try {
+    const { href } = view.location;
+    const res = await view.fetch(href, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!res.ok) {
+      return null;
+    }
+    const parsed = new DOMParser().parseFromString(
+      await res.text(),
+      "text/html"
+    );
+    for (const node of Array.from(parsed.body.querySelectorAll("*"))) {
+      if (SKIP_TAGS.has(node.tagName)) {
+        node.remove();
+      }
+    }
+    return { href, print: parsed.body.innerHTML };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when the dev server still serves exactly what it served before a
+ * save: it missed the save. A server that is still rebuilding answers after
+ * the rebuild, so a slow one is not mistaken for a missed one.
+ */
+export async function serverMissed(
+  view: Window,
+  before: Promise<PagePrint | null> | null
+): Promise<boolean> {
+  const earlier = before ? await before : null;
+  if (!earlier) {
+    return false;
+  }
+  const now = await pagePrint(view);
+  return Boolean(
+    now && now.href === earlier.href && now.print === earlier.print
+  );
 }

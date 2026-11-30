@@ -141,7 +141,13 @@ import {
   videoInsert,
 } from "./studio/blocks";
 import type { StudioCanvas } from "./studio/canvas-api";
-import { syncFrame } from "./studio/canvas-sync";
+import {
+  type PagePrint,
+  pagePrint,
+  serverMissed,
+  sharedShapes,
+  syncFrame,
+} from "./studio/canvas-sync";
 import {
   changesSince,
   restoreLater,
@@ -254,10 +260,10 @@ const LEFT_TAB_KEY = `${PREFIX}-left-tab`;
 
 type LeftTab = "pages" | "layers" | "assets" | "variables" | "components";
 
-/** Studio: a shared layout file, never the place for an added block. */
-const LAYOUT_FILE = /(^|\/)layout\.[jt]sx?$/;
-/** Studio: lets a fresh selection's source receipt reach Studio before a save. */
-const STUDIO_ADD_AFTER_SELECT_MS = 300;
+/** Studio: when Studio asks the dev server whether it picked up a save. */
+const PAGE_RENDER_WAIT_MS = 2500;
+/** Studio: when the canvas is checked a second time after a save (after a wake-up). */
+const CANVAS_RECHECK_MS = 6500;
 /** Studio: how long a new 404 file has to settle before the canvas opens it. */
 const NOT_FOUND_OPEN_DELAY_MS = 1500;
 
@@ -969,8 +975,13 @@ export class AirshipApp {
   } | null = null;
   /** Studio: direct saves ⌘Z can still undo, newest last. */
   private studioSaves: string[] = [];
-  /** Studio: a block waiting for the main content to be selected. */
-  private pendingStudioAdd: { add: () => void; node: Element } | null = null;
+  /** Studio: the dev server's page just before the latest save or Undo. */
+  private pageBeforeSave: { print: PagePrint | null; ready: boolean } | null =
+    null;
+  /** Studio: the files each direct save wrote, for its Undo. */
+  private readonly studioSaveFiles = new Map<string, string[]>();
+  /** Studio: the second canvas check after a save, cancelled by the next one. */
+  private canvasRecheck: number | undefined;
   /** Studio: the running canvas check, cancelled by the next save. */
   private canvasSync: AbortController | null = null;
   /** Pages that render differently in the browser than on the server. */
@@ -1318,7 +1329,7 @@ export class AirshipApp {
       run: () =>
         this.studioAt(() => {
           const before = this.structureSet.insertedNodes().length;
-          row.run();
+          this.structure.quietly(() => row.run());
           const added = this.structureSet.insertedNodes();
           const preview = added.at(-1);
           if (added.length > before && preview) {
@@ -1900,6 +1911,8 @@ export class AirshipApp {
     this.inlineContent.dispose();
     this.studio = false;
     this.studioSelection?.stop();
+    window.clearTimeout(this.canvasRecheck);
+    this.canvasSync?.abort();
     for (const off of this.disposers.splice(0)) {
       off();
     }
@@ -4645,7 +4658,6 @@ export class AirshipApp {
     if (reveal && reveal === sel.node) {
       this.revealSelected(reveal);
     }
-    this.runPendingStudioAdd(sel);
     const imageAction = this.pendingImageAction;
     this.pendingImageAction = null;
     if (imageAction && imageAction.node === sel.node) {
@@ -5608,6 +5620,8 @@ export class AirshipApp {
     // a debounce, and looking at the prompt must not consume the flag.
     const fork = this.takeFork();
     const request = fork ? { ...built, fork } : built;
+    // Studio: what the dev server serves before this save lands.
+    this.notePageBeforeSave();
 
     const target = request.visualChanges?.[0];
     const picked = this.selected;
@@ -6701,9 +6715,10 @@ export class AirshipApp {
    * inside the selection; the page itself is not a place to add to.
    */
   /**
-   * Studio: run `add` where the new block goes. That is the selection, or,
-   * with nothing (or only the page) selected, the end of the page's main
-   * content, which gets selected first so you see where the block lands.
+   * Studio: run `add` at the selection. With nothing (or only the page)
+   * selected there is no good place to guess: the end of the page sits
+   * outside the site's own columns. So it asks, as it does for a stale
+   * selection that has left the page.
    */
   private studioAt(add: () => void): void {
     if (this.awaiting) {
@@ -6714,52 +6729,19 @@ export class AirshipApp {
     const node = sel?.node;
     const onPage =
       node?.isConnected && !["BODY", "HTML"].includes(node.tagName);
-    if (onPage && sel?.source?.line) {
-      add();
+    if (!onPage) {
+      toast("Select where the block goes on the page, then add it", {
+        icon: "attention",
+      });
       return;
     }
-    if (onPage) {
+    if (!sel?.source?.line) {
       toast("Studio cannot add next to this element. Select another one.", {
         icon: "attention",
       });
       return;
     }
-    const main = this.studioMainContent();
-    if (!main) {
-      toast("Select where the block goes on the page", { icon: "attention" });
-      return;
-    }
-    this.pendingStudioAdd = { add, node: main };
-    this.controller.select(main, undefined, "replace");
-  }
-
-  /** The page's main content: its `<main>`, in the frame you work in. */
-  private studioMainContent(): Element | null {
-    const frames = this.stage.loadedFrames?.() ?? [];
-    for (const iframe of frames) {
-      const main = iframe.contentDocument?.querySelector("main");
-      if (main) {
-        return main;
-      }
-    }
-    return null;
-  }
-
-  /** The second half of `studioAt`, once the main content is selected. */
-  private runPendingStudioAdd(sel: Selection): void {
-    const pending = this.pendingStudioAdd;
-    this.pendingStudioAdd = null;
-    if (!pending || pending.node !== sel.node) {
-      return;
-    }
-    const file = sel.source?.file ?? "";
-    if (!sel.source?.line || LAYOUT_FILE.test(file)) {
-      // A shared layout would put the block on every page.
-      toast("Select where the block goes on the page", { icon: "attention" });
-      return;
-    }
-    // The selection's source receipt goes to Studio first; the save follows.
-    window.setTimeout(pending.add, STUDIO_ADD_AFTER_SELECT_MS);
+    add();
   }
 
   /**
@@ -6789,10 +6771,13 @@ export class AirshipApp {
         name: ref.name,
       };
     }
-    const added = this.structure.insertHtml(insert.html, insert.label, {
-      block: insert.block,
-      instance,
-      position: instance ? "after" : undefined,
+    let added = false;
+    this.structure.quietly(() => {
+      added = this.structure.insertHtml(insert.html, insert.label, {
+        block: insert.block,
+        instance,
+        position: instance ? "after" : undefined,
+      });
     });
     const preview = this.structureSet.insertedNodes().at(-1);
     if (preview) {
@@ -6837,47 +6822,108 @@ export class AirshipApp {
   }
 
   /**
-   * Studio: the block just added stays selected once the page shows the
-   * saved one, and comes into view, unless you picked something else.
-   */
-  private selectAdded(spot: AddedSpot | null): void {
-    if (!spot?.parent.isConnected || this.selected?.node.isConnected) {
-      return;
-    }
-    const node = spot.parent.children[spot.index];
-    if (node?.tagName === spot.tag) {
-      this.pendingReveal = node;
-      this.controller.select(node, undefined, "replace");
-    }
-  }
-
-  /**
    * Studio: after a direct save or an Undo, check every loaded frame against
    * the page the dev server renders now, and bring it in line if hot reload
    * left it behind. A newer save cancels an older check.
    */
-  private syncStudioCanvas(): void {
+  private syncStudioCanvas(followUp = true): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
     if (!frames.length) {
       return;
     }
+    window.clearTimeout(this.canvasRecheck);
     this.canvasSync?.abort();
     const ctl = new AbortController();
     this.canvasSync = ctl;
+    this.root.dataset.canvasSync = "checking";
+    const shapes = sharedShapes();
     Promise.all(
       frames.map((iframe) =>
-        syncFrame(iframe, ctl.signal, (frame) => this.reloadFrame(frame))
+        syncFrame(
+          iframe,
+          ctl.signal,
+          (frame) => this.reloadFrame(frame),
+          shapes
+        )
       )
     )
       .then((results) => {
-        if (!ctl.signal.aborted) {
-          // Read by the test drive; not shown to anyone.
-          this.root.dataset.canvasSync = results.join(" ");
+        if (ctl.signal.aborted) {
+          return;
+        }
+        // Read by the test drive; not shown to anyone.
+        this.root.dataset.canvasSync = results.join(" ");
+        // Once more after Studio may have woken the site's file watcher (see
+        // `wakeIfUnchanged`): a dev server that missed the save serves the
+        // old page until then, so canvas and server looked the same.
+        if (followUp) {
+          this.canvasRecheck = window.setTimeout(
+            () => this.syncStudioCanvas(false),
+            CANVAS_RECHECK_MS
+          );
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         // A frame went away mid-check (a page change). The next save checks again.
+        this.root.dataset.canvasSync = `check failed: ${String(error)}`;
       });
+  }
+
+  /**
+   * Studio: the page as the dev server serves it just before a save or an
+   * Undo reaches the file (Studio waits out a quiet moment before writing).
+   */
+  private notePageBeforeSave(): void {
+    const view = this.studioFrame
+      ? this.stage.loadedFrames?.()[0]?.contentWindow
+      : null;
+    if (!view) {
+      this.pageBeforeSave = null;
+      return;
+    }
+    const noted: { print: PagePrint | null; ready: boolean } = {
+      print: null,
+      ready: false,
+    };
+    pagePrint(view)
+      .then((print) => {
+        noted.print = print;
+        noted.ready = true;
+      })
+      .catch(() => undefined);
+    this.pageBeforeSave = noted;
+  }
+
+  /**
+   * Studio: a save or Undo after which the dev server still serves exactly
+   * the old page was missed by its file watcher. Only then ask Studio to
+   * wake the watcher: a second rebuild of a page that did update would
+   * re-run its scripts (an embed would lose what it filled in). The server
+   * answers once any rebuild finishes, so a slow one is not woken twice.
+   * Stylesheets reload without the page, so they are left out.
+   */
+  private wakeIfUnchanged(files: readonly string[]): void {
+    const pageFiles = files.filter((file) => !file.endsWith(".css"));
+    const view = this.studioFrame
+      ? this.stage.loadedFrames?.()[0]?.contentWindow
+      : null;
+    // A read that had not come back before the save landed may already show
+    // the new page: unknown, so never a reason to wake anything.
+    const noted = this.pageBeforeSave;
+    this.pageBeforeSave = null;
+    const before = noted?.ready ? noted.print : null;
+    if (!(pageFiles.length && view && before)) {
+      return;
+    }
+    window.setTimeout(() => {
+      serverMissed(view, Promise.resolve(before))
+        .then((missed) => {
+          if (missed && this.socket.isOpen()) {
+            this.socket.send({ files: pageFiles, type: "studio:nudge" });
+          }
+        })
+        .catch(() => undefined);
+    }, PAGE_RENDER_WAIT_MS);
   }
 
   /**
@@ -6888,7 +6934,9 @@ export class AirshipApp {
   private reloadFrame(iframe: HTMLIFrameElement): void {
     const view = iframe.contentWindow;
     const path = view?.location.pathname ?? "";
-    if (!view || this.unsyncablePaths.has(path)) {
+    // Unsaved Style changes live only on the canvas: a reload would hide
+    // them while they still count as pending. The next save checks again.
+    if (!view || this.unsyncablePaths.has(path) || this.hasPendingEdits()) {
       return;
     }
     iframe.addEventListener(
@@ -7168,6 +7216,7 @@ export class AirshipApp {
         this.studioSaves = this.studioSaves.filter((id) => id !== ev.jobId);
         this.studioFrame?.schedule();
         if (ev.ok) {
+          this.wakeIfUnchanged(this.studioSaveFiles.get(ev.jobId) ?? []);
           this.syncStudioCanvas();
           this.refreshStudioInventory();
         }
@@ -7226,6 +7275,7 @@ export class AirshipApp {
       return false;
     }
     this.studioSaves.pop();
+    this.notePageBeforeSave();
     this.socket.send({ jobId, type: "undo" });
     toast("Undoing the last save", { icon: "rotate-ccw" });
     this.studioFrame?.schedule();
@@ -7240,6 +7290,9 @@ export class AirshipApp {
       bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
     ) {
       this.studioSaves.push(bundle.jobId);
+      const files = bundle.diffs.map(({ file }) => file);
+      this.studioSaveFiles.set(bundle.jobId, files);
+      this.wakeIfUnchanged(files);
     }
     const check = this.studioSaveCheck;
     this.studioSaveCheck = undefined;
@@ -7395,12 +7448,13 @@ export class AirshipApp {
     if (this.studioFrame && bundle.status === "done") {
       // Once the previews have handed over, make sure the canvas shows what
       // the file now says (see `studio/canvas-sync.ts`).
-      const previews = this.structureSet.insertedNodes();
-      const spot = addedSpot(previews.at(-1));
-      dropWhenReplaced(previews).then(() => {
-        this.selectAdded(spot);
-        this.syncStudioCanvas();
-      });
+      // Read by the test drive; not shown to anyone.
+      this.root.dataset.canvasSync = "handoff";
+      dropWhenReplaced(this.structureSet.insertedNodes())
+        .then(() => this.syncStudioCanvas())
+        .catch((error: unknown) => {
+          this.root.dataset.canvasSync = `handoff failed: ${String(error)}`;
+        });
       this.refreshStudioInventory();
       if (this.pendingNotFound) {
         // Give the dev server a moment to see the new file, or the canvas
@@ -7915,25 +7969,6 @@ function readPx(node: HTMLElement, name: string, fallback: number): number {
   const raw = getComputedStyle(node).getPropertyValue(name).trim();
   const value = Number.parseFloat(raw);
   return Number.isFinite(value) ? value : fallback;
-}
-
-/** Where an added block's preview sits, to find the saved block there. */
-interface AddedSpot {
-  index: number;
-  parent: Element;
-  tag: string;
-}
-
-function addedSpot(preview: Element | undefined): AddedSpot | null {
-  const parent = preview?.parentElement;
-  if (!(preview && parent)) {
-    return null;
-  }
-  return {
-    index: Array.from(parent.children).indexOf(preview),
-    parent,
-    tag: preview.tagName,
-  };
 }
 
 /** A chip's label for an element: its component name, else its tag. */

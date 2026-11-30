@@ -302,6 +302,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     switch (parsed.type) {
       case "studio:classes":
       case "studio:inventory":
+      case "studio:nudge":
       case "studio:instance":
       case "studio:settings":
       case "studio:preview":
@@ -505,6 +506,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         return true;
       case "studio:inventory":
         sendStudioInventory(ws);
+        return true;
+      case "studio:nudge":
+        studio?.nudge(message.files);
         return true;
       case "studio:instance":
         sendStudioInstance(ws, message.instance, message.key);
