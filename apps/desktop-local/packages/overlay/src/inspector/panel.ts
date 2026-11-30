@@ -1765,18 +1765,16 @@ export class DesignPanel {
       exitState(this.deps.changeSet);
     }
     this.editTarget = { ...this.editTarget, state };
-    this.renderBody();
+    withoutTransitions([node, ...this.extra], () => this.renderBody());
     this.deps.controller.drawOutline();
     this.notifyChanged();
-    this.settleState(node, state);
   }
 
   /**
    * Studio shows some properties twice (Rotation in Position and Rotate in
    * Transforms, Clip content and Overflow). After an edit, the other controls
-   * for that property read it again once the change has landed (see
-   * `settleState` for why it takes two frames). The control being typed in is
-   * left alone.
+   * for that property read it again. The control being typed in is left
+   * alone.
    */
   private syncSiblings(property: string): void {
     const node = this.selection?.node;
@@ -1785,48 +1783,15 @@ export class DesignPanel {
     if (!(this.studio && node && shown.length > 1)) {
       return;
     }
-    const win = ownerWindow(node) ?? window;
-    win.requestAnimationFrame(() =>
-      win.requestAnimationFrame(() => {
-        if (this.selection?.node !== node) {
-          return;
+    const active = this.bodyEl.ownerDocument.activeElement;
+    withoutTransitions([node], () => {
+      for (const control of shown) {
+        if (control.virtual || (active && control.element.contains(active))) {
+          continue;
         }
-        const active = this.bodyEl.ownerDocument.activeElement;
-        for (const control of this.controls) {
-          if (
-            control.virtual ||
-            !control.properties?.includes(property) ||
-            (active && control.element.contains(active))
-          ) {
-            continue;
-          }
-          control.setValue(property, this.reseedValue(node, property));
-        }
-      })
-    );
-  }
-
-  /**
-   * Read the state's values again once they have landed.
-   *
-   * Canvas frames turn every style change into a 0.01ms transition (the
-   * motion freeze), so computed style read in the same tick as the state's
-   * previews still reports the previous state: Hover showed Default's values
-   * and Default then showed Hover's. Two frames later the change is done.
-   */
-  private settleState(node: Element, state: PseudoState | undefined): void {
-    const win = ownerWindow(node) ?? window;
-    win.requestAnimationFrame(() =>
-      win.requestAnimationFrame(() => {
-        if (
-          this.selection?.node === node &&
-          this.editTarget.state === state &&
-          !this.deps.history.isBatching
-        ) {
-          this.renderBody();
-        }
-      })
-    );
+        control.setValue(property, this.reseedValue(node, property));
+      }
+    });
   }
 
   /**
@@ -4195,4 +4160,45 @@ function revealNode(node: Element): void {
  */
 function foldSection(body: HTMLElement, open: boolean): void {
   body.classList.toggle(cls("hidden"), !open);
+}
+
+/**
+ * Run `read` with CSS transitions off on these nodes.
+ *
+ * Canvas frames turn every style change into a 0.01ms transition (the motion
+ * freeze), so computed style read right after a preview still reports the
+ * old value: Hover showed Default's values and Default then showed Hover's.
+ * An inline `transition-property: none !important` beats the freeze and
+ * jumps every running transition to its end; it is taken off again at once.
+ */
+function withoutTransitions(nodes: readonly Element[], read: () => void): void {
+  const saved = nodes.map((node) => {
+    const { style } = node as HTMLElement;
+    const before = style
+      ? {
+          priority: style.getPropertyPriority("transition-property"),
+          value: style.getPropertyValue("transition-property"),
+        }
+      : null;
+    style?.setProperty("transition-property", "none", "important");
+    return { before, node };
+  });
+  try {
+    read();
+  } finally {
+    for (const { before, node } of saved) {
+      const { style } = node as HTMLElement;
+      if (!(style && before)) {
+        continue;
+      }
+      if (before.value) {
+        style.setProperty("transition-property", before.value, before.priority);
+      } else {
+        style.removeProperty("transition-property");
+        if (node.getAttribute("style")?.trim() === "") {
+          node.removeAttribute("style");
+        }
+      }
+    }
+  }
 }
