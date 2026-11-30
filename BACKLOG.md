@@ -38,6 +38,23 @@ later without re-discovering the context.
 
 ## Open
 
+### Studio Go live (F-856, F-857): limits left after slice 7
+
+- **Discovered:** 2026-11-30, Webflow parity slice 7 (Go live) build.
+- **Where:** `apps/web/client/convex/siteForms*.ts`, `apps/desktop-local/apps/desktop/src/{site-forms,site-domain,release-flow,release-shots}.js`, `renderer/publish.js`.
+- **Symptom / limits:**
+  1. Forms only send once the production Convex deployment has the `/forms/v1` routes (CI deploys on merge) **and** `RESEND_API_KEY` plus `WEBLAB_FORMS_FROM_EMAIL` are set on prod with a verified sending domain. Until then Studio's default endpoint answers 404. Tested on Convex dev only.
+  2. The Resend account in use is on the free tier (100 emails a day, 3,000 a month, shared by every site). Real client traffic needs a paid plan; owner decision.
+  3. Turning forms on writes `public/weblab-forms.js` and one `<Script>` line in the root layout outside Studio's checkpoint and ⌘Z Undo (the change shows in the publish review). App Router sites only; static HTML and Pages Router sites are refused with a reason.
+  4. Anyone can register a form site (no Weblab account needed). Abuse is bounded by per-network and per-address caps and a daily ceiling on confirmation mail; tying setup to a Weblab or Vercel account would be stronger.
+  5. Before/after compares the live site with this Mac's running dev server, not the built test version; dynamic routes (`[slug]`) are not offered.
+  6. "What changed" needs a file list saved at build time, so the first publish after this change compares against nothing ("published before Weblab kept file lists").
+  7. Restore of a version older than the previous one uses `vercel rollback`, then falls back to `vercel promote` of that build. Vercel plans differ here; the packaged run records which path worked on the personal Hobby account.
+  8. Domain: no apex↔www redirect setup, no registrar purchase; "Certificate ready" is an HTTPS probe from this Mac.
+- **Next step:** after merge, set the two prod env vars and a verified sender, then submit a form on a test site against prod; decide on the Resend plan before the agency beta (slice 8).
+- **Risk if ignored:** Forms on published client sites show their error message.
+- **Tags:** `#infra` `#release-gate` `#tech-debt`
+
 ### Web editor trust fixes (#27) still need live proof before release
 
 - **Discovered:** 2026-11-28, Webflow parity build.

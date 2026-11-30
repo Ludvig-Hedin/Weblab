@@ -3,9 +3,26 @@ const fs = require("node:fs");
 const { join } = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { sourceHash, freezeSource } = require("./release-files");
+const { compare, manifestStore, summary } = require("./release-review");
+
+/** Publishes and restores kept in the site's publish list. */
+const MAX_HISTORY = 50;
 
 function createReleaseFlow({ root, link, provider, verify = () => undefined }) {
   const file = join(root, ".vercel/weblab-release.json");
+  const manifests = manifestStore(root, verify);
+  /** "Home, About · 3 files" between two built versions, or "". */
+  function changeSummary(fromHash, toHash) {
+    const after = manifests.read(toHash);
+    if (!after) {
+      return "";
+    }
+    return summary(compare(fromHash ? manifests.read(fromHash) : null, after));
+  }
+  function remember(record, entry) {
+    const list = Array.isArray(record.history) ? record.history : [];
+    record.history = [entry, ...list].slice(0, MAX_HISTORY);
+  }
   async function checked(operation) {
     verify();
     try {
@@ -60,6 +77,7 @@ function createReleaseFlow({ root, link, provider, verify = () => undefined }) {
     verify();
     const snapshot = freezeSource(root, link);
     try {
+      manifests.write(snapshot.sourceHash, snapshot.manifest);
       if (
         production &&
         (!record.preview?.reviewed ||
@@ -163,11 +181,109 @@ function createReleaseFlow({ root, link, provider, verify = () => undefined }) {
         "The live switch is not confirmed. Check release status."
       );
     }
+    finishPublish(record);
+    save(record);
+    return { ok: true, published: true, url: candidate.url };
+  }
+  function finishPublish(record) {
+    const { candidate } = record;
+    remember(record, {
+      at: Date.now(),
+      id: candidate.id,
+      kind: "publish",
+      sourceHash: candidate.sourceHash,
+      summary: changeSummary(record.live?.sourceHash, candidate.sourceHash),
+      url: candidate.url,
+    });
     record.live = candidate;
     record.candidate = null;
     record.pending = null;
+  }
+  function finishRestore(record, remote, restoredHash) {
+    const previous = record.live;
+    const original = (record.history || []).find(
+      (entry) => entry.id === remote.id && entry.kind === "publish"
+    );
+    record.live = {
+      at: Date.now(),
+      id: remote.id,
+      previousId: previous?.id ?? null,
+      sourceHash: restoredHash ?? null,
+      url: `https://${remote.url}`,
+    };
+    remember(record, {
+      at: record.live.at,
+      id: remote.id,
+      kind: "restore",
+      restoredFrom: original?.at ?? null,
+      sourceHash: restoredHash ?? null,
+      summary: original?.summary || "",
+      url: record.live.url,
+    });
+    record.pending = null;
+  }
+  /** Checks a restore request against the list and Vercel's live state. */
+  async function restoreTarget(record, id) {
+    const current = record.live;
+    if (!current) {
+      throw new Error("Nothing is live yet.");
+    }
+    if (typeof id !== "string" || !id) {
+      throw new Error("Choose a version from the publish list.");
+    }
+    if (id === current.id) {
+      throw new Error("That version is already live.");
+    }
+    const listed = (record.history || []).find((entry) => entry.id === id);
+    const isPrevious = id === current.previousId;
+    if (!(listed || isPrevious)) {
+      throw new Error("Choose a version from this site’s publish list.");
+    }
+    const project = await checked(() => provider.project());
+    if (project.targets?.production?.id !== current.id) {
+      throw new Error("Someone else published. Refresh before restoring.");
+    }
+    const target = await checked(() => provider.deployment(id));
+    const usable =
+      target.projectId === link.projectId &&
+      target.readyState === "READY" &&
+      target.target === "production";
+    if (!usable) {
+      throw new Error(
+        isPrevious
+          ? "The previous version is not available."
+          : "That earlier version is no longer available on Vercel."
+      );
+    }
+    return { restoredHash: listed?.sourceHash ?? null, target };
+  }
+  /**
+   * Makes an earlier publish of this site live again. The version must be in
+   * this site's publish list (or be the one live right before the current
+   * one), still be a ready production build of this project, and nobody else
+   * may have published since.
+   */
+  async function restore(id) {
+    const record = state();
+    idle(record);
+    const { restoredHash, target } = await restoreTarget(record, id);
+    record.pending = {
+      deploymentId: target.id,
+      id: randomUUID(),
+      kind: "rollback",
+      sourceHash: restoredHash,
+    };
     save(record);
-    return { ok: true, published: true, url: candidate.url };
+    await checked(() => provider.rollback(target.id));
+    if (
+      (await checked(() => provider.project())).targets?.production?.id !==
+      target.id
+    ) {
+      throw new Error("The restore is not confirmed. Check release status.");
+    }
+    finishRestore(record, target, restoredHash);
+    save(record);
+    return { ok: true, url: record.live.url };
   }
   async function rollback() {
     const record = state();
@@ -175,44 +291,7 @@ function createReleaseFlow({ root, link, provider, verify = () => undefined }) {
     if (!record.live?.previousId) {
       throw new Error("There is no previous live version to restore.");
     }
-    if (
-      (await checked(() => provider.project())).targets?.production?.id !==
-      record.live.id
-    ) {
-      throw new Error("Someone else published. Refresh before restoring.");
-    }
-    const previous = await checked(() =>
-      provider.deployment(record.live.previousId)
-    );
-    if (
-      previous.projectId !== link.projectId ||
-      previous.readyState !== "READY" ||
-      previous.target !== "production"
-    ) {
-      throw new Error("The previous version is not available.");
-    }
-    record.pending = {
-      deploymentId: previous.id,
-      id: randomUUID(),
-      kind: "rollback",
-    };
-    save(record);
-    await checked(() => provider.rollback(previous.id));
-    if (
-      (await checked(() => provider.project())).targets?.production?.id !==
-      previous.id
-    ) {
-      throw new Error("The restore is not confirmed. Check release status.");
-    }
-    record.live = {
-      at: Date.now(),
-      id: previous.id,
-      previousId: record.live.id,
-      url: `https://${previous.url}`,
-    };
-    record.pending = null;
-    save(record);
-    return { ok: true, url: record.live.url };
+    return await restore(record.live.previousId);
   }
   async function reconcileBuild(record, intent) {
     const matches = await checked(() => provider.findBuild(intent.id));
@@ -264,20 +343,13 @@ function createReleaseFlow({ root, link, provider, verify = () => undefined }) {
         );
       }
       if (intent.kind === "promote") {
-        record.live = record.candidate;
-        record.candidate = null;
+        finishPublish(record);
       } else {
         const remote = await checked(() =>
           provider.deployment(intent.deploymentId)
         );
-        record.live = {
-          at: Date.now(),
-          id: remote.id,
-          previousId: record.live.id,
-          url: `https://${remote.url}`,
-        };
+        finishRestore(record, remote, intent.sourceHash);
       }
-      record.pending = null;
     }
     save(record);
     return { ok: true, release: record };
@@ -303,7 +375,28 @@ function createReleaseFlow({ root, link, provider, verify = () => undefined }) {
     save(record);
     return { ok: true, release: record };
   }
-  return { abandonBuild, build, publish, reconcile, review, rollback, state };
+  /** What changed between the live version and the files on this Mac now. */
+  function changes(currentManifest) {
+    const record = state();
+    const { live } = record;
+    const before = live?.sourceHash ? manifests.read(live.sourceHash) : null;
+    return {
+      ...compare(before, currentManifest),
+      knownLive: Boolean(!live || before),
+      live: Boolean(live),
+    };
+  }
+  return {
+    abandonBuild,
+    build,
+    changes,
+    publish,
+    reconcile,
+    restore,
+    review,
+    rollback,
+    state,
+  };
 }
 
 module.exports = { createReleaseFlow };

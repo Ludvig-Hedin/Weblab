@@ -3,6 +3,7 @@
 
 :root {
   --pub-ok: #14ae5c;
+  --pub-ok-bg: rgba(20, 174, 92, 0.12);
   --pub-warn: #f5c84c;
   --pub-warn-bg: rgba(245, 200, 76, 0.1);
   --pub-danger-bg: rgba(255, 133, 119, 0.1);
@@ -299,6 +300,15 @@
 }
 .pub-callout > svg {
   color: var(--pub-warn);
+}
+.pub-callout.ok {
+  background: var(--pub-ok-bg);
+}
+.pub-callout.ok > svg {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--pub-ok);
 }
 .pub-callout.danger {
   background: var(--pub-danger-bg);
@@ -756,6 +766,326 @@
   flex-shrink: 0;
 }
 
+/* Weblab Studio go live: Publish / Forms / Domain tabs, what changed,
+   before and after, the publish list, forms and the custom domain. */
+.pub-panel.wide {
+  width: 440px;
+}
+.pub-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  margin: 12px 16px 0;
+  background: var(--bg);
+  border-radius: 7px;
+  /* Sticky over scrolling content: a panel-coloured edge above the bar. */
+  box-shadow: 0 -12px 0 var(--panel);
+}
+.pub-tab {
+  flex: 1;
+  height: 26px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.pub-tab:hover {
+  color: var(--text);
+}
+.pub-tab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--pub-line-strong);
+}
+.pub-changes,
+.pub-filelist,
+.pub-history {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.pub-changes li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-height: 26px;
+  padding: 4px 0;
+  font-size: 12px;
+}
+.pub-changes li b {
+  font-weight: 500;
+}
+.pub-changes li .pub-tag,
+.pub-filelist li .pub-tag {
+  margin-left: auto;
+}
+.pub-filelist {
+  max-height: 160px;
+  overflow: auto;
+}
+.pub-filelist li {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 8px;
+  justify-content: flex-end;
+  font:
+    11px / 1.6 ui-monospace,
+    Menlo,
+    monospace;
+  color: var(--text-2);
+}
+.pub-filelist li span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub-tag[data-status] {
+  flex-shrink: 0;
+  padding: 0 6px;
+  font:
+    500 11px / 18px -apple-system,
+    sans-serif;
+  color: var(--text-2);
+  background: var(--bg);
+  border-radius: 4px;
+}
+.pub-tag[data-status="added"] {
+  color: var(--pub-ok);
+}
+.pub-tag[data-status="removed"] {
+  color: var(--danger);
+}
+.pub-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pub-compare-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.pub-select {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.pub-select select {
+  max-width: 170px;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--pub-line-strong);
+  border-radius: 6px;
+}
+.pub-seg {
+  display: flex;
+  padding: 2px;
+  background: var(--bg);
+  border-radius: 6px;
+}
+.pub-seg-btn {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-2);
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+.pub-seg-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.pub-seg-btn[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--pub-line-strong);
+}
+.pub-shot {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  background: var(--bg);
+  border: 1px solid var(--pub-line-strong);
+  border-radius: 6px;
+}
+.pub-shot-start {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  background: var(--bg);
+  border-radius: 6px;
+}
+.pub-shot-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+}
+.pub-hist {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+}
+.pub-hist:hover {
+  background: var(--bg);
+}
+.pub-hist-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+.pub-hist-main b {
+  font-weight: 500;
+}
+.pub-hist-main .pub-faint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub-live {
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--pub-ok);
+  background: var(--bg);
+  border-radius: 10px;
+}
+.pub-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pub-field input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--pub-line-strong);
+  border-radius: 6px;
+}
+.pub-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.pub-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pub-inline input {
+  flex: 1;
+}
+.pub-domain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--pub-line-strong);
+  border-radius: 8px;
+}
+.pub-domain-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.pub-domain-head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pub-state {
+  flex-shrink: 0;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--pub-warn);
+  background: var(--pub-warn-bg);
+  border-radius: 10px;
+}
+.pub-state[data-state="verified"] {
+  color: var(--accent);
+  background: var(--pub-accent-bg);
+}
+.pub-state[data-state="ready"] {
+  color: var(--pub-ok);
+  background: var(--bg);
+}
+.pub-records {
+  width: 100%;
+  font-size: 11px;
+  border-collapse: collapse;
+}
+.pub-records th {
+  padding: 4px 6px 4px 0;
+  font-weight: 500;
+  color: var(--text-3);
+  text-align: left;
+}
+.pub-records td {
+  padding: 4px 6px 4px 0;
+  vertical-align: middle;
+  border-top: 1px solid var(--pub-line-strong);
+}
+.pub-records code {
+  font:
+    11px / 1.4 ui-monospace,
+    Menlo,
+    monospace;
+  overflow-wrap: anywhere;
+}
+.pub-records td:nth-child(2) code {
+  word-break: normal;
+  white-space: nowrap;
+}
+.pub-records td:last-child {
+  width: 1%;
+  padding-right: 0;
+}
+.pub-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
 /* Weblab Studio: the editor's own bar is the window's bar, so the still
    picture covers the whole window and panels open under the 56 px bar. */
 html[data-studio] .pub-layer {
@@ -788,6 +1118,7 @@ html[data-studio] .pub-panel .pub-btn.primary:disabled {
     --accent-hover: #0064bc;
     --danger: #d1242f;
     --pub-ok: #0b953f;
+    --pub-ok-bg: rgba(11, 149, 63, 0.08);
     --pub-warn: #c2410c;
     --pub-warn-bg: rgba(194, 65, 12, 0.08);
     --pub-danger-bg: rgba(209, 36, 47, 0.08);

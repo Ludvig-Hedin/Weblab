@@ -3,11 +3,15 @@
 // Every handler takes the open site from main, never a path from the page, so
 // the renderer cannot point git or Vercel at an arbitrary folder.
 
-const { ipcMain, shell } = require("electron");
+const { app, ipcMain, safeStorage, shell } = require("electron");
+const { join } = require("node:path");
 const sites = require("./sites");
 const upload = require("./upload");
 const note = require("./note");
 const deploy = require("./deploy");
+const { exclusive } = require("./site-operation");
+const { beforeAfter } = require("./release-shots");
+const { createSiteForms, createVault } = require("./site-forms");
 
 const WEB_LINK = /^https:\/\//;
 
@@ -183,10 +187,20 @@ function register(ctx) {
       }
     })
   );
+  handle("deploy:changes", (_session, open) => deploy.changes(open.path));
+  handle("deploy:shots", async (session, open, route) => {
+    const status = await deploy.status(open.path);
+    return beforeAfter({
+      live: status.liveUrl || "",
+      local: session.runner?.siteUrl || "",
+      route: String(route || "/"),
+    });
+  });
   for (const action of [
     "review",
     "publish",
     "rollback",
+    "restore",
     "reconcile",
     "abandonBuild",
   ]) {
@@ -197,6 +211,51 @@ function register(ctx) {
       )
     );
   }
+  // Forms: the endpoint key lives in Studio's profile, encrypted.
+  let forms = null;
+  const siteForms = () => {
+    forms ||= createSiteForms({
+      vault: createVault({
+        directory: join(app.getPath("userData"), "site-forms"),
+        safeStorage,
+      }),
+    });
+    return forms;
+  };
+  handle("forms:status", (_session, open) => siteForms().status(open.path));
+  handle(
+    "forms:setRecipient",
+    whenIdle((_session, open, email) =>
+      exclusive(open.path, () =>
+        siteForms().setRecipient(open.path, String(email || ""))
+      )
+    )
+  );
+  handle("forms:resend", (_session, open) => siteForms().resend(open.path));
+  handle(
+    "forms:repair",
+    whenIdle((_session, open) =>
+      exclusive(open.path, () => siteForms().repair(open.path))
+    )
+  );
+  handle("forms:pause", (_session, open, paused) =>
+    siteForms().setPaused(open.path, Boolean(paused))
+  );
+
+  // Custom domain on the site's Vercel project.
+  handle("domain:status", (_session, open) =>
+    deploy.domains(open.path).status()
+  );
+  handle("domain:add", (_session, open, name) =>
+    deploy.domains(open.path).add(String(name || ""))
+  );
+  handle("domain:check", (_session, open, name) =>
+    deploy.domains(open.path).check(String(name || ""))
+  );
+  handle("domain:remove", (_session, open, name) =>
+    deploy.domains(open.path).remove(String(name || ""))
+  );
+
   ipcMain.handle("deploy:cancel", (event) => {
     if (fromWindow(event) === deployOwner) {
       deploy.cancelDeploy();

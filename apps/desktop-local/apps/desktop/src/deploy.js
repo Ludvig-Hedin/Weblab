@@ -102,8 +102,17 @@ function stopGroup(child) {
 }
 
 /** One Vercel API call through `vercel api`. Resolves { ok, data }. */
-async function api(cwd, path, { method = "GET", body } = {}) {
+async function api(
+  cwd,
+  path,
+  { method = "GET", body, confirmed = false } = {}
+) {
   const args = ["api", path, "--raw", "--non-interactive", "-X", method];
+  // The CLI refuses a DELETE without its own prompt when nobody can answer
+  // it. Callers pass `confirmed` only after the person confirmed in Studio.
+  if (method === "DELETE" && confirmed) {
+    args.push("--dangerously-skip-permissions");
+  }
   if (body !== undefined) {
     args.push("--input", "-");
   }
@@ -579,7 +588,18 @@ function releaseFlow(cwd, onProgress = () => undefined) {
           ["rollback", id, "--yes", "--scope", link.orgId],
           { timeout: 300_000 }
         );
-        if (result.code !== 0) {
+        if (result.code === 0) {
+          return;
+        }
+        // Some Vercel plans only roll back one step. An earlier production
+        // build can still be made live again by promoting it, which reuses
+        // the build as it is (no rebuild). The flow confirms either way.
+        const promoted = await vercel(
+          cwd,
+          ["promote", id, "--yes", "--scope", link.orgId],
+          { timeout: 300_000 }
+        );
+        if (promoted.code !== 0) {
           throw new Error("Vercel did not confirm the restore.");
         }
       },
@@ -626,27 +646,84 @@ function cancelDeploy() {
   deployChild = null;
 }
 
+/**
+ * The site's public address: its own `<project>.vercel.app` domain when the
+ * project has it, else another verified `.vercel.app` or custom domain.
+ * (The project's `targets.production.alias` is often empty, so the domain
+ * list is the source.)
+ */
+async function liveAddress(cwd, link) {
+  const found = await api(
+    cwd,
+    `/v9/projects/${encodeURIComponent(link.projectId)}/domains?${scope(link)}`
+  );
+  const listed = Array.isArray(found.data?.domains) ? found.data.domains : [];
+  const live = listed.filter(
+    (domain) =>
+      typeof domain?.name === "string" && domain.verified && !domain.redirect
+  );
+  const own = `${link.projectName || ""}.vercel.app`;
+  const host =
+    live.find((domain) => domain.name === own) ||
+    live.find((domain) => domain.name.endsWith(".vercel.app")) ||
+    live[0];
+  return host ? `https://${host.name}` : "";
+}
+
 /** What the Deploy panel shows before anything is pressed. */
 async function status(cwd) {
   const who = await account();
   const link = readLink(cwd);
   const marker = readMarker(cwd);
+  const release = link ? releaseFlow(cwd).state() : null;
   return {
     connected: who.connected,
     lastLive: marker.production || null,
     lastTest: marker.preview || null,
     linked: Boolean(link),
+    liveUrl: link && release?.live ? await liveAddress(cwd, link) : "",
     projectName: link?.projectName || "",
-    release: link ? releaseFlow(cwd).state() : null,
+    release,
     user: who.user,
   };
+}
+
+/**
+ * Pages and files that differ from the live version, plus the page routes
+ * the before/after view can show.
+ */
+function changes(cwd) {
+  const link = readLink(cwd);
+  const { sourceManifest } = require("./release-files");
+  const { routes } = require("./release-review");
+  sites.checkVerifiedPath(cwd);
+  const { manifest } = sourceManifest(cwd);
+  const base = link
+    ? releaseFlow(cwd).changes(manifest)
+    : { ...require("./release-review").compare(null, manifest), live: false };
+  return { ...base, ok: true, routes: routes(manifest) };
+}
+
+/** Domain actions for the linked project. */
+function domains(cwd) {
+  const link = readLink(cwd);
+  if (!link) {
+    throw new Error("Publish the site once before adding a domain.");
+  }
+  const { createSiteDomain } = require("./site-domain");
+  return createSiteDomain({
+    api: (path, options) => api(cwd, path, options),
+    link,
+  });
 }
 
 module.exports = {
   account,
   cancelDeploy,
   cancelLogin,
+  changes,
   deploy,
+  domains,
   localKeys,
   login,
   prepare,
