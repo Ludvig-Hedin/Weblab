@@ -31,8 +31,6 @@ export const RATE_LIMITS = {
     submitSite: { limit: 100, windowMs: HOUR },
     /** New form setups from one network. */
     registerVisitor: { limit: 10, windowMs: HOUR },
-    /** New form setups overall, so the endpoint can't mail-bomb addresses. */
-    registerGlobal: { limit: 300, windowMs: DAY },
     /** Confirmation emails to one address. */
     verifyRecipient: { limit: 3, windowMs: DAY },
 } as const;
@@ -289,9 +287,13 @@ export function bearerToken(header: string | null): string | null {
     return header ? (BEARER.exec(header.trim())?.[1] ?? null) : null;
 }
 
-/** First address in X-Forwarded-For, else null. Only ever stored hashed. */
+/**
+ * The visitor's address as the hosting proxy recorded it: the right-most
+ * X-Forwarded-For entry. Entries to its left come from the client and can be
+ * made up, so they never pick a rate-limit bucket. Only ever stored hashed.
+ */
 export function clientAddress(headers: Headers): string | null {
-    const forwarded = headers.get('x-forwarded-for') ?? headers.get('x-real-ip');
-    const first = forwarded?.split(',')[0]?.trim();
-    return first ? first.slice(0, 64) : null;
+    const forwarded = headers.get('x-forwarded-for');
+    const last = forwarded?.split(',').at(-1)?.trim() || headers.get('x-real-ip')?.trim();
+    return last ? last.slice(0, 64) : null;
 }

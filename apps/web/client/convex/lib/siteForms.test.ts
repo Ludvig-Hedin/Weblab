@@ -158,7 +158,9 @@ describe('identifiers and secrets', () => {
         expect(bearerToken(`Bearer ${token}`)).toBe(token);
         expect(bearerToken('Bearer short')).toBeNull();
         expect(bearerToken(null)).toBeNull();
-        expect(clientAddress(new Headers({ 'x-forwarded-for': '1.2.3.4, 10.0.0.1' }))).toBe('1.2.3.4');
+        // The left entries come from the client; only the proxy's own entry counts.
+        expect(clientAddress(new Headers({ 'x-forwarded-for': '6.6.6.6, 1.2.3.4' }))).toBe('1.2.3.4');
+        expect(clientAddress(new Headers({ 'x-real-ip': '1.2.3.4' }))).toBe('1.2.3.4');
         expect(clientAddress(new Headers())).toBeNull();
     });
 

@@ -104,7 +104,19 @@ test("the layout gets one Script line and the import, once", () => {
   ).toBe(true);
 });
 
+test("an inline closing body tag gets the Script inline", () => {
+  const inline = `import "./globals.css";\nexport default function RootLayout({ children }) {\n  return (\n    <html lang="en">\n      <body className="bg-white">{children}</body>\n    </html>\n  );\n}\n`;
+  const result = layoutWithScript(inline);
+  expect(result).toContain(
+    '<body className="bg-white">{children}<Script src="/weblab-forms.js" strategy="afterInteractive" /></body>'
+  );
+  expect(result.startsWith('import Script from "next/script";\n')).toBe(true);
+});
+
 test("an unusual layout is refused with a reason instead of guessed at", () => {
+  expect(() => layoutWithScript("<body></body><body></body>")).toThrow(
+    "closing </body>"
+  );
   expect(() => layoutWithScript("export default () => null;\n")).toThrow(
     "closing </body>"
   );
@@ -264,9 +276,7 @@ test("forms set up on another Mac, and sites without a layout", async () => {
 test("an endpoint that can't be reached says so", async () => {
   const siteForms = createSiteForms({
     endpoint: () => "https://forms.example.test",
-    fetchImpl: vi.fn(async () => {
-      throw new Error("offline");
-    }),
+    fetchImpl: vi.fn(() => Promise.reject(new Error("offline"))),
     vault: { read: () => null, write: () => undefined },
   });
   await expect(siteForms.setRecipient(root, "a@example.com")).rejects.toThrow(

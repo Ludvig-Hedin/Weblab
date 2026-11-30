@@ -75,7 +75,6 @@ export const _register = internalMutation({
     handler: async (ctx, args) => {
         const refused =
             (await spend(ctx, 'registerVisitor', args.visitor, args.now)) ??
-            (await spend(ctx, 'registerGlobal', 'all', args.now)) ??
             (await spend(ctx, 'verifyRecipient', args.recipientHash, args.now));
         if (refused) {
             return refused;

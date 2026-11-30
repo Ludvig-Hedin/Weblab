@@ -31,7 +31,8 @@ const LAYOUTS = [
 ];
 const TRAILING_SLASHES = /\/+$/;
 const SCRIPT_NAME = /\bScript\b/;
-const BODY_CLOSE = /^([ \t]*)<\/body>/m;
+const BODY_CLOSE = /<\/body>/g;
+const LINE_INDENT = /(?:^|\n)([ \t]*)$/;
 const SCRIPT_IMPORT =
   /^import\s+([A-Za-z_$][\w$]*)\s+from\s+["']next\/script["'];?\s*$/m;
 const DIRECTIVE =
@@ -166,9 +167,8 @@ function layoutWithScript(text) {
   if (text.includes(SCRIPT_URL)) {
     return text;
   }
-  const bodies = text.match(/<\/body>/g) || [];
-  const close = BODY_CLOSE.exec(text);
-  if (bodies.length !== 1 || !close) {
+  const closes = [...text.matchAll(BODY_CLOSE)];
+  if (closes.length !== 1) {
     throw new Error(
       "Weblab couldn’t find one closing </body> in the site’s root layout. Ask the agent to add /weblab-forms.js with next/script."
     );
@@ -180,13 +180,18 @@ function layoutWithScript(text) {
       "The root layout already uses the name Script. Ask the agent to add /weblab-forms.js with next/script."
     );
   }
-  const [, indent] = close;
-  const line = `${indent}  <${name} src="${SCRIPT_URL}" strategy="afterInteractive" />\n`;
-  let next = `${text.slice(0, close.index)}${line}${text.slice(close.index)}`;
+  const at = closes[0].index;
+  const tag = `<${name} src="${SCRIPT_URL}" strategy="afterInteractive" />`;
+  // `</body>` on its own line gets the tag on the line above it; an inline
+  // `{children}</body>` gets it inline, right before `</body>`.
+  const own = LINE_INDENT.exec(text.slice(0, at));
+  const insert = own ? `${own[1]}  ${tag}\n${own[1]}` : tag;
+  const start = own ? at - own[1].length : at;
+  let next = `${text.slice(0, start)}${insert}${text.slice(at)}`;
   if (!imported) {
     const directive = DIRECTIVE.exec(next);
-    const at = directive ? directive.index + directive[0].length : 0;
-    next = `${next.slice(0, at)}import Script from "next/script";\n${next.slice(at)}`;
+    const top = directive ? directive.index + directive[0].length : 0;
+    next = `${next.slice(0, top)}import Script from "next/script";\n${next.slice(top)}`;
   }
   return next;
 }
