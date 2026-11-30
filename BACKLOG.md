@@ -87,6 +87,13 @@ later without re-discovering the context.
   - Variable binding writes CSS custom properties only; a utility-class token is refused. Class saves still show "May be overridden here" (see the Style panel entry above).
   - The 404 page has one template; the Pages Router `pages/404` is not handled.
   - The Studio component name prompt checks names against the inventory; two Studio windows on one site could still race (the engine refuses the second write).
+  - From the independent review (round 1), not fixed in this slice:
+    - Binding a radius writes four corner longhands next to an existing `border-radius` shorthand, and Detach leaves the old shorthand behind; binding a colour adds `background-color` next to a `background` shorthand. The rule works (later wins) but reads contradictory. The class writer should replace the shorthand.
+    - A colour bound through a one-off (`[color:var(--color-brand)]`) shows the variable name but a black swatch; a Stroke row appears on plain text.
+    - The 404 template has no site navigation (Northwind keeps its nav in the page, not the layout) and uses neutral styles, not the site's classes.
+    - Blocks save at once while Style edits wait for ⌘S; one model for both is a product decision.
+    - The "Add" tooltip can stay after a prompt closes; the editor's own component bar's "×" needs a manual check; the Next.js dev badge shows in Preview.
+    - Studio writes `data-weblab-component` and `data-weblab-video` into the site's code (they reach the live site); an image added from Assets has no width or height.
 - **Next step:** Add the marker to existing components on request ("Make this a Studio component"), resolve layout instances by the layout's own order, and offer image properties per instance.
 - **Tags:** `#desktop` `#tech-debt`
 

@@ -250,10 +250,11 @@ export function mergeByGroup(
   return out;
 }
 
-/** Another child of `parent` that is the saved version of this preview. */
-export function hasTwin(parent: Element, preview: Element): boolean {
+const TWINS = "data-weblab-twins";
+
+function twinsOf(parent: Element, preview: Element): number {
   const text = preview.textContent?.trim() ?? "";
-  return Array.from(parent.children).some(
+  return Array.from(parent.children).filter(
     (child) =>
       child !== preview &&
       child.tagName === preview.tagName &&
@@ -261,9 +262,27 @@ export function hasTwin(parent: Element, preview: Element): boolean {
       [...preview.attributes].every(
         (a) =>
           !a.name.startsWith("data-weblab") ||
+          a.name === TWINS ||
           child.getAttribute(a.name) === a.value
       )
-  );
+  ).length;
+}
+
+/**
+ * Note how many look-alikes a preview had when it was added (a copied
+ * component instance sits next to its original), so only a new one counts
+ * as the saved version.
+ */
+export function markTwins(preview: Element): void {
+  const parent = preview.parentElement;
+  if (parent) {
+    preview.setAttribute(TWINS, String(twinsOf(parent, preview)));
+  }
+}
+
+/** Another child of `parent` that is the saved version of this preview. */
+export function hasTwin(parent: Element, preview: Element): boolean {
+  return twinsOf(parent, preview) > Number(preview.getAttribute(TWINS) ?? 0);
 }
 
 /** How long a preview may wait for the real element before it goes anyway. */

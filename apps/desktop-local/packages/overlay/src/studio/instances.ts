@@ -162,7 +162,7 @@ export function renderInstanceBlock(deps: InstanceBlockDeps): HTMLElement {
         type: "button",
       }),
       el("button", {
-        class: cls("sf-btn"),
+        class: `${cls("sf-btn")} ${cls("sf-btn-outline")}`,
         onClick: () => deps.detach(),
         text: "Detach",
         type: "button",
@@ -202,9 +202,21 @@ function propRow(
   });
   input.addEventListener("change", commit);
   return el("label", { class: cls("sh-comp-prop") }, [
-    el("span", { class: cls("sh-comp-prop-name"), text: prop.name }),
+    el("span", {
+      class: cls("sh-comp-prop-name"),
+      text: propLabel(prop.name),
+      title: prop.name,
+    }),
     el("span", { class: cls("sh-comp-field") }, [input]),
   ]);
+}
+
+const WORD_START = /([a-z0-9])([A-Z])/g;
+
+/** `cardTitle` → "Card title": a property as a designer reads it. */
+export function propLabel(name: string): string {
+  const spaced = name.replace(WORD_START, "$1 $2").toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 /** The bar shown while a component is open. */

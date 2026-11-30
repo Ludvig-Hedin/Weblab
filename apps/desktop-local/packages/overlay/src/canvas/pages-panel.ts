@@ -190,6 +190,8 @@ export class PagesPanel {
     { at: number; code: number | null }
   >();
   private readonly checking = new Set<string>();
+  /** Every page found on any page opened this session. */
+  private readonly seen = new Set<string>();
   /** What each live row does on a key, read by the window listener. */
   private readonly rowKeys = new WeakMap<
     HTMLElement,
@@ -298,7 +300,13 @@ export class PagesPanel {
 
   private collect(): string[] {
     const { frames } = this.deps;
-    const found = new Set<string>(["/", normalizePath(frames.pathname)]);
+    // Pages seen this session stay listed: a page with no links to them (a
+    // 404 page, a landing page) must not make the rest of the site vanish.
+    const found = new Set<string>([
+      "/",
+      normalizePath(frames.pathname),
+      ...this.seen,
+    ]);
     for (const path of this.sitemap) {
       found.add(path);
     }
@@ -321,6 +329,11 @@ export class PagesPanel {
         if (title && !this.linkTitles.has(path)) {
           this.linkTitles.set(path, title);
         }
+      }
+    }
+    for (const path of found) {
+      if (this.seen.size < MAX_PAGES) {
+        this.seen.add(path);
       }
     }
     return sortPages(found);

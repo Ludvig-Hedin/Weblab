@@ -3,7 +3,9 @@
 // class list is seen; within a file they run bottom-up, so an added block
 // never moves the line of an edit still to come. Model: Claude Opus 5.5.
 import { readMaybe, readSource } from "./files.mjs";
+import { needsScript } from "./jsx.mjs";
 import {
+  addDefaultImport,
   addImport,
   appDir,
   blockSource,
@@ -175,8 +177,15 @@ const handlers = {
         op.position,
         blockSource(op.block, tailwind)
       );
-      return op.block.kind === "component"
-        ? addImport(next, op.block.name, componentImport(root, op.block, file))
+      if (op.block.kind === "component") {
+        return addImport(
+          next,
+          op.block.name,
+          componentImport(root, op.block, file)
+        );
+      }
+      return needsScript(op.block)
+        ? addDefaultImport(next, "Script", "next/script")
         : next;
     });
   },

@@ -134,6 +134,7 @@ import {
   dropWhenReplaced,
   embedInsert,
   imageInsert,
+  markTwins,
   mergeByGroup,
   type StudioBlockInsert,
   studioAddRows,
@@ -959,6 +960,8 @@ export class AirshipApp {
     key: string;
     props: InstanceProp[] | null;
   } | null = null;
+  /** Studio: direct saves ⌘Z can still undo, newest last. */
+  private studioSaves: string[] = [];
   /** Studio: source edits waiting to ride the next request. */
   private pendingStudioOps: StudioSourceOp[] | null = null;
   private componentsBody: HTMLElement | null = null;
@@ -1543,6 +1546,11 @@ export class AirshipApp {
     // change from the chat once it lands instead.
     if (this.awaiting && this.applyingVisual) {
       toast("Wait for the save to finish", { icon: "rotate-ccw" });
+      return;
+    }
+    // Studio: with nothing unsaved left to take back, ⌘Z undoes the last
+    // direct save, as in Webflow, where every change is already saved.
+    if (!this.history.canUndo && this.undoStudioSave()) {
       return;
     }
     // Neutral tone on both branches — an empty stack is a state, not an error.
@@ -6229,7 +6237,7 @@ export class AirshipApp {
     return {
       addElement: () => this.openAddPalette(),
       canRedo: () => this.history.canRedo,
-      canUndo: () => this.history.canUndo,
+      canUndo: () => this.history.canUndo || this.studioSaves.length > 0,
       canvas,
       cascade: () => this.studioDirection,
       classMenu: (anchor) => this.openStudioClassMenu(anchor),
@@ -6342,10 +6350,14 @@ export class AirshipApp {
   }
 
   private studioClassInfo(node: Element): ClassInfo[] {
-    return ownClasses(node).map((name) => ({
-      name,
-      usage: this.studioClasses.get(name) ?? null,
-    }));
+    // A one-off (`[font-size:48px]`, `hover:[rotate:2deg]`) is a value on this
+    // element, not a class: it is neither a pill nor where edits go.
+    return ownClasses(node)
+      .filter((name) => !name.includes("["))
+      .map((name) => ({
+        name,
+        usage: this.studioClasses.get(name) ?? null,
+      }));
   }
 
   /** The approved block above the Style sections. */
@@ -6469,6 +6481,8 @@ export class AirshipApp {
     initial?: string;
     multiline?: boolean;
     placeholder: string;
+    /** The button's word; Enter does the same. */
+    submitLabel?: string;
     title: string;
     /** The problem with this answer, or null when it is fine. */
     validate: (value: string) => string | null;
@@ -6512,31 +6526,32 @@ export class AirshipApp {
     field.addEventListener("input", () => {
       error.textContent = "";
     });
-    const body: HTMLElement[] = [field];
+    // A single line sits in a visible field box, like the panel's fields.
+    const body: HTMLElement[] = [
+      opts.multiline
+        ? field
+        : el("div", { class: cls("sh-ask-field") }, [field]),
+    ];
     if (opts.hint) {
       body.push(el("div", { class: cls("sh-ask-hint"), text: opts.hint }));
     }
     body.push(error);
-    if (opts.multiline) {
-      body.push(
-        el("div", { class: cls("sh-ask-row") }, [
-          el("button", {
-            class: `${cls("sf-btn")} ${cls("sf-btn-primary")}`,
-            onClick: () => answer(),
-            text: "Add",
-            type: "button",
-          }),
-        ])
-      );
-    }
+    body.push(
+      el("div", { class: cls("sh-ask-row") }, [
+        el("button", {
+          class: `${cls("sf-btn")} ${cls("sf-btn-primary")}`,
+          onClick: () => answer(),
+          text: opts.submitLabel ?? "Add",
+          type: "button",
+        }),
+      ])
+    );
     menu = createMenu([
       { header: opts.title },
       {
         node: el(
           "div",
-          {
-            class: `${cls("sh-ask")}${opts.multiline ? ` ${cls("sh-ask-wide")}` : ""}`,
-          },
+          { class: `${cls("sh-ask")} ${cls("sh-ask-wide")}` },
           body
         ),
       },
@@ -6576,10 +6591,11 @@ export class AirshipApp {
       anchor: this.studioFrame.railButton("components"),
       done,
       hint: component
-        ? "Saved to components/ and used here in place of the selection."
+        ? "Becomes a reusable component. This spot uses it from now on."
         : "Each instance can then set its own. The current one stays the default.",
       initial: suggestion,
       placeholder: component ? "Hero" : "title",
+      submitLabel: component ? "Create" : "Make property",
       title: component ? "Component name" : "Property name",
       validate: (value) => {
         if (component) {
@@ -6663,10 +6679,11 @@ export class AirshipApp {
    * does. Next to a component instance it goes after the instance where
    * the instance is used, never into the component itself.
    */
-  private studioInsert(insert: StudioBlockInsert): void {
+  private studioInsert(raw: StudioBlockInsert): void {
     if (!this.studioCanAdd()) {
       return;
     }
+    const insert = this.withInstancePreview(raw);
     const hit = this.components.selectedInstance();
     const ref = hit ? this.components.instanceRef(hit) : null;
     const node = this.selected?.node;
@@ -6685,9 +6702,29 @@ export class AirshipApp {
       instance,
       position: instance ? "after" : undefined,
     });
+    const preview = this.structureSet.insertedNodes().at(-1);
+    if (preview) {
+      markTwins(preview);
+    }
     if (added) {
       this.submit();
     }
+  }
+
+  /**
+   * A component's preview is a copy of one of its instances on this page,
+   * when there is one, so placing it does not flash a placeholder box.
+   */
+  private withInstancePreview(insert: StudioBlockInsert): StudioBlockInsert {
+    const { block } = insert;
+    const doc = this.selected?.node.ownerDocument;
+    if (block.kind !== "component" || !doc) {
+      return insert;
+    }
+    const twin = doc.querySelector(
+      `[data-weblab-component="${CSS.escape(block.name)}"]`
+    );
+    return twin ? { ...insert, html: twin.outerHTML } : insert;
   }
 
   /** Studio: an image from Assets added at the selection, with alt text. */
@@ -6698,8 +6735,9 @@ export class AirshipApp {
     this.askStudioValue({
       anchor: this.studioFrame?.railButton("assets"),
       done: (alt) => this.studioInsert(imageInsert(url, alt)),
-      hint: "Describe the picture for people who cannot see it. Leave it empty for a decorative image.",
+      hint: "The image goes after the selected element. Describe it for people who cannot see it, or leave it empty if it is decoration.",
       placeholder: "A team of four in the studio",
+      submitLabel: "Add image",
       title: "Alt text",
       validate: () => null,
     });
@@ -6960,6 +6998,10 @@ export class AirshipApp {
   private onOutcome(ev: ServerEvent): void {
     switch (ev.type) {
       case "undo:result":
+        // Undone from anywhere (⌘Z or the Agent tab): it leaves Studio's
+        // undo list either way.
+        this.studioSaves = this.studioSaves.filter((id) => id !== ev.jobId);
+        this.studioFrame?.schedule();
         // Two calls rather than one with a ternary on both arguments: the tone
         // is the difference between these, and a nested ternary hid it.
         if (ev.ok) {
@@ -7008,7 +7050,28 @@ export class AirshipApp {
     }
   }
 
+  /** Studio: undo the newest direct save. False when there is none. */
+  private undoStudioSave(): boolean {
+    const jobId = this.studioFrame ? this.studioSaves.at(-1) : undefined;
+    if (!(jobId && this.socket.isOpen())) {
+      return false;
+    }
+    this.studioSaves.pop();
+    this.socket.send({ jobId, type: "undo" });
+    toast("Undoing the last save", { icon: "rotate-ccw" });
+    this.studioFrame?.schedule();
+    return true;
+  }
+
   private onDone(bundle: JobDiffBundle): void {
+    if (
+      this.studioFrame &&
+      bundle.status === "done" &&
+      bundle.diffs.length &&
+      bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
+    ) {
+      this.studioSaves.push(bundle.jobId);
+    }
     const check = this.studioSaveCheck;
     this.studioSaveCheck = undefined;
     this.awaiting = false;

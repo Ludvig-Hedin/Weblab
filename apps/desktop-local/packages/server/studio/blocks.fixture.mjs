@@ -27,6 +27,8 @@ import {
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
 const noRootChange = () => undefined;
+const inlineScript =
+  /<Script id="embed-[0-9a-f]{10}" strategy="afterInteractive">\{"window.hello = 1;"\}<\/Script>/;
 const selectAgain = /Select it again/;
 const inCode = /builds its Card list in code/;
 const addedElement = /Added an element/;
@@ -284,8 +286,7 @@ test(
   "a code embed is written as given, and its code can be changed later",
   fixture(async ({ read, saveOps, select }) => {
     const card = select(page, "div", ["card"], '<div className="card"');
-    const code =
-      '<script src="https://example.com/w.js"></script><div id="w">"hi"</div>';
+    const code = '<div id="w">"hi"</div>';
     await saveOps(
       [
         {
@@ -308,6 +309,42 @@ test(
       [embed]
     );
     assert.ok(read(page).includes('__html: "<p>Changed</p>"'));
+  })
+);
+
+test(
+  "an embed's scripts run: each becomes a Next.js Script",
+  fixture(async ({ read, saveOps, select, undoResult }) => {
+    const card = select(page, "div", ["card"], '<div className="card"');
+    const code =
+      '<div class="calendly-inline-widget" data-url="https://calendly.com/x"></div>\n<script src="https://assets.calendly.com/assets/external/widget.js" async></script>\n<script>window.hello = 1;</script>';
+    const result = await saveOps(
+      [
+        {
+          block: { code, kind: "embed" },
+          op: "insert",
+          position: "after",
+          target: card.target,
+        },
+      ],
+      [card]
+    );
+    const after = read(page);
+    assert.ok(after.startsWith('import Script from "next/script";\n\n'), after);
+    assert.ok(after.includes('<div data-weblab-embed="">'));
+    assert.ok(
+      after.includes(
+        'dangerouslySetInnerHTML={{ __html: "<div class=\\"calendly-inline-widget\\"'
+      )
+    );
+    assert.ok(
+      after.includes(
+        '<Script src="https://assets.calendly.com/assets/external/widget.js" strategy="afterInteractive" />'
+      )
+    );
+    assert.match(after, inlineScript);
+    await undoResult(result);
+    assert.equal(read(page), basePage);
   })
 );
 

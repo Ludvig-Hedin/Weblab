@@ -6,6 +6,7 @@ import {
   formInsert,
   hasTwin,
   imageInsert,
+  markTwins,
   mergeByGroup,
   studioAddRows,
   videoInsert,
@@ -125,5 +126,20 @@ describe("Studio blocks", () => {
     parent.append(again);
     dropWhenReplaced([again], 5000);
     expect(parent.querySelectorAll("form")).toHaveLength(1);
+  });
+
+  it("does not take a copied instance's original for its saved version", () => {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    parent.innerHTML =
+      '<div data-weblab-component="Card">Lumen</div><div data-weblab-component="Card">Lumen</div>';
+    const preview = parent.lastElementChild as Element;
+    markTwins(preview);
+    expect(hasTwin(parent, preview)).toBe(false);
+    parent.insertAdjacentHTML(
+      "beforeend",
+      '<div data-weblab-component="Card">Lumen</div>'
+    );
+    expect(hasTwin(parent, preview)).toBe(true);
   });
 });

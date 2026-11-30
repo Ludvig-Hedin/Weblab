@@ -435,6 +435,42 @@ function declaresName(ast, name) {
   });
 }
 
+/** Add `import Name from "…"` (a default import) unless it is there. */
+export function addDefaultImport(source, name, from) {
+  const ast = program(source);
+  for (const statement of ast.program.body) {
+    if (statement.type !== "ImportDeclaration") {
+      continue;
+    }
+    const own = statement.specifiers.find((s) => s.local.name === name);
+    if (own) {
+      if (
+        statement.source.value === from &&
+        own.type === "ImportDefaultSpecifier"
+      ) {
+        return source;
+      }
+      refuse(`This file already uses the name ${name} for something else.`);
+    }
+  }
+  if (declaresName(ast, name)) {
+    refuse(`This file already uses the name ${name} for something else.`);
+  }
+  const line = `import ${name} from "${from}";`;
+  const imports = ast.program.body.filter(
+    (s) => s.type === "ImportDeclaration"
+  );
+  if (imports.length) {
+    const { end } = imports.at(-1);
+    return splice(source, end, end, `\n${line}`);
+  }
+  const first = ast.program.directives?.[0];
+  if (first && directive.test(source.slice(first.start, first.end))) {
+    return splice(source, first.end, first.end, `\n\n${line}`);
+  }
+  return `${line}\n\n${source}`;
+}
+
 /** Remove `import { Name }` when nothing in the file uses `<Name` any more. */
 export function dropUnusedImport(source, name) {
   const ast = program(source);

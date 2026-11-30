@@ -233,7 +233,10 @@ function nodeLabel(node: Element): string {
   if (tag === "body") {
     return "Body";
   }
-  const cls0 = Array.from(node.classList).find((c) => !c.startsWith("__"));
+  // A one-off value (`[font-size:48px]`) is not a name; fall back to the tag.
+  const cls0 = Array.from(node.classList).find(
+    (c) => !(c.startsWith("__") || c.includes("["))
+  );
   return cls0 ?? tag;
 }
 

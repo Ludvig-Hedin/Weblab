@@ -262,7 +262,7 @@ ${S} .${P}-sh-legend { display: flex; align-items: flex-start; gap: 6px; color: 
 ${S} .${P}-sh-dot-mark { width: 6px; height: 6px; border-radius: 3px; flex: none; margin-top: 5px; background: var(--ap-studio-mark); }
 ${S} .${P}-sh-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ap-primary); margin-top: 5px; flex: none; }
 .${P}-sh-ask { padding: 2px 8px 6px; min-width: 240px; }
-.${P}-sh-ask .${P}-ctl-input { width: 100%; height: 28px; }
+.${P}-sh-ask .${P}-ctl-input { width: 100%; height: 28px; padding: 0 8px; }
 .${P}-sh-error { color: var(--ap-semantic-error); font-size: 11px; min-height: 14px; margin-top: 4px; }
 /* Studio's component instance block, above the class field. */
 ${S} .${P}-sh-comp {
@@ -287,6 +287,8 @@ ${S} .${P}-sh-comp-actions .${P}-sf-btn, ${S} .${P}-sh-comp-head .${P}-sf-btn { 
   font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; border: 0; outline: none;
 }
 .${P}-sh-ask .${P}-sh-code:focus { box-shadow: 0 0 0 1px var(--ap-primary); }
+.${P}-sh-ask-field { display: flex; height: 28px; border-radius: 6px; background: var(--ap-surface-hover); }
+.${P}-sh-ask-field:focus-within { box-shadow: 0 0 0 1px var(--ap-primary); }
 .${P}-sh-ask-hint { color: var(--ap-text-tertiary); font-size: 11px; line-height: 1.45; margin-top: 4px; }
 .${P}-sh-ask-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 ${S} .${P}-sh-ask-row .${P}-sf-btn { height: 28px; padding: 0 12px; }

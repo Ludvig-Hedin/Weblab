@@ -4,6 +4,7 @@
 // visible are written as the same single-property Tailwind one-offs the
 // Style panel writes, so each one is editable from the panel afterwards.
 // Model: Claude Opus 5.5.
+import { createHash } from "node:crypto";
 import { utilityFor } from "./utility.mjs";
 
 const VOID = new Set([
@@ -373,14 +374,66 @@ export function formBlock(tailwind) {
   ];
 }
 
-/** A code embed: the pasted HTML, rendered as written. */
+const scriptTag = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const scriptSrc = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const safeScriptSrc = /^(?:https:\/\/|\/)[\w\-./%@:?=&#~+,]*$/;
+
+/** The pasted code split into its HTML and its scripts. */
+export function splitEmbed(code) {
+  const scripts = [];
+  const html = code.replace(scriptTag, (_, attrs, body) => {
+    const src = scriptSrc.exec(attrs);
+    scripts.push(
+      src ? { src: src[1] ?? src[2] ?? src[3] } : { body: body.trim() }
+    );
+    return "";
+  });
+  return { html: html.trim(), scripts: scripts.filter((s) => s.src || s.body) };
+}
+
+/**
+ * A code embed: the pasted HTML rendered as written. A browser does not run
+ * a `<script>` that arrives as HTML, so each script becomes a Next.js
+ * `<Script>` (`next/script`), which loads it after the page is interactive,
+ * the way an embed's provider expects.
+ */
 export function embedBlock(code) {
   if (!code.trim()) {
     throw new Error("Paste the code to embed first.");
   }
-  return [
-    `<div data-weblab-embed="" dangerouslySetInnerHTML={{ __html: ${JSON.stringify(code)} }} />`,
-  ];
+  const { html, scripts } = splitEmbed(code);
+  const htmlLine = `<div dangerouslySetInnerHTML={{ __html: ${JSON.stringify(html)} }} />`;
+  if (!scripts.length) {
+    return [htmlLine.replace("<div ", '<div data-weblab-embed="" ')];
+  }
+  const lines = ['<div data-weblab-embed="">'];
+  if (html) {
+    lines.push(`  ${htmlLine}`);
+  }
+  for (const script of scripts) {
+    if (script.src) {
+      if (!safeScriptSrc.test(script.src)) {
+        throw new Error(
+          "A script in the embed has an address Studio cannot write."
+        );
+      }
+      lines.push(
+        `  <Script src=${attributeValue(script.src)} strategy="afterInteractive" />`
+      );
+    } else {
+      const id = `embed-${createHash("sha256").update(script.body).digest("hex").slice(0, 10)}`;
+      lines.push(
+        `  <Script id="${id}" strategy="afterInteractive">{${JSON.stringify(script.body)}}</Script>`
+      );
+    }
+  }
+  lines.push("</div>");
+  return lines;
+}
+
+/** Whether a block needs `import Script from "next/script"`. */
+export function needsScript(block) {
+  return block.kind === "embed" && splitEmbed(block.code).scripts.length > 0;
 }
 
 const youTubeId = /^[\w-]{11}$/;
