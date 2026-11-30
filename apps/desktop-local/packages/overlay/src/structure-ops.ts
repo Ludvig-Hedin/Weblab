@@ -709,6 +709,7 @@ export class StructureEditor {
       element: sel.element,
       html: nodes.map(markupOf).join("\n"),
       inner: nodes,
+      label: label?.startsWith("<") ? undefined : label,
       node: first,
       op: "insert",
       origNext: next,

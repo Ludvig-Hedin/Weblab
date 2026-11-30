@@ -297,7 +297,7 @@ export const PREVIEW_HANDOFF_MS = 4000;
 export function dropWhenReplaced(
   nodes: readonly Element[],
   timeout = PREVIEW_HANDOFF_MS
-): void {
+): Promise<void> {
   const waiting = new Map<Element, Element[]>();
   for (const node of nodes) {
     const parent = node.parentElement;
@@ -311,32 +311,38 @@ export function dropWhenReplaced(
     }
     waiting.set(parent, [...(waiting.get(parent) ?? []), node]);
   }
-  for (const [parent, previews] of waiting) {
-    const view = parent.ownerDocument.defaultView;
-    const Observer = view?.MutationObserver ?? MutationObserver;
-    let done = false;
-    const finish = (): void => {
-      if (done) {
-        return;
-      }
-      done = true;
-      observer.disconnect();
-      view?.clearTimeout(timer);
-      for (const node of previews) {
-        node.remove();
-      }
-    };
-    const observer = new Observer((records) => {
-      const added = records.some((r) =>
-        Array.from(r.addedNodes).some(
-          (n) => !previews.includes(n as Element) && n.nodeType === 1
-        )
-      );
-      if (added) {
-        finish();
-      }
-    });
-    observer.observe(parent, { childList: true });
-    const timer = (view ?? window).setTimeout(finish, timeout);
-  }
+  const handoffs = Array.from(
+    waiting,
+    ([parent, previews]) =>
+      new Promise<void>((resolve) => {
+        const view = parent.ownerDocument.defaultView;
+        const Observer = view?.MutationObserver ?? MutationObserver;
+        let done = false;
+        const finish = (): void => {
+          if (done) {
+            return;
+          }
+          done = true;
+          observer.disconnect();
+          view?.clearTimeout(timer);
+          for (const node of previews) {
+            node.remove();
+          }
+          resolve();
+        };
+        const observer = new Observer((records) => {
+          const added = records.some((r) =>
+            Array.from(r.addedNodes).some(
+              (n) => !previews.includes(n as Element) && n.nodeType === 1
+            )
+          );
+          if (added) {
+            finish();
+          }
+        });
+        observer.observe(parent, { childList: true });
+        const timer = (view ?? window).setTimeout(finish, timeout);
+      })
+  );
+  return Promise.all(handoffs).then(() => undefined);
 }

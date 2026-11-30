@@ -257,6 +257,23 @@ describe("hiding", () => {
     expect(shown()).toBe(false);
   });
 
+  it("stays down over a pressed control after crossing what it opened", () => {
+    const node = open();
+    node.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    // The pointer passes over the opened prompt (no tip there) and back.
+    const prompt = el("div");
+    document.body.append(prompt);
+    hover(prompt);
+    hover(node);
+    vi.advanceTimersByTime(1000);
+    expect(shown()).toBe(false);
+    // Another control is a new hover, and the first one shows again after it.
+    const other = control("Redo");
+    hover(other);
+    vi.advanceTimersByTime(1000);
+    expect(shown()).toBe(true);
+  });
+
   it("hides when the pointer leaves the window", () => {
     const node = open();
     node.dispatchEvent(

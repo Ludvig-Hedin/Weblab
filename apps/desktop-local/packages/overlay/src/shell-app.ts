@@ -594,6 +594,10 @@ class CanvasStage implements Stage {
     this.pagesPanel.render();
   }
 
+  loadedFrames(): HTMLIFrameElement[] {
+    return this.frames.all.filter((f) => f.mounted).map((f) => f.iframe);
+  }
+
   goTo(path: string): void {
     this.frames.goTo(path);
     this.pagesPanel.render(path);

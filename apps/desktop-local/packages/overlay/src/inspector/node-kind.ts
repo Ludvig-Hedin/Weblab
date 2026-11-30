@@ -190,6 +190,7 @@ export function tagWord(tagName: string): string {
 }
 
 const TAG_ONLY_NAMES: Record<string, string> = {
+  hr: "Divider",
   img: "Image",
   input: "Input",
   picture: "Image",

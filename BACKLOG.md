@@ -91,8 +91,11 @@ later without re-discovering the context.
     - Binding a radius writes four corner longhands next to an existing `border-radius` shorthand, and Detach leaves the old shorthand behind; binding a colour adds `background-color` next to a `background` shorthand. The rule works (later wins) but reads contradictory. The class writer should replace the shorthand.
     - A colour bound through a one-off (`[color:var(--color-brand)]`) shows the variable name but a black swatch; a Stroke row appears on plain text.
     - The 404 template has no site navigation (Northwind keeps its nav in the page, not the layout) and uses neutral styles, not the site's classes.
-    - Blocks save at once while Style edits wait for ⌘S; one model for both is a product decision.
-    - The "Add" tooltip can stay after a prompt closes; the editor's own component bar's "×" needs a manual check; the Next.js dev badge shows in Preview.
+    - Blocks and Add panel elements save at once while Style edits wait for ⌘S; one model for both is a product decision. Drawn boxes, pastes, duplicates, wraps and deletes also still wait for Save.
+    - The editor's own component bar's "×" needs a manual check; the Next.js dev badge shows in Preview. (The lingering "Add" tooltip was fixed after the lead check.)
+  - From the lead check (after review round 3):
+    - The canvas is now compared with the page the dev server renders after every direct save and Undo, and refreshed in place when they differ. The check compares the element outline only (not text or classes), so a stale text edit would not be caught. A page whose browser markup always differs from its server markup is reloaded at most once per session and then only refreshed.
+    - With nothing selected, a block goes at the end of the page's `<main>`. A page without `<main>`, or whose `<main>` sits in a shared layout, asks you to select where it goes.
     - From review round 2: Redo is not offered after ⌘Z undoes a direct save, and that undo waits for the engine's 2 s quiet window before the canvas changes. Embeds run their scripts on the canvas too (Webflow shows a placeholder in the Designer); keep or change is a product choice.
     - Studio writes `data-weblab-component` and `data-weblab-video` into the site's code (they reach the live site); an image added from Assets has no width or height.
 - **Next step:** Add the marker to existing components on request ("Make this a Studio component"), resolve layout instances by the layout's own order, and offer image properties per instance.

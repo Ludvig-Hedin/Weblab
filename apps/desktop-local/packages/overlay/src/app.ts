@@ -102,7 +102,7 @@ import {
   textTargetIn,
 } from "./inspector/text-edit";
 import { type CommandId, commandSpec } from "./keys/catalog";
-import { openPalette, setPaletteSource } from "./keys/palette";
+import { openPalette, type PaletteRow, setPaletteSource } from "./keys/palette";
 import { isTypingTarget, keys, tip } from "./keys/registry";
 import { openShortcuts } from "./keys/shortcuts-panel";
 import { MoveSet } from "./move-set";
@@ -141,6 +141,7 @@ import {
   videoInsert,
 } from "./studio/blocks";
 import type { StudioCanvas } from "./studio/canvas-api";
+import { syncFrame } from "./studio/canvas-sync";
 import {
   changesSince,
   restoreLater,
@@ -253,6 +254,10 @@ const LEFT_TAB_KEY = `${PREFIX}-left-tab`;
 
 type LeftTab = "pages" | "layers" | "assets" | "variables" | "components";
 
+/** Studio: a shared layout file, never the place for an added block. */
+const LAYOUT_FILE = /(^|\/)layout\.[jt]sx?$/;
+/** Studio: lets a fresh selection's source receipt reach Studio before a save. */
+const STUDIO_ADD_AFTER_SELECT_MS = 300;
 /** Studio: how long a new 404 file has to settle before the canvas opens it. */
 const NOT_FOUND_OPEN_DELAY_MS = 1500;
 
@@ -433,6 +438,8 @@ export interface Stage {
   isGesturing?: () => boolean;
   /** Where outlines, handles and drop indicators are drawn. */
   readonly layer: ChromeLayer;
+  /** The frames that have loaded a page, for Studio's canvas check after a save. */
+  loadedFrames?: () => HTMLIFrameElement[];
   /**
    * Attach to the page. Called before the overlay root is appended, so the
    * canvas paints beneath the docks rather than over them.
@@ -962,6 +969,12 @@ export class AirshipApp {
   } | null = null;
   /** Studio: direct saves ⌘Z can still undo, newest last. */
   private studioSaves: string[] = [];
+  /** Studio: a block waiting for the main content to be selected. */
+  private pendingStudioAdd: { add: () => void; node: Element } | null = null;
+  /** Studio: the running canvas check, cancelled by the next save. */
+  private canvasSync: AbortController | null = null;
+  /** Pages that render differently in the browser than on the server. */
+  private readonly unsyncablePaths = new Set<string>();
   /** Studio: source edits waiting to ride the next request. */
   private pendingStudioOps: StudioSourceOp[] | null = null;
   private componentsBody: HTMLElement | null = null;
@@ -1282,7 +1295,7 @@ export class AirshipApp {
       source: this.studioFrame
         ? (query, only) =>
             mergeByGroup(
-              presets(query, only),
+              presets(query, only).map((row) => this.studioDirectRow(row)),
               studioAddRows({
                 askEmbed: () => this.askStudioEmbed(),
                 askVideo: (provider) => this.askStudioVideo(provider),
@@ -1292,6 +1305,28 @@ export class AirshipApp {
             )
         : presets,
     });
+  }
+
+  /**
+   * Studio: an element from the library saves at once, like the blocks
+   * beside it, instead of waiting in the pending list. With nothing
+   * selected it goes at the end of the main content.
+   */
+  private studioDirectRow(row: PaletteRow): PaletteRow {
+    return {
+      ...row,
+      run: () =>
+        this.studioAt(() => {
+          const before = this.structureSet.insertedNodes().length;
+          row.run();
+          const added = this.structureSet.insertedNodes();
+          const preview = added.at(-1);
+          if (added.length > before && preview) {
+            markTwins(preview);
+            this.submit();
+          }
+        }),
+    };
   }
 
   private openWrapPalette(): void {
@@ -4610,6 +4645,7 @@ export class AirshipApp {
     if (reveal && reveal === sel.node) {
       this.revealSelected(reveal);
     }
+    this.runPendingStudioAdd(sel);
     const imageAction = this.pendingImageAction;
     this.pendingImageAction = null;
     if (imageAction && imageAction.node === sel.node) {
@@ -4871,9 +4907,9 @@ export class AirshipApp {
   private applyAssetToSelection(url: string): boolean {
     const node = this.selected?.node;
     if (!(node && isSwappableImage(node))) {
-      // Studio adds the picture at the selection instead, as Webflow does
-      // when an asset is dropped on the canvas.
-      if (this.studioFrame && node) {
+      // Studio adds the picture at the selection instead (or at the end of
+      // the main content), as Webflow does when an asset is dropped on the canvas.
+      if (this.studioFrame) {
         this.studioInsertImage(url);
         return true;
       }
@@ -5289,13 +5325,18 @@ export class AirshipApp {
     }
     for (const entry of this.structureSet.entries()) {
       const verb = structureVerb(entry);
+      // An insert is named by what was added, not by its neighbour.
+      const subject =
+        entry.op === "insert"
+          ? (entry.label ?? tagWord(entry.node.tagName))
+          : chipLabel(entry.element);
       chips.push({
         detail: verb,
         icon: entry.op === "delete" ? "minus" : "plus",
         node: entry.node,
         onRemove: () => this.panel.discardOneStructure(entry.node, entry),
-        subject: chipLabel(entry.element),
-        tip: `${chipLabel(entry.element)} · ${verb}`,
+        subject,
+        tip: `${subject} · ${verb}`,
       });
     }
     for (const entry of this.structureSet.textEntries()) {
@@ -6564,7 +6605,7 @@ export class AirshipApp {
     if (rail) {
       const spot = el("div", { class: cls("point-anchor") });
       spot.style.left = `${window.innerWidth - STUDIO_RIGHT_W + 12}px`;
-      spot.style.top = `${TOP_H - 4}px`;
+      spot.style.top = `${TOP_H + 2}px`;
       this.root.append(spot);
       body[0]
         ?.closest(`.${cls("sh-ask")}`)
@@ -6617,11 +6658,12 @@ export class AirshipApp {
   }
 
   private askStudioEmbed(): void {
-    if (!this.studioCanAdd()) {
-      return;
-    }
+    this.studioAt(() => this.askStudioEmbedHere());
+  }
+
+  private askStudioEmbedHere(): void {
     this.askStudioValue({
-      done: (code) => this.studioInsert(embedInsert(code)),
+      done: (code) => this.studioInsertHere(embedInsert(code)),
       hint: "HTML, CSS or a script, as the provider gives it.",
       multiline: true,
       placeholder: '<iframe src="https://…"></iframe>',
@@ -6631,15 +6673,16 @@ export class AirshipApp {
   }
 
   private askStudioVideo(provider: "vimeo" | "youtube"): void {
-    if (!this.studioCanAdd()) {
-      return;
-    }
+    this.studioAt(() => this.askStudioVideoHere(provider));
+  }
+
+  private askStudioVideoHere(provider: "vimeo" | "youtube"): void {
     const name = provider === "youtube" ? "YouTube" : "Vimeo";
     this.askStudioValue({
       done: (url) => {
         const insert = videoInsert(url);
         if (insert) {
-          this.studioInsert(insert);
+          this.studioInsertHere(insert);
         }
       },
       hint: "Paste the address from the browser or the Share button.",
@@ -6657,23 +6700,66 @@ export class AirshipApp {
    * Studio: whether a block can go in now. A block is added next to or
    * inside the selection; the page itself is not a place to add to.
    */
-  private studioCanAdd(): boolean {
+  /**
+   * Studio: run `add` where the new block goes. That is the selection, or,
+   * with nothing (or only the page) selected, the end of the page's main
+   * content, which gets selected first so you see where the block lands.
+   */
+  private studioAt(add: () => void): void {
     if (this.awaiting) {
       toast("Wait for the current save to finish", { icon: "attention" });
-      return false;
+      return;
     }
-    const node = this.selected?.node;
-    if (!(node && this.selected?.source?.line)) {
-      toast("Select an element on the page first", { icon: "attention" });
-      return false;
+    const sel = this.selected;
+    const node = sel?.node;
+    const onPage =
+      node?.isConnected && !["BODY", "HTML"].includes(node.tagName);
+    if (onPage && sel?.source?.line) {
+      add();
+      return;
     }
-    if (["BODY", "HTML"].includes(node.tagName)) {
-      toast("Select an element on the page to add next to", {
+    if (onPage) {
+      toast("Studio cannot add next to this element. Select another one.", {
         icon: "attention",
       });
-      return false;
+      return;
     }
-    return true;
+    const main = this.studioMainContent();
+    if (!main) {
+      toast("Select where the block goes on the page", { icon: "attention" });
+      return;
+    }
+    this.pendingStudioAdd = { add, node: main };
+    this.controller.select(main, undefined, "replace");
+  }
+
+  /** The page's main content: its `<main>`, in the frame you work in. */
+  private studioMainContent(): Element | null {
+    const frames = this.stage.loadedFrames?.() ?? [];
+    for (const iframe of frames) {
+      const main = iframe.contentDocument?.querySelector("main");
+      if (main) {
+        return main;
+      }
+    }
+    return null;
+  }
+
+  /** The second half of `studioAt`, once the main content is selected. */
+  private runPendingStudioAdd(sel: Selection): void {
+    const pending = this.pendingStudioAdd;
+    this.pendingStudioAdd = null;
+    if (!pending || pending.node !== sel.node) {
+      return;
+    }
+    const file = sel.source?.file ?? "";
+    if (!sel.source?.line || LAYOUT_FILE.test(file)) {
+      // A shared layout would put the block on every page.
+      toast("Select where the block goes on the page", { icon: "attention" });
+      return;
+    }
+    // The selection's source receipt goes to Studio first; the save follows.
+    window.setTimeout(pending.add, STUDIO_ADD_AFTER_SELECT_MS);
   }
 
   /**
@@ -6682,22 +6768,26 @@ export class AirshipApp {
    * the instance is used, never into the component itself.
    */
   private studioInsert(raw: StudioBlockInsert): void {
-    if (!this.studioCanAdd()) {
-      return;
-    }
+    this.studioAt(() => this.studioInsertHere(raw));
+  }
+
+  private studioInsertHere(raw: StudioBlockInsert): void {
     const insert = this.withInstancePreview(raw);
     const hit = this.components.selectedInstance();
     const ref = hit ? this.components.instanceRef(hit) : null;
     const node = this.selected?.node;
     let instance: StudioInstance | undefined;
-    if (ref?.callSite?.line && ref.callSite.file) {
+    // A Studio component is found by its order in the page file, which
+    // holds after earlier saves move lines; the browser's line for a server
+    // component is the compiled one and may not.
+    if (node && this.studioInstances.isInstance(node)) {
+      instance = this.studioInstances.ref(node);
+    } else if (ref?.callSite?.line && ref.callSite.file) {
       instance = {
         callSite: ref.callSite,
         definition: ref.definition,
         name: ref.name,
       };
-    } else if (node && this.studioInstances.isInstance(node)) {
-      instance = this.studioInstances.ref(node);
     }
     const added = this.structure.insertHtml(insert.html, insert.label, {
       block: insert.block,
@@ -6731,18 +6821,91 @@ export class AirshipApp {
 
   /** Studio: an image from Assets added at the selection, with alt text. */
   private studioInsertImage(url: string): void {
-    if (!this.studioCanAdd()) {
-      return;
-    }
+    this.studioAt(() => this.askStudioAlt(url));
+  }
+
+  private askStudioAlt(url: string): void {
     this.askStudioValue({
       anchor: this.studioFrame?.railButton("assets"),
-      done: (alt) => this.studioInsert(imageInsert(url, alt)),
+      done: (alt) => this.studioInsertHere(imageInsert(url, alt)),
       hint: "The image goes after the selected element. Describe it for people who cannot see it, or leave it empty if it is decoration.",
       placeholder: "A team of four in the studio",
       submitLabel: "Add image",
       title: "Alt text",
       validate: () => null,
     });
+  }
+
+  /**
+   * Studio: the block just added stays selected once the page shows the
+   * saved one, and comes into view, unless you picked something else.
+   */
+  private selectAdded(spot: AddedSpot | null): void {
+    if (!spot?.parent.isConnected || this.selected?.node.isConnected) {
+      return;
+    }
+    const node = spot.parent.children[spot.index];
+    if (node?.tagName === spot.tag) {
+      this.pendingReveal = node;
+      this.controller.select(node, undefined, "replace");
+    }
+  }
+
+  /**
+   * Studio: after a direct save or an Undo, check every loaded frame against
+   * the page the dev server renders now, and bring it in line if hot reload
+   * left it behind. A newer save cancels an older check.
+   */
+  private syncStudioCanvas(): void {
+    const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
+    if (!frames.length) {
+      return;
+    }
+    this.canvasSync?.abort();
+    const ctl = new AbortController();
+    this.canvasSync = ctl;
+    Promise.all(
+      frames.map((iframe) =>
+        syncFrame(iframe, ctl.signal, (frame) => this.reloadFrame(frame))
+      )
+    )
+      .then((results) => {
+        if (!ctl.signal.aborted) {
+          // Read by the test drive; not shown to anyone.
+          this.root.dataset.canvasSync = results.join(" ");
+        }
+      })
+      .catch(() => {
+        // A frame went away mid-check (a page change). The next save checks again.
+      });
+  }
+
+  /**
+   * The last resort of a canvas check. A page that still differs from the
+   * server after a fresh load renders differently in the browser on its own
+   * (client-only markup), so it is never reloaded again this session.
+   */
+  private reloadFrame(iframe: HTMLIFrameElement): void {
+    const view = iframe.contentWindow;
+    const path = view?.location.pathname ?? "";
+    if (!view || this.unsyncablePaths.has(path)) {
+      return;
+    }
+    iframe.addEventListener(
+      "load",
+      () => {
+        const doc = iframe.contentDocument;
+        if (!doc) {
+          return;
+        }
+        const ctl = new AbortController();
+        syncFrame(iframe, ctl.signal, () =>
+          this.unsyncablePaths.add(path)
+        ).catch(() => undefined);
+      },
+      { once: true }
+    );
+    view.location.reload();
   }
 
   /** Studio: the site's components and 404 page, after anything that may change them. */
@@ -7004,6 +7167,10 @@ export class AirshipApp {
         // undo list either way.
         this.studioSaves = this.studioSaves.filter((id) => id !== ev.jobId);
         this.studioFrame?.schedule();
+        if (ev.ok) {
+          this.syncStudioCanvas();
+          this.refreshStudioInventory();
+        }
         // Two calls rather than one with a ternary on both arguments: the tone
         // is the difference between these, and a nested ternary hid it.
         if (ev.ok) {
@@ -7226,7 +7393,14 @@ export class AirshipApp {
     // Studio's added-block previews are not React's: they go as soon as the
     // page re-renders with the saved markup, so nothing shows twice.
     if (this.studioFrame && bundle.status === "done") {
-      dropWhenReplaced(this.structureSet.insertedNodes());
+      // Once the previews have handed over, make sure the canvas shows what
+      // the file now says (see `studio/canvas-sync.ts`).
+      const previews = this.structureSet.insertedNodes();
+      const spot = addedSpot(previews.at(-1));
+      dropWhenReplaced(previews).then(() => {
+        this.selectAdded(spot);
+        this.syncStudioCanvas();
+      });
       this.refreshStudioInventory();
       if (this.pendingNotFound) {
         // Give the dev server a moment to see the new file, or the canvas
@@ -7743,6 +7917,25 @@ function readPx(node: HTMLElement, name: string, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
 }
 
+/** Where an added block's preview sits, to find the saved block there. */
+interface AddedSpot {
+  index: number;
+  parent: Element;
+  tag: string;
+}
+
+function addedSpot(preview: Element | undefined): AddedSpot | null {
+  const parent = preview?.parentElement;
+  if (!(preview && parent)) {
+    return null;
+  }
+  return {
+    index: Array.from(parent.children).indexOf(preview),
+    parent,
+    tag: preview.tagName,
+  };
+}
+
 /** A chip's label for an element: its component name, else its tag. */
 /** The element itself ("Heading"), not the component it sits in ("Home"). */
 /** The first crumb in the component bar: the page you are on. */
@@ -7767,7 +7960,7 @@ function structureVerb(entry: StructureRecord): string {
     case "duplicate":
       return "duplicated";
     case "insert":
-      return `added ${tagWord(entry.node.tagName)}`;
+      return "added";
     case "wrap":
       return `wrapped in ${entry.node.tagName.toLowerCase()}`;
     case "unwrap":

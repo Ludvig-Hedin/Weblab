@@ -41,6 +41,8 @@ export interface StructureRecord {
    * node a paste added, `node` being the first.
    */
   inner?: Node[];
+  /** `insert`: what was added, in the library's words ("Divider"). */
+  label?: string;
   node: Element;
   op: StructuralOp;
   /** Where it was, so Discard can put it back (delete) or remove it (duplicate). */

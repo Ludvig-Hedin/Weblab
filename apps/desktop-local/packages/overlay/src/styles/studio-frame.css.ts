@@ -285,6 +285,9 @@ ${S} .${P}-sh-comp-actions .${P}-sf-btn, ${S} .${P}-sh-comp-head .${P}-sf-btn { 
 .${P}-sh-ask-wide { min-width: 320px; max-width: 360px; }
 /* Docked over the right panel: as wide as the panel, 12 px from each edge. */
 .${P}-sh-ask.${P}-sh-ask-docked { min-width: 0; width: ${RIGHT_PANEL_W - 24 - 16}px; max-width: none; }
+/* Over the right panel: a ring in the panel's colour, so no tab or field
+   corner peeks out past the prompt's rounded corners. */
+.${P}-pop:has(.${P}-sh-ask-docked) { box-shadow: 0 0 0 6px var(--ap-surface-panel), var(--ap-elevation-floating); }
 .${P}-sh-ask .${P}-sh-code {
   width: 100%; height: 132px; padding: 8px; resize: vertical; border-radius: 6px;
   background: var(--ap-surface-hover); color: var(--ap-text-primary);
