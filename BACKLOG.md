@@ -93,6 +93,7 @@ later without re-discovering the context.
     - The 404 template has no site navigation (Northwind keeps its nav in the page, not the layout) and uses neutral styles, not the site's classes.
     - Blocks save at once while Style edits wait for ⌘S; one model for both is a product decision.
     - The "Add" tooltip can stay after a prompt closes; the editor's own component bar's "×" needs a manual check; the Next.js dev badge shows in Preview.
+    - From review round 2: Redo is not offered after ⌘Z undoes a direct save, and that undo waits for the engine's 2 s quiet window before the canvas changes. Embeds run their scripts on the canvas too (Webflow shows a placeholder in the Designer); keep or change is a product choice.
     - Studio writes `data-weblab-component` and `data-weblab-video` into the site's code (they reach the live site); an image added from Assets has no width or height.
 - **Next step:** Add the marker to existing components on request ("Make this a Studio component"), resolve layout instances by the layout's own order, and offer image properties per instance.
 - **Tags:** `#desktop` `#tech-debt`

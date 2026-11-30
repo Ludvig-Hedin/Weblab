@@ -6558,14 +6558,13 @@ export class AirshipApp {
     ]);
     const anchor =
       opts.anchor ?? this.studioFrame?.railButton("add") ?? this.root;
-    // Beside a rail button, not under it: under it the prompt would cover
-    // the canvas and sit beneath the button's own tooltip.
+    // From the rail, the prompt opens over the right panel: the canvas and
+    // the selection stay in view, and it clears the rail's tooltips.
     const rail = anchor.closest(`.${cls("sf-rail")}`);
     if (rail) {
-      const at = anchor.getBoundingClientRect();
       const spot = el("div", { class: cls("point-anchor") });
-      spot.style.left = `${at.right + 8}px`;
-      spot.style.top = `${at.top - 8}px`;
+      spot.style.left = `${window.innerWidth - STUDIO_RIGHT_W + 8}px`;
+      spot.style.top = `${TOP_H + 8}px`;
       this.root.append(spot);
       menu.open(spot, "below", { onClose: () => spot.remove() });
     } else {

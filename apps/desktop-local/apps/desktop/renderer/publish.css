@@ -765,6 +765,11 @@ html[data-studio] .pub-panel {
   top: 62px;
 }
 
+/* Weblab Studio: the panel's actions read as buttons in both themes. */
+html[data-studio] .pub-panel .pub-btn:not(.primary) {
+  box-shadow: inset 0 0 0 1px var(--pub-line-strong);
+}
+
 /* Weblab Studio follows the Mac's appearance. In light mode its Publish
    panel takes the editor's light theme (the values of `studioLight` in
    @airship/editor-tokens), so it no longer opens dark over a light editor.
@@ -795,7 +800,6 @@ html[data-studio] .pub-panel {
   /* Actions read as buttons on a white panel, as Studio's own do. */
   html[data-studio] .pub-panel .pub-btn.solid {
     background: #f4f4f4;
-    box-shadow: inset 0 0 0 1px #dedede;
   }
   html[data-studio] .pub-panel .pub-btn.solid:hover {
     background: #ebebeb;
