@@ -435,11 +435,12 @@ function showMe(
   if (!(target && host.can(target))) {
     return null;
   }
+  const place = placeName(target);
   return el(
     "button",
     {
       // Several rows open the same place; the row's own word tells them apart.
-      "aria-label": `Show me: ${placeName(target)}${row ? ` (${row})` : ""}`,
+      "aria-label": `Show me: ${place}${row && row !== place ? ` (${row})` : ""}`,
       class: `${cls("sf-btn")} ${cls("wf-show")}`,
       onClick: () => {
         closeWebflowGuide();

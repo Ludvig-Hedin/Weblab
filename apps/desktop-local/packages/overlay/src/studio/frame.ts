@@ -971,7 +971,12 @@ export class StudioFrame {
     // The Style tab's class, scope and state controls show once an element
     // is selected; with nothing selected the tab is an empty prompt.
     // Settings and Interactions say what is coming only for a selection.
-    if (target.part || target.right !== "edit") {
+    // Not the Agent: a selection would narrow what it is asked to change.
+    if (
+      target.part ||
+      target.right === "settings" ||
+      target.right === "interactions"
+    ) {
       this.ensureSelection();
     }
     this.host.openRight();
