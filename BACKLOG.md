@@ -38,6 +38,19 @@ later without re-discovering the context.
 
 ## Open
 
+### Studio "Coming from Webflow" guide (F-858): limits after the first slice
+
+- **Discovered:** 2026-11-30, slice 8 prep (PR #41), independent Opus review.
+- **Where:** `apps/desktop-local/packages/overlay/src/studio/webflow-guide.ts`, `studio/frame.ts`; `inspector/panel.ts` (empty state).
+- **Symptom / limits:**
+  1. Show me on Forms and Domain opens Publish on its first tab; picking the tab needs a new window-bar action through `editor:hostAction` and `renderer/publish.js` `openTab`.
+  2. Show me on Code embed opens Add unfiltered; `openPalette` has no way to start with a search typed in.
+  3. Webflow's keys come from third-party cheat sheets (Webflow's help center refuses automated reading). Confirm them once with Webflow open.
+  4. With nothing selected, Studio's Settings and Interactions tabs show Style's empty state ("Its colours, size and spacing show up here"), not their own later-release note (`inspector/panel.ts` returns early before the Studio note). The guide's Show me selects the page heading first, so it is not hit there.
+- **Next step:** 1 and 2 are small additions when the agency beta asks for them; 4 is a one-line order change in the panel's empty-state branch.
+- **Risk if ignored:** a Webflow designer clicks once more than needed; 4 reads oddly on an empty tab.
+- **Tags:** `#tech-debt` `#docs`
+
 ### Studio Go live (F-856, F-857): limits left after slice 7
 
 - **Discovered:** 2026-11-30, Webflow parity slice 7 (Go live) build.

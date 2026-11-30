@@ -270,7 +270,7 @@ export const KEYS: readonly KeyRow[] = [
   },
   {
     action: "Interactions",
-    studioNote: "Not in Studio yet. H is the Hand tool here.",
+    studioNote: "A later release. H is the Hand tool here.",
     webflow: ["h"],
   },
   {
@@ -429,7 +429,8 @@ export function webflowGuideOpen(): boolean {
 
 function showMe(
   host: GuideHost,
-  target: ShowTarget | undefined
+  target: ShowTarget | undefined,
+  row?: string
 ): HTMLElement | null {
   if (!(target && host.can(target))) {
     return null;
@@ -437,7 +438,8 @@ function showMe(
   return el(
     "button",
     {
-      "aria-label": `Show me: ${placeName(target)}`,
+      // Several rows open the same place; the row's own word tells them apart.
+      "aria-label": `Show me: ${placeName(target)}${row ? ` (${row})` : ""}`,
       class: `${cls("sf-btn")} ${cls("wf-show")}`,
       onClick: () => {
         closeWebflowGuide();
@@ -471,7 +473,7 @@ function placeRow(host: GuideHost, row: PlaceRow): HTMLElement {
         el("span", { class: cls("wf-name"), text: row.studio }),
         el("span", { class: cls("wf-note"), text: row.where }),
       ]),
-      showMe(host, row.show),
+      showMe(host, row.show, row.webflow),
     ]
   );
   node.classList.toggle(cls("wf-missing"), missing);
@@ -504,7 +506,7 @@ function keyRow(host: GuideHost, row: KeyRow): HTMLElement {
       el("span", { class: cls("wf-webflow"), text: row.action }),
       el("span", { class: cls("wf-wkeys") }, [webflowKeys(row)]),
       studioKeys(row),
-      showMe(host, row.show),
+      showMe(host, row.show, row.action),
     ]
   );
 }
