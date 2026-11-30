@@ -72,6 +72,16 @@ ${S} .${P}-sf-status {
 }
 ${S} .${P}-sf-status[hidden] { display: none; }
 
+/* Preview in Studio: the page starts under the 56 px bar, as the site does in
+   a browser, with nothing of the editor over it. Before, the page filled the
+   window behind the bar and the rail, so it opened looking scrolled, its
+   navbar hidden under the bar. */
+html[data-${P}-view]:has(${S}) .${P}-view-frame { top: 56px; height: calc(100% - 56px); }
+html[data-${P}-view] ${S} .${P}-sf-rail,
+html[data-${P}-view] ${S} .${P}-sf-path,
+html[data-${P}-view] ${S} .${P}-sf-tb,
+html[data-${P}-view] ${S} .${P}-sf-thumbs { display: none !important; }
+
 /* In Preview the breakpoint controls rest; Edit brings them back. */
 ${S} .${P}-sf-btn[aria-disabled] { opacity: 0.4; cursor: default; }
 ${S} .${P}-sf-btn[aria-disabled]:hover { background: none; }
@@ -254,6 +264,17 @@ ${S} .${P}-sh-dot { width: 6px; height: 6px; border-radius: 3px; background: var
 .${P}-sh-ask { padding: 2px 8px 6px; min-width: 240px; }
 .${P}-sh-ask .${P}-ctl-input { width: 100%; height: 28px; }
 .${P}-sh-error { color: var(--ap-semantic-error); font-size: 11px; min-height: 14px; margin-top: 4px; }
+/* Studio's prompts for a code embed, a video link or alt text. */
+.${P}-sh-ask-wide { min-width: 320px; max-width: 360px; }
+.${P}-sh-ask .${P}-sh-code {
+  width: 100%; height: 132px; padding: 8px; resize: vertical; border-radius: 6px;
+  background: var(--ap-surface-hover); color: var(--ap-text-primary);
+  font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; border: 0; outline: none;
+}
+.${P}-sh-ask .${P}-sh-code:focus { box-shadow: 0 0 0 1px var(--ap-primary); }
+.${P}-sh-ask-hint { color: var(--ap-text-tertiary); font-size: 11px; line-height: 1.45; margin-top: 4px; }
+.${P}-sh-ask-row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+${S} .${P}-sh-ask-row .${P}-sf-btn { height: 28px; padding: 0 12px; }
 ${S} .${P}-studio-badge {
   display: inline-flex; align-items: center; height: 20px; padding: 0 8px; margin-top: 8px; border-radius: 5px;
   background: var(--ap-surface-hover); color: var(--ap-text-tertiary); font-size: 10.5px; font-weight: 500;

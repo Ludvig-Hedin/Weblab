@@ -14,6 +14,7 @@ import {
   AIRSHIP_COMPONENT_DETAIL_PATH,
   AIRSHIP_COMPONENTS_PATH,
   type ComponentFrameRef,
+  type ComponentInfo,
   type SourceLocation,
 } from "@airship/protocol";
 import {
@@ -23,7 +24,27 @@ import {
 import { originMatchesHost } from "./access";
 
 export interface ComponentsApiOptions {
+  /**
+   * Weblab Studio: a component the site keeps in its components folder is a
+   * component from its first use, as in Webflow, not only once it is reused.
+   */
+  ownComponents?: boolean;
   projectRoot: string;
+}
+
+const componentsFolder = /^(?:src\/)?components\//;
+
+/** In Studio, a component from the site's components folder is always one. */
+export function studioShared<T extends ComponentInfo>(
+  info: T,
+  ownComponents?: boolean
+): T {
+  return ownComponents &&
+    !(info.shared || info.external || info.isRoute) &&
+    info.definition &&
+    componentsFolder.test(info.definition.file)
+    ? { ...info, shared: true }
+    : info;
 }
 
 export const MAX_COMPONENTS_BODY_BYTES = 1024 * 1024;
@@ -88,7 +109,7 @@ export async function handleComponentsRequest(
       if (!detail) {
         throw new ComponentsError(404, ERR.notFound);
       }
-      sendJson(res, 200, detail);
+      sendJson(res, 200, studioShared(detail, options.ownComponents));
       return;
     }
     const refs = parseRefs(isRecord(body) ? body.refs : undefined);
@@ -96,7 +117,9 @@ export async function handleComponentsRequest(
       throw new ComponentsError(400, ERR.badRequest);
     }
     sendJson(res, 200, {
-      components: resolveComponents(options.projectRoot, refs),
+      components: resolveComponents(options.projectRoot, refs).map((info) =>
+        studioShared(info, options.ownComponents)
+      ),
     });
   } catch (err) {
     const status = err instanceof ComponentsError ? err.status : 500;

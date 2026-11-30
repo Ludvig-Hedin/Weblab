@@ -594,6 +594,11 @@ class CanvasStage implements Stage {
     this.pagesPanel.render();
   }
 
+  goTo(path: string): void {
+    this.frames.goTo(path);
+    this.pagesPanel.render(path);
+  }
+
   revealSelection(): void {
     this.canvas.revealSelection();
   }

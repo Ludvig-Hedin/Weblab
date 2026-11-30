@@ -50,7 +50,18 @@ export interface PagesPanelHooks {
   askAgent: (prompt: string) => void;
   /** Whether the page on screen has edits not yet saved to code. */
   pendingEdits: () => boolean;
+  /**
+   * Weblab Studio's utility pages. `notFound` is the 404 page's file, null
+   * when the site has none, undefined while it is not known yet.
+   */
+  utility?: {
+    createNotFound: () => void;
+    notFound: () => string | null | undefined;
+  };
 }
+
+/** Where the canvas opens the 404 page: an address no page answers. */
+export const NOT_FOUND_PREVIEW_PATH = "/404";
 
 /** A link to a file (an image, a PDF, the sitemap) is not a page. */
 const FILE_PATH = /\.[a-z0-9]{1,5}$/i;
@@ -132,6 +143,8 @@ export function slugPath(input: string): string {
 }
 
 interface RowSpec {
+  /** A row that runs an action instead of opening a page. */
+  action?: () => void;
   count?: number;
   depth: number;
   folder?: { open: boolean; toggle: (next?: boolean) => void };
@@ -143,6 +156,8 @@ interface RowSpec {
   /** The page this row opens. Absent on a folder or collection that is not one. */
   path?: string;
   tip?: string;
+  /** A utility page (the 404): its status code is the point, not a fault. */
+  utility?: boolean;
 }
 
 export class PagesPanel {
@@ -358,8 +373,11 @@ export class PagesPanel {
       return;
     }
     for (const node of pageTree(paths, this.routes)) {
-      this.renderNode(node, 0);
+      if (!(this.hooks?.utility && node.path === NOT_FOUND_PREVIEW_PATH)) {
+        this.renderNode(node, 0);
+      }
     }
+    this.renderUtility();
     this.list.append(
       el("div", {
         class: cls("pg-note"),
@@ -367,6 +385,53 @@ export class PagesPanel {
           ? "Read from your site's files, its sitemap and its links."
           : "Pages show up here once a link to them is on screen.",
       })
+    );
+  }
+
+  /**
+   * Studio: the 404 page, under "Utility pages" as in Webflow. It opens on
+   * an address no page answers, so the canvas shows it as visitors will.
+   */
+  private renderUtility(): void {
+    const utility = this.hooks?.utility;
+    if (!utility) {
+      return;
+    }
+    const file = utility.notFound();
+    this.list.append(
+      el("div", { class: cls("pg-head") }, [
+        el("span", { text: "Utility pages" }),
+      ])
+    );
+    if (file === undefined) {
+      this.list.append(
+        el("div", {
+          class: cls("pg-empty"),
+          style: "--pg-depth: 0",
+          text: "Checking…",
+        })
+      );
+      return;
+    }
+    this.list.append(
+      file
+        ? this.row({
+            depth: 0,
+            glyph: "page",
+            key: "utility-404",
+            label: "404 page",
+            path: NOT_FOUND_PREVIEW_PATH,
+            tip: "Shown for any address the site lacks",
+            utility: true,
+          })
+        : this.row({
+            action: () => utility.createNotFound(),
+            depth: 0,
+            glyph: "plus",
+            key: "utility-404-create",
+            label: "Create 404 page",
+            tip: "Add the page for unknown addresses",
+          })
     );
   }
 
@@ -516,7 +581,7 @@ export class PagesPanel {
     }
     const on = path === this.current;
     const code = this.status.get(path)?.code;
-    const broken = isBroken(code);
+    const broken = !spec.utility && isBroken(code);
     const unsaved = on && (this.hooks?.pendingEdits() ?? false);
     let tip = spec.tip ?? path;
     if (broken) {
@@ -542,6 +607,10 @@ export class PagesPanel {
       });
     }
     const activate = (): void => {
+      if (spec.action) {
+        spec.action();
+        return;
+      }
       if (path === undefined) {
         folder?.toggle();
         return;

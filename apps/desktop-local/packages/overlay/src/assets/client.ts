@@ -27,6 +27,8 @@ interface AssetList {
   root: string;
 }
 
+import { toWebp } from "./webp";
+
 const ENDPOINT = "/__airship/api/assets";
 
 /** Extensions accepted when the browser reports no MIME type for a file. */
@@ -115,11 +117,25 @@ export function listImages(
   return cache;
 }
 
+/** Weblab Studio converts JPEG and PNG uploads to a bounded WebP. */
+let convertUploads = false;
+export function setWebpUploads(on: boolean): void {
+  convertUploads = on;
+}
+
+/** Studio: the bytes saved before and after WebP, per uploaded name. */
+export interface ConvertedImage extends AssetImage {
+  converted?: { fromBytes: number; fromType: string };
+}
+
 /** Save a file into the project's `public/` folder and return where it landed. */
-export async function uploadImage(file: File): Promise<AssetImage> {
-  if (!isImageFile(file)) {
+export async function uploadImage(original: File): Promise<ConvertedImage> {
+  if (!isImageFile(original)) {
     throw new Error(NOT_AN_IMAGE);
   }
+  const { file, from } = convertUploads
+    ? await toWebp(original)
+    : { file: original, from: undefined };
   const response = await send(
     `${ENDPOINT}?name=${encodeURIComponent(file.name)}`,
     {
@@ -132,5 +148,8 @@ export async function uploadImage(file: File): Promise<AssetImage> {
     throw await errorFrom(response, "The upload did not go through.");
   }
   invalidateImages();
-  return (await response.json()) as AssetImage;
+  const saved = (await response.json()) as AssetImage;
+  return from
+    ? { ...saved, converted: { fromBytes: from.bytes, fromType: from.type } }
+    : saved;
 }

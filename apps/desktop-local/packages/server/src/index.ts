@@ -299,6 +299,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     }
     switch (parsed.type) {
       case "studio:classes":
+      case "studio:inventory":
       case "studio:settings":
       case "studio:preview":
         break;
@@ -442,6 +443,21 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     };
   }
 
+  /** Studio's components and 404 page, for its Components and Pages panels. */
+  function sendStudioInventory(ws: WebSocket): void {
+    try {
+      if (!studio) {
+        throw new Error("Open this project in Studio to list components.");
+      }
+      send(ws, { ...studio.inventory(), type: "studio:inventory:result" });
+    } catch (err) {
+      send(ws, {
+        error: err instanceof Error ? err.message : String(err),
+        type: "studio:inventory:result",
+      });
+    }
+  }
+
   function handleStudioMessage(ws: WebSocket, message: ClientMessage): boolean {
     switch (message.type) {
       case "studio:classes":
@@ -459,6 +475,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
             type: "studio:classes:result",
           });
         }
+        return true;
+      case "studio:inventory":
+        sendStudioInventory(ws);
         return true;
       case "studio:settings":
         if (studio) {
@@ -490,11 +509,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     agentRun: (movedTarget?: string) => Promise<RunEditResult>
   ): Promise<RunEditResult> {
     if (!studio) {
-      return request.studioClass
-        ? failedSave("Open this project in Studio to change its classes.")
-        : agentRun();
+      const refusal = studioOnlyReason(request);
+      return refusal ? failedSave(refusal) : agentRun();
     }
-    if (!(request.studioClass || request.visualChanges?.length)) {
+    if (!studioCanSave(request)) {
       return agentRun();
     }
     try {
@@ -1262,9 +1280,33 @@ function synthesizeLabel(request: CreateJobRequest): string {
   return summarizeMoves(request.moveChanges);
 }
 
+/** Why a Studio-only edit cannot run outside Studio, or null. */
+function studioOnlyReason(request: CreateJobRequest): string | null {
+  if (request.studioSource?.length) {
+    return "Open this project in Studio to save this edit.";
+  }
+  return request.studioClass
+    ? "Open this project in Studio to change its classes."
+    : null;
+}
+
+/** Whether Studio's engine takes this turn rather than an agent. */
+function studioCanSave(request: CreateJobRequest): boolean {
+  return Boolean(
+    request.studioClass ||
+      request.studioSource?.length ||
+      request.visualChanges?.length
+  );
+}
+
 function requiresDirectSave(request: CreateJobRequest): boolean {
   return Boolean(
     request.studioClass ||
+      request.studioSource?.length ||
+      // A variable binding is Studio's own write; it never needs an agent.
+      request.visualChanges?.some((target) =>
+        target.changes.some((change) => change.token?.via === "reference")
+      ) ||
       request.visualChanges?.some(
         (target) =>
           target.breakpoint ||

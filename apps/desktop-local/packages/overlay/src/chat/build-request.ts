@@ -164,6 +164,7 @@ export function hasVisualDeltas(request: CreateJobRequest): boolean {
       request.structuralChanges ||
       request.textChanges ||
       request.attrChanges ||
-      request.propChanges
+      request.propChanges ||
+      request.studioSource
   );
 }

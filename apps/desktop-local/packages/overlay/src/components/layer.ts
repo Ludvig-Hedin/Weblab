@@ -38,6 +38,16 @@ const RESCAN_MS = 600;
 const PENDING_EDIT_MS = 2000;
 
 export interface ComponentLayerDeps {
+  /**
+   * Weblab Studio: ask for the new component's or property's name before the
+   * action is sent; true when it asked. The public flavor's agent picks the
+   * name, so there it answers false.
+   */
+  askName?: (
+    action: "create-component" | "make-property",
+    suggestion: string,
+    done: (name: string) => void
+  ) => boolean;
   /** Record-and-preview a prop text edit in place; see `DesignPanel`. */
   beginPropTextEdit: (
     node: Element,
@@ -259,6 +269,11 @@ export class ComponentLayer {
     };
   }
 
+  /** Where an instance is used and defined, for Studio's direct writes. */
+  instanceRef(hit: InstanceHit): ComponentRef {
+    return this.componentRef(hit.link);
+  }
+
   private componentRef(link: ComponentLink): ComponentRef {
     const info: ComponentInfo | undefined = this.registry.info(link.key);
     return {
@@ -455,19 +470,29 @@ export class ComponentLayer {
       sel.node.tagName === "IMG"
         ? (sel.node.getAttribute("src") ?? undefined)
         : cleanStega(sel.node.textContent ?? "").trim() || undefined;
-    this.actions.push({
-      action,
-      component: hit ? this.componentRef(hit.link) : undefined,
-      element: sel.element,
-      source: sel.source,
-      value: action === "make-property" ? value : undefined,
-    });
-    // Refused (a save is running, or the connection dropped): take it back,
-    // or it would ride along unseen on the user's next, unrelated turn.
-    if (!this.deps.submit()) {
-      this.actions.pop();
-      toast("Wait for the current save to finish, then try again");
+    const send = (name?: string): void => {
+      this.actions.push({
+        action,
+        component: hit ? this.componentRef(hit.link) : undefined,
+        element: sel.element,
+        name,
+        source: sel.source,
+        value: action === "make-property" ? value : undefined,
+      });
+      // Refused (a save is running, or the connection dropped): take it back,
+      // or it would ride along unseen on the user's next, unrelated turn.
+      if (!this.deps.submit()) {
+        this.actions.pop();
+        toast("Wait for the current save to finish, then try again");
+      }
+    };
+    if (
+      (action === "create-component" || action === "make-property") &&
+      this.deps.askName?.(action, suggestName(action, sel.node), send)
+    ) {
+      return;
     }
+    send();
   }
 
   // -- Outbox ----------------------------------------------------------------
@@ -507,4 +532,30 @@ export class ComponentLayer {
       value: rec.to.length > 24 ? `${rec.to.slice(0, 23)}…` : rec.to,
     }));
   }
+}
+
+const WORD = /[A-Za-z0-9]+/g;
+const CAPITAL_START = /^[A-Z]/;
+
+/**
+ * A first name to offer: the element's own class (`work-card` → WorkCard,
+ * `card-title` → cardTitle), else its kind.
+ */
+export function suggestName(
+  action: "create-component" | "make-property",
+  node: Element
+): string {
+  const words = (node.classList[0] ?? "").match(WORD) ?? [];
+  const pascal = words
+    .map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase())
+    .join("");
+  if (action === "create-component") {
+    return pascal && CAPITAL_START.test(pascal) ? pascal : "Block";
+  }
+  if (node.tagName === "IMG") {
+    return "image";
+  }
+  return pascal && CAPITAL_START.test(pascal)
+    ? pascal[0].toLowerCase() + pascal.slice(1)
+    : "text";
 }

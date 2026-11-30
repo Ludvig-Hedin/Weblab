@@ -12,6 +12,7 @@
 
 import {
   type AssetImage,
+  type ConvertedImage,
   invalidateImages,
   isImageFile,
   listImages,
@@ -25,7 +26,7 @@ import { ASSET_MIME } from "./image-drop";
 export interface AssetsClient {
   invalidateImages: () => void;
   listImages: () => Promise<AssetImage[]>;
-  uploadImage: (file: File) => Promise<AssetImage>;
+  uploadImage: (file: File) => Promise<ConvertedImage>;
 }
 
 export interface AssetsPanelDeps {
@@ -36,6 +37,8 @@ export interface AssetsPanelDeps {
   applyToSelection: (url: string) => boolean;
   /** Injected in tests; the real client otherwise. */
   client?: AssetsClient;
+  /** What clicking an image does when nothing fitting is selected. */
+  selectHint?: string;
 }
 
 /** More than this many images earns a search field. */
@@ -138,7 +141,10 @@ export class AssetsPanel {
     );
 
     this.status = el("div", { class: cls("as-status") });
-    this.hint = el("div", { class: cls("as-hint"), text: SELECT_HINT });
+    this.hint = el("div", {
+      class: cls("as-hint"),
+      text: deps.selectHint ?? SELECT_HINT,
+    });
     this.hint.hidden = true;
     this.list = el("div", { class: `${cls("as-body")} ${cls("scroll-y")}` });
     this.element = el("div", { class: cls("as") }, [
@@ -203,6 +209,7 @@ export class AssetsPanel {
     }
     this.uploading = true;
     const failed: string[] = [];
+    const converted: string[] = [];
     try {
       for (const [index, file] of files.entries()) {
         this.setStatus(
@@ -216,7 +223,12 @@ export class AssetsPanel {
         }
         try {
           // biome-ignore lint/performance/noAwaitInLoops: one at a time, on purpose, so progress can say "2 of 3".
-          await this.client.uploadImage(file);
+          const saved = await this.client.uploadImage(file);
+          if (saved.converted) {
+            converted.push(
+              `${saved.name} saved as WebP, ${formatBytes(saved.converted.fromBytes)} → ${formatBytes(saved.bytes)}`
+            );
+          }
         } catch (error) {
           const message =
             error instanceof Error
@@ -229,7 +241,10 @@ export class AssetsPanel {
       this.uploading = false;
     }
     this.client.invalidateImages();
-    this.setStatus(failed.length ? failed.join("\n") : "", failed.length > 0);
+    this.setStatus(
+      failed.length ? failed.join("\n") : converted.join("\n"),
+      failed.length > 0
+    );
     await this.load();
   }
 

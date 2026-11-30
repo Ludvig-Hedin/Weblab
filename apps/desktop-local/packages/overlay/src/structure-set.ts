@@ -4,6 +4,8 @@ import type {
   SourceLocation,
   StructuralEdit,
   StructuralOp,
+  StudioBlock,
+  StudioInstance,
   TextEditTarget,
 } from "@airship/protocol";
 
@@ -49,6 +51,10 @@ export interface StructureRecord {
   /** `retag`: the element `node` replaced in the page. */
   replaced?: Element;
   source: SourceLocation | null;
+  /** Weblab Studio: the block an `insert` came from, for its direct save. */
+  studioBlock?: StudioBlock;
+  /** Weblab Studio: the component instance an `insert` was placed next to. */
+  studioInstance?: StudioInstance;
   /** `retag`: the tag after. */
   toTag?: string;
 }
@@ -191,6 +197,13 @@ export class StructureSet {
     }));
   }
 
+  /** Studio's knowledge of each `insert` in `targets()`, in the same order. */
+  studioInserts(): { block?: StudioBlock; instance?: StudioInstance }[] {
+    return this.entries()
+      .filter((e) => e.op === "insert")
+      .map((e) => ({ block: e.studioBlock, instance: e.studioInstance }));
+  }
+
   /**
    * `skip` drops a node without forgetting it — see `ChangeSet.targets`. Retyping
    * the label on an element the same turn asks the agent to delete is two
@@ -216,6 +229,21 @@ export class StructureSet {
    */
   deletedRoots(): Element[] {
     return this.records.filter((e) => e.op === "delete").map((e) => e.node);
+  }
+
+  /**
+   * Studio: the page elements each `insert` put on the canvas as a preview.
+   * Once Studio's engine has written the real element, these are not React's
+   * and have to go when the real one arrives (see `dropWhenReplaced`).
+   */
+  insertedNodes(): Element[] {
+    return this.entries()
+      .filter((e) => e.op === "insert")
+      .flatMap((e) =>
+        (e.inner?.length ? e.inner : [e.node]).filter(
+          (n): n is Element => n instanceof Element
+        )
+      );
   }
 
   /** Undo every structural change and restore every original string. */

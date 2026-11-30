@@ -16,6 +16,8 @@ import type {
   ElementContext,
   InsertPosition,
   SourceLocation,
+  StudioBlock,
+  StudioInstance,
 } from "@airship/protocol";
 import { elementLabel } from "./dom";
 import { isEditorNode } from "./edit-guard";
@@ -670,7 +672,16 @@ export class StructureEditor {
    * Add markup at the selection — a preset, a typed tag or a paste. Returns
    * false when there was nothing to add, so a paste handler can let the key go.
    */
-  insertHtml(markup: string, label?: string): boolean {
+  insertHtml(
+    markup: string,
+    label?: string,
+    studio?: {
+      block?: StudioBlock;
+      instance?: StudioInstance;
+      /** Studio: an instance takes blocks next to it, never inside. */
+      position?: InsertPosition;
+    }
+  ): boolean {
     const sel = this.requireSelection("add");
     if (!sel) {
       return false;
@@ -685,7 +696,7 @@ export class StructureEditor {
         ? (sel.node.ownerDocument.body ?? sel.node)
         : sel.node;
     const [first] = nodes;
-    const position = placementFor(anchor, tagOf(first));
+    const position = studio?.position ?? placementFor(anchor, tagOf(first));
     const parent =
       position === "inside" ? anchor : (anchor.parentElement ?? anchor);
     const next = position === "inside" ? null : anchor.nextSibling;
@@ -704,6 +715,8 @@ export class StructureEditor {
       origParent: parent,
       position,
       source: sel.source,
+      studioBlock: studio?.block,
+      studioInstance: studio?.instance,
     });
     const what =
       label ??

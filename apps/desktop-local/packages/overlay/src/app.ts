@@ -17,9 +17,10 @@ import {
   type ServerEvent,
   type StudioBreakpoint,
   type StudioClassAction,
+  type StudioComponentInfo,
 } from "@airship/protocol";
 import { SEED_MODELS } from "@airship/protocol/models";
-import { isImageFile } from "./assets/client";
+import { isImageFile, setWebpUploads } from "./assets/client";
 import { AttrSet } from "./attr-set";
 import { AssetsPanel } from "./canvas/assets-panel";
 import type { StoredFrame } from "./canvas/frames";
@@ -28,7 +29,10 @@ import {
   type ImageSource,
   isSwappableImage,
 } from "./canvas/image-drop";
-import type { PagesPanelHooks } from "./canvas/pages-panel";
+import {
+  NOT_FOUND_PREVIEW_PATH,
+  type PagesPanelHooks,
+} from "./canvas/pages-panel";
 import type { Point } from "./canvas/space";
 import { VariablesPanel } from "./canvas/variables-panel";
 import type { SafeInset } from "./canvas/viewport";
@@ -122,6 +126,16 @@ import {
   wrapPaletteRows,
 } from "./structure-palette";
 import { type StructureRecord, StructureSet } from "./structure-set";
+import {
+  componentInsert,
+  dropWhenReplaced,
+  embedInsert,
+  imageInsert,
+  mergeByGroup,
+  type StudioBlockInsert,
+  studioAddRows,
+  videoInsert,
+} from "./studio/blocks";
 import type { StudioCanvas } from "./studio/canvas-api";
 import {
   changesSince,
@@ -138,6 +152,7 @@ import {
   studioTargetExtras,
   validClassName,
 } from "./studio/classes";
+import { StudioComponentsPanel } from "./studio/components-panel";
 import {
   PATH_H,
   RAIL_W,
@@ -150,6 +165,7 @@ import {
   TOP_H,
 } from "./studio/frame";
 import { ScopeStamps, splitByScope } from "./studio/scope-stamps";
+import { withStudioSource } from "./studio/source-ops";
 import {
   loadStudioContext,
   observeStudioSelection,
@@ -225,7 +241,18 @@ const DOCKS_KEY = `${PREFIX}-dock-layout-v2`;
 /** Which tab the left dock was last left on. */
 const LEFT_TAB_KEY = `${PREFIX}-left-tab`;
 
-type LeftTab = "pages" | "layers" | "assets" | "variables";
+type LeftTab = "pages" | "layers" | "assets" | "variables" | "components";
+
+/** Studio: what a new component and a new property may be called. */
+const COMPONENT_NAME = /^[A-Z][A-Za-z0-9]{0,63}$/;
+const PROPERTY_NAME = /^[a-z][A-Za-z0-9]{0,63}$/;
+const RESERVED_PROPS = new Set([
+  "children",
+  "className",
+  "key",
+  "ref",
+  "style",
+]);
 
 /** Studio's toolbar fill: the text-colour swatch in the Text section. */
 const TEXT_COLOUR_LABEL = /text|colour/i;
@@ -233,6 +260,7 @@ const TEXT_COLOUR_LABEL = /text|colour/i;
 /** The left panel's header icon per tab in Studio, named as the rail names it. */
 const STUDIO_LEFT_ICONS: Record<LeftTab, IconName> = {
   assets: "image",
+  components: "component",
   layers: "layer-group",
   pages: "page",
   variables: "var-color",
@@ -241,7 +269,12 @@ const STUDIO_LEFT_ICONS: Record<LeftTab, IconName> = {
 function readLeftTab(): LeftTab {
   try {
     const saved = localStorage.getItem(LEFT_TAB_KEY);
-    return saved === "pages" || saved === "assets" || saved === "variables"
+    // Components is Studio's alone; the public flavor never stores it, and
+    // Studio reopens it from here once its panel exists.
+    return saved === "pages" ||
+      saved === "assets" ||
+      saved === "variables" ||
+      saved === "components"
       ? saved
       : "layers";
   } catch {
@@ -381,6 +414,8 @@ export interface Stage {
    * nothing of its own to take down.
    */
   destroy?: () => void;
+  /** Point every frame at a page, as the Pages panel does. */
+  goTo?: (path: string) => void;
   /** True while a pan/zoom gesture is in flight; hover is suppressed then. */
   isGesturing?: () => boolean;
   /** Where outlines, handles and drop indicators are drawn. */
@@ -896,6 +931,13 @@ export class AirshipApp {
   >();
   /** Studio: one class action waiting to ride the next request. */
   private pendingStudioClass: StudioClassAction | null = null;
+  /** Studio: the site's components and 404 page, from `studio:inventory`. */
+  private studioComponents: StudioComponentInfo[] = [];
+  private studioNotFound: string | null | undefined = undefined;
+  private componentsPanel: StudioComponentsPanel | null = null;
+  /** Studio: open the 404 page once the save that creates it lands. */
+  private pendingNotFound = false;
+  private componentsBody: HTMLElement | null = null;
   private studioContext?: StudioContextEngine;
   private studioSelection?: ReturnType<typeof observeStudioSelection>;
   private studioSaveCheck?: () =>
@@ -1034,6 +1076,8 @@ export class AirshipApp {
       }
     );
     this.components = new ComponentLayer({
+      askName: (action, suggestion, done) =>
+        this.askComponentName(action, suggestion, done),
       beginPropTextEdit: (node, caret, onProp) =>
         this.panel.beginPropTextEdit(node, caret, onProp),
       host: this.componentHost,
@@ -1197,10 +1241,24 @@ export class AirshipApp {
 
   /** ⌘E, `A` and the Add button: the element library, Webflow's Add panel. */
   private openAddPalette(): void {
+    const presets = addPaletteRows(this.structure);
     openPalette({
       only: true,
       placeholder: "Add an element, or type any tag…",
-      source: addPaletteRows(this.structure),
+      // Studio adds Webflow's Form block, Code embed, YouTube, Vimeo and the
+      // site's own components to the same list.
+      source: this.studioFrame
+        ? (query, only) =>
+            mergeByGroup(
+              presets(query, only),
+              studioAddRows({
+                askEmbed: () => this.askStudioEmbed(),
+                askVideo: (provider) => this.askStudioVideo(provider),
+                components: () => this.studioComponents,
+                insert: (block) => this.studioInsert(block),
+              })
+            )
+        : presets,
     });
   }
 
@@ -4359,9 +4417,12 @@ export class AirshipApp {
     const variables =
       Boolean(this.variablesBody) && this.leftTab === "variables";
     this.variablesBody?.classList.toggle(cls("hidden"), frames || !variables);
+    const components =
+      Boolean(this.componentsBody) && this.leftTab === "components";
+    this.componentsBody?.classList.toggle(cls("hidden"), frames || !components);
     this.layersBody.classList.toggle(
       cls("hidden"),
-      frames || pages || assets || variables
+      frames || pages || assets || variables || components
     );
     this.framesHead?.classList.toggle(cls("hidden"), !frames);
     this.framesBody.classList.toggle(cls("hidden"), !frames);
@@ -4416,6 +4477,9 @@ export class AirshipApp {
     }
     if (tab === "variables") {
       this.variablesPanel?.show();
+    }
+    if (tab === "components") {
+      this.componentsPanel?.show();
     }
     this.syncDocks();
   }
@@ -4751,6 +4815,12 @@ export class AirshipApp {
   private applyAssetToSelection(url: string): boolean {
     const node = this.selected?.node;
     if (!(node && isSwappableImage(node))) {
+      // Studio adds the picture at the selection instead, as Webflow does
+      // when an asset is dropped on the canvas.
+      if (this.studioFrame && node) {
+        this.studioInsertImage(url);
+        return true;
+      }
       return false;
     }
     this.showImageRow();
@@ -5515,16 +5585,22 @@ export class AirshipApp {
     if (!built) {
       return null;
     }
+    // Added blocks, alt text, text, components and instance properties are
+    // Studio's own writes: they go to its engine, not to an agent.
+    const direct = withStudioSource(built, this.structureSet.studioInserts());
+    if (!direct.visualChanges?.length) {
+      return direct;
+    }
     // Each target is its own element, in its own frame: its breakpoint
     // comes from that frame, not from whatever is selected now.
     const nodeFor = (i: number): Element | null => {
-      const id = built.visualChanges?.[i]?.source?.studioPreview;
+      const id = direct.visualChanges?.[i]?.source?.studioPreview;
       const entry = this.changeSet
         .entries()
         .find((e) => id && e.source?.studioPreview === id);
       return entry?.node ?? this.selected?.node ?? null;
     };
-    const scoped = studioTargetExtras(built, {
+    const scoped = studioTargetExtras(direct, {
       breakpointFor: (node) => this.studioBreakpointFor(node),
       nodeFor,
       scopeFor: (node) => this.studioScopeOf(node),
@@ -5879,6 +5955,7 @@ export class AirshipApp {
     this.syncDocks();
     this.applyWidths();
     this.socket.send({ type: "studio:classes" });
+    this.mountStudioBlocks();
     for (const f of canvas.frames()) {
       this.queueStudioSettings(f.width);
     }
@@ -5891,6 +5968,92 @@ export class AirshipApp {
     }
     canvas.adoptNames();
     canvas.arrange(false, canvas.activeId());
+  }
+
+  /**
+   * Studio's building blocks: the Components panel, WebP uploads, the 404
+   * page under Utility pages, and images added from Assets.
+   */
+  private mountStudioBlocks(): void {
+    setWebpUploads(true);
+    if (!this.componentsPanel) {
+      this.componentsPanel = new StudioComponentsPanel({
+        add: (component) => this.studioInsert(componentInsert(component)),
+        create: (anchor) => {
+          const sel = this.selected;
+          if (!(sel?.source?.line && sel.node.parentElement)) {
+            toast("Select an element on the page to make it a component", {
+              icon: "attention",
+            });
+            return;
+          }
+          if (this.components.selectedInstance()) {
+            toast("This is already a component. Detach it first.", {
+              icon: "attention",
+            });
+            return;
+          }
+          const create = this.components
+            .menuItems()
+            .find(
+              (item) => "label" in item && item.label === "Create component"
+            );
+          if (create && "run" in create && create.run) {
+            create.run();
+          } else {
+            this.askStudioValue({
+              anchor,
+              done: () => undefined,
+              placeholder: "",
+              title: "Component name",
+              validate: () => "Select an element first.",
+            });
+          }
+        },
+        refresh: () => this.refreshStudioInventory(),
+      });
+      this.componentsBody = el("div", { class: cls("dock-body") }, [
+        this.componentsPanel.element,
+      ]);
+      this.leftDock.insertBefore(this.componentsBody, this.layersBody);
+    }
+    this.stage.setPagesHooks?.({
+      askAgent: (prompt) => this.useFollowUp(prompt),
+      pendingEdits: () => this.hasPendingEdits(),
+      utility: {
+        createNotFound: () => this.createNotFoundPage(),
+        notFound: () => this.studioNotFound,
+      },
+    });
+    this.refreshStudioInventory();
+    if (this.leftTab === "components") {
+      this.componentsPanel.show();
+    }
+    this.syncDocks();
+  }
+
+  /** Studio: write the site's 404 page, then open it on the canvas. */
+  private createNotFoundPage(): void {
+    if (this.awaiting) {
+      toast("Wait for the current save to finish", { icon: "attention" });
+      return;
+    }
+    if (!this.socket.isOpen()) {
+      toast("Not connected. Try again in a moment.", { tone: "error" });
+      return;
+    }
+    const request: CreateJobRequest = {
+      agent: this.agent,
+      model: this.models[this.agent],
+      prompt: "",
+      source: null,
+      studioSource: [{ op: "page", page: "not-found" }],
+    };
+    this.pendingNotFound = true;
+    this.pushBubble(userBubble("Create the 404 page"));
+    this.beginJob();
+    this.applyingVisual = true;
+    this.socket.send({ request, type: "edit" });
   }
 
   private studioHost(
@@ -6119,6 +6282,241 @@ export class AirshipApp {
     }
   }
 
+  /**
+   * Studio: a small prompt next to the panel it came from — one line, or a
+   * code box. Enter (⌘Enter in the code box) answers, Escape cancels.
+   */
+  private askStudioValue(opts: {
+    anchor?: HTMLElement | null;
+    done: (value: string) => void;
+    hint?: string;
+    initial?: string;
+    multiline?: boolean;
+    placeholder: string;
+    title: string;
+    /** The problem with this answer, or null when it is fine. */
+    validate: (value: string) => string | null;
+  }): void {
+    const field = (
+      opts.multiline
+        ? el("textarea", {
+            "aria-label": opts.title,
+            class: cls("sh-code"),
+            placeholder: opts.placeholder,
+            spellcheck: "false",
+          })
+        : el("input", {
+            "aria-label": opts.title,
+            class: cls("ctl-input"),
+            placeholder: opts.placeholder,
+            spellcheck: "false",
+          })
+    ) as HTMLInputElement | HTMLTextAreaElement;
+    field.value = opts.initial ?? "";
+    const error = el("div", { class: cls("sh-error") });
+    let menu: ReturnType<typeof createMenu> | null = null;
+    const answer = (): void => {
+      const value = field.value.trim();
+      const problem = opts.validate(value);
+      if (problem) {
+        error.textContent = problem;
+        return;
+      }
+      menu?.close();
+      opts.done(value);
+    };
+    field.addEventListener("keydown", (e) => {
+      const key = e as KeyboardEvent;
+      if (key.key !== "Enter" || (opts.multiline && !key.metaKey)) {
+        return;
+      }
+      key.preventDefault();
+      answer();
+    });
+    field.addEventListener("input", () => {
+      error.textContent = "";
+    });
+    const body: HTMLElement[] = [field];
+    if (opts.hint) {
+      body.push(el("div", { class: cls("sh-ask-hint"), text: opts.hint }));
+    }
+    body.push(error);
+    if (opts.multiline) {
+      body.push(
+        el("div", { class: cls("sh-ask-row") }, [
+          el("button", {
+            class: `${cls("sf-btn")} ${cls("sf-btn-primary")}`,
+            onClick: () => answer(),
+            text: "Add",
+            type: "button",
+          }),
+        ])
+      );
+    }
+    menu = createMenu([
+      { header: opts.title },
+      {
+        node: el(
+          "div",
+          {
+            class: `${cls("sh-ask")}${opts.multiline ? ` ${cls("sh-ask-wide")}` : ""}`,
+          },
+          body
+        ),
+      },
+    ]);
+    const anchor =
+      opts.anchor ?? this.studioFrame?.railButton("add") ?? this.root;
+    menu.open(anchor, "below");
+    requestAnimationFrame(() => {
+      field.focus();
+      field.select();
+    });
+  }
+
+  /** Studio: name a new component, or the property a text or image becomes. */
+  private askComponentName(
+    action: "create-component" | "make-property",
+    suggestion: string,
+    done: (name: string) => void
+  ): boolean {
+    if (!this.studioFrame) {
+      return false;
+    }
+    const component = action === "create-component";
+    this.askStudioValue({
+      anchor: this.studioFrame.railButton("components"),
+      done,
+      hint: component
+        ? "Saved to components/ and used here in place of the selection."
+        : "Each instance can then set its own. The current one stays the default.",
+      initial: suggestion,
+      placeholder: component ? "Hero" : "title",
+      title: component ? "Component name" : "Property name",
+      validate: (value) => {
+        if (component) {
+          if (!COMPONENT_NAME.test(value)) {
+            return "Start with a capital letter; letters and numbers only.";
+          }
+          return this.studioComponents.some((c) => c.name === value)
+            ? `There is already a component called ${value}.`
+            : null;
+        }
+        return PROPERTY_NAME.test(value) && !RESERVED_PROPS.has(value)
+          ? null
+          : "Start with a small letter; letters and numbers only.";
+      },
+    });
+    return true;
+  }
+
+  private askStudioEmbed(): void {
+    if (!this.studioCanAdd()) {
+      return;
+    }
+    this.askStudioValue({
+      done: (code) => this.studioInsert(embedInsert(code)),
+      hint: "HTML, CSS or a script, as the provider gives it.",
+      multiline: true,
+      placeholder: '<iframe src="https://…"></iframe>',
+      title: "Code embed",
+      validate: (value) => (value ? null : "Paste the code to embed."),
+    });
+  }
+
+  private askStudioVideo(provider: "vimeo" | "youtube"): void {
+    if (!this.studioCanAdd()) {
+      return;
+    }
+    const name = provider === "youtube" ? "YouTube" : "Vimeo";
+    this.askStudioValue({
+      done: (url) => {
+        const insert = videoInsert(url);
+        if (insert) {
+          this.studioInsert(insert);
+        }
+      },
+      hint: "Paste the address from the browser or the Share button.",
+      placeholder:
+        provider === "youtube"
+          ? "https://www.youtube.com/watch?v=…"
+          : "https://vimeo.com/…",
+      title: `${name} video`,
+      validate: (value) =>
+        videoInsert(value) ? null : `Paste a ${name} or YouTube/Vimeo link.`,
+    });
+  }
+
+  /**
+   * Studio: whether a block can go in now. A block is added next to or
+   * inside the selection; the page itself is not a place to add to.
+   */
+  private studioCanAdd(): boolean {
+    if (this.awaiting) {
+      toast("Wait for the current save to finish", { icon: "attention" });
+      return false;
+    }
+    const node = this.selected?.node;
+    if (!(node && this.selected?.source?.line)) {
+      toast("Select an element on the page first", { icon: "attention" });
+      return false;
+    }
+    if (["BODY", "HTML"].includes(node.tagName)) {
+      toast("Select an element on the page to add next to", {
+        icon: "attention",
+      });
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Studio: add a block at the selection and save it at once, as Webflow
+   * does. Next to a component instance it goes after the instance where
+   * the instance is used, never into the component itself.
+   */
+  private studioInsert(insert: StudioBlockInsert): void {
+    if (!this.studioCanAdd()) {
+      return;
+    }
+    const hit = this.components.selectedInstance();
+    const ref = hit ? this.components.instanceRef(hit) : null;
+    const instance =
+      ref?.callSite?.line && ref.callSite.file
+        ? { callSite: ref.callSite, definition: ref.definition, name: ref.name }
+        : undefined;
+    const added = this.structure.insertHtml(insert.html, insert.label, {
+      block: insert.block,
+      instance,
+      position: instance ? "after" : undefined,
+    });
+    if (added) {
+      this.submit();
+    }
+  }
+
+  /** Studio: an image from Assets added at the selection, with alt text. */
+  private studioInsertImage(url: string): void {
+    if (!this.studioCanAdd()) {
+      return;
+    }
+    this.askStudioValue({
+      anchor: this.studioFrame?.railButton("assets"),
+      done: (alt) => this.studioInsert(imageInsert(url, alt)),
+      hint: "Describe the picture for people who cannot see it. Leave it empty for a decorative image.",
+      placeholder: "A team of four in the studio",
+      title: "Alt text",
+      validate: () => null,
+    });
+  }
+
+  /** Studio: the site's components and 404 page, after anything that may change them. */
+  private refreshStudioInventory(): void {
+    if (this.studioFrame && this.socket.isOpen()) {
+      this.socket.send({ type: "studio:inventory" });
+    }
+  }
+
   /** Toolbar fill: open the colour picker of the matching Style control. */
   private openStudioFill(
     anchor: HTMLElement,
@@ -6207,6 +6605,17 @@ export class AirshipApp {
           );
           this.panel.rebuild();
         }
+        return true;
+      case "studio:inventory:result":
+        if (!ev.error) {
+          this.studioComponents = ev.components ?? [];
+          this.studioNotFound = ev.notFound ?? null;
+        }
+        this.componentsPanel?.setComponents(
+          ev.error ? null : this.studioComponents,
+          ev.error
+        );
+        this.stage.renderPages?.();
         return true;
       case "studio:settings:result": {
         this.studioDirection = ev.direction;
@@ -6538,6 +6947,16 @@ export class AirshipApp {
     this.moveSet.clear();
     // Same reasoning for structure, text and attributes: the agent's edit plus
     // HMR now own the real DOM, so drop tracking rather than restoring.
+    // Studio's added-block previews are not React's: they go as soon as the
+    // page re-renders with the saved markup, so nothing shows twice.
+    if (this.studioFrame && bundle.status === "done") {
+      dropWhenReplaced(this.structureSet.insertedNodes());
+      this.refreshStudioInventory();
+      if (this.pendingNotFound) {
+        this.stage.goTo?.(NOT_FOUND_PREVIEW_PATH);
+      }
+    }
+    this.pendingNotFound = false;
     this.structureSet.clear();
     this.attrSet.clear();
     this.components.afterSave();

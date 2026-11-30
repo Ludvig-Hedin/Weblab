@@ -365,6 +365,107 @@ export const StructuralEditSchema = z.object({
 export type StructuralEdit = z.infer<typeof StructuralEditSchema>;
 
 // ---------------------------------------------------------------------------
+// Weblab Studio's direct source edits — blocks from the Add panel, attribute
+// and embed edits, components and the 404 page. Each one is written by
+// Studio's own engine with a checkpoint and an exact Undo, never by an agent.
+// ---------------------------------------------------------------------------
+
+export const StudioBlockSchema = z.discriminatedUnion("kind", [
+  /** An element preset's markup, converted to JSX by the engine. */
+  z.object({ html: z.string().min(1).max(20_000), kind: z.literal("html") }),
+  z.object({ kind: z.literal("form") }),
+  z.object({ code: z.string().min(1).max(100_000), kind: z.literal("embed") }),
+  z.object({ kind: z.literal("video"), url: z.string().min(1).max(2048) }),
+  z.object({
+    alt: z.string().max(1000),
+    kind: z.literal("image"),
+    src: z.string().min(1).max(2048),
+  }),
+  z.object({
+    file: z.string().min(1).max(512),
+    kind: z.literal("component"),
+    name: z.string().min(1).max(64),
+  }),
+]);
+export type StudioBlock = z.infer<typeof StudioBlockSchema>;
+
+/** The selected element an edit is about, with its selection receipt. */
+export const StudioSourceTargetSchema = z.object({
+  element: ElementContextSchema,
+  source: SourceLocationSchema,
+});
+export type StudioSourceTarget = z.infer<typeof StudioSourceTargetSchema>;
+
+/** A component instance, addressed where `<Name …>` is written. */
+export const StudioInstanceSchema = z.object({
+  callSite: SourceLocationSchema,
+  definition: z.string().nullable().default(null),
+  name: z.string().min(1).max(64),
+});
+export type StudioInstance = z.infer<typeof StudioInstanceSchema>;
+
+export const StudioSourceOpSchema = z.discriminatedUnion("op", [
+  z.object({
+    block: StudioBlockSchema,
+    /** Set when the anchor is a component instance: add at its call site. */
+    instance: StudioInstanceSchema.optional(),
+    op: z.literal("insert"),
+    position: InsertPositionSchema,
+    target: StudioSourceTargetSchema,
+  }),
+  z.object({
+    name: z.string().min(1).max(64),
+    op: z.literal("attr"),
+    target: StudioSourceTargetSchema,
+    /** `null` removes the attribute. */
+    value: z.string().max(4096).nullable(),
+  }),
+  z.object({
+    code: z.string().min(1).max(100_000),
+    op: z.literal("embed"),
+    target: StudioSourceTargetSchema,
+  }),
+  z.object({
+    /** The element's text before the edit, to verify it in the source. */
+    from: z.string().max(20_000),
+    op: z.literal("text"),
+    target: StudioSourceTargetSchema,
+    to: z.string().max(20_000),
+  }),
+  z.object({
+    name: z.string().min(1).max(64),
+    op: z.literal("create-component"),
+    target: StudioSourceTargetSchema,
+  }),
+  z.object({
+    name: z.string().min(1).max(64),
+    op: z.literal("make-property"),
+    target: StudioSourceTargetSchema,
+  }),
+  z.object({
+    instance: StudioInstanceSchema,
+    op: z.literal("prop"),
+    prop: z.string().min(1).max(64),
+    /** `null` goes back to the component's default. */
+    value: z.string().max(4096).nullable(),
+  }),
+  z.object({ instance: StudioInstanceSchema, op: z.literal("detach") }),
+  z.object({ op: z.literal("page"), page: z.literal("not-found") }),
+]);
+export type StudioSourceOp = z.infer<typeof StudioSourceOpSchema>;
+
+/** One of the site's own components, for Studio's Components panel. */
+export interface StudioComponentInfo {
+  file: string;
+  /** How many `<Name` call sites the site has outside its own file. */
+  instances: number;
+  name: string;
+  props: { default: string | null; name: string }[];
+  /** Needs a property without a default: Studio cannot place it yet. */
+  required: boolean;
+}
+
+// ---------------------------------------------------------------------------
 // HTML attributes — `alt`, `loading`, `autoplay`, `poster` and friends.
 //
 // Deliberately *not* folded into `visualChanges`. These are attributes on the
@@ -588,6 +689,8 @@ export const CreateJobRequestSchema = z
     /** Direct-manipulation deletes and duplicates. */
     structuralChanges: z.array(StructuralEditSchema).optional(),
     studioClass: StudioClassActionSchema.optional(),
+    /** Weblab Studio's direct source edits. */
+    studioSource: z.array(StudioSourceOpSchema).max(50).optional(),
     /** In-place text edits. */
     textChanges: z.array(TextEditSchema).optional(),
     /** Direct-manipulation style deltas from the design inspector. When present,
@@ -597,6 +700,7 @@ export const CreateJobRequestSchema = z
   .refine(
     (r) =>
       Boolean(r.studioClass) ||
+      (r.studioSource?.length ?? 0) > 0 ||
       r.prompt.trim().length > 0 ||
       (r.visualChanges?.length ?? 0) > 0 ||
       (r.moveChanges?.length ?? 0) > 0 ||
@@ -893,6 +997,13 @@ export type ServerEvent =
       error?: string;
     }
   | {
+      type: "studio:inventory:result";
+      components?: StudioComponentInfo[];
+      error?: string;
+      /** The site's 404 page, project-relative, or null when it has none. */
+      notFound?: string | null;
+    }
+  | {
       type: "studio:settings:result";
       direction: StudioDirection;
       breakpoint?: StudioBreakpoint;
@@ -990,6 +1101,7 @@ export type ServerEvent =
 
 export const ClientMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("studio:classes") }),
+  z.object({ type: z.literal("studio:inventory") }),
   z.object({
     frameWidth: z.number().int().positive().max(10_000).optional(),
     type: z.literal("studio:settings"),
