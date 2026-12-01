@@ -37,10 +37,22 @@ export const EDITOR_SCOPE = {
     /** Frame layout guides. */
     layoutGuides: false,
     /**
-     * Rare CSS: effects, filters, transitions, transforms, cursor, text shadow,
-     * float/clear, custom properties, grid flow, overflow behavior.
+     * Rare CSS: effects, filters, transitions, transforms, rotate/flip, cursor,
+     * text shadow, float/clear, custom properties, grow/overflow behavior.
+     * Every value these controls write is compiled with Tailwind v4 in
+     * `code/advanced-css-roundtrip.test.ts` and must declare the same CSS.
      */
-    advancedCss: false,
+    advancedCss: true,
+    /**
+     * Custom properties list in Advanced. Off until the preload reads rules
+     * inside `@layer utilities`; until then a saved `[--x:…]` disappears from
+     * the list after a reload and cannot be edited or removed there.
+     */
+    customProperties: false,
+    /** Grid display option. Off until the panel can edit grid tracks. */
+    gridLayout: false,
+    /** Gradient background type. Off until the gradient editor replaces the stub. */
+    gradientBackground: false,
 } satisfies Record<string, boolean>;
 
 export type EditorScopeFeature = keyof typeof EDITOR_SCOPE;

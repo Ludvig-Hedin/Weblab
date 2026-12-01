@@ -7,6 +7,7 @@ import { useTranslations } from 'next-intl';
 import { CustomExpander, GroupShell, LabeledTextInput, SliderField } from '../controls';
 import { useStyleSetter } from '../hooks/use-style-setter';
 import { useStyleValue } from '../hooks/use-style-value';
+import { withUnit } from '../hooks/transform-values';
 import { Section } from './section';
 
 /**
@@ -59,7 +60,7 @@ export const TransformsSection = observer(function TransformsSection() {
                 <GroupShell label={t('transforms.perspective')} onReset={() => perspectiveSetter.set('')}>
                     <SliderField
                         value={perspective.value}
-                        onCommit={perspectiveSetter.set}
+                        onCommit={(v) => perspectiveSetter.set(withUnit(v, 'px'))}
                         min={0}
                         max={2400}
                         suffix=""
@@ -69,7 +70,7 @@ export const TransformsSection = observer(function TransformsSection() {
                 <GroupShell label={t('transforms.rotate')} onReset={() => rotateSetter.set('')}>
                     <SliderField
                         value={rotate.value}
-                        onCommit={rotateSetter.set}
+                        onCommit={(v) => rotateSetter.set(withUnit(v, 'deg'))}
                         min={0}
                         max={360}
                         suffix="°"

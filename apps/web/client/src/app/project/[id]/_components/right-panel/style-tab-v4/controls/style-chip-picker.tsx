@@ -119,7 +119,9 @@ export function StyleChipPicker({
                             aria-label={selected ? t('changeKind', { kind }) : t('addKind', { kind })}
                             className={cn(
                                 FIELD_BASE_CLASSES,
-                                'min-w-0 justify-start gap-2 shadow-none',
+                                // Buttons don't shrink by default; let the field give way
+                                // so the toggle next to it stays inside the panel.
+                                'w-auto min-w-0 flex-1 shrink justify-start gap-2 shadow-none',
                             )}
                         >
                             {selected ? (

@@ -23,7 +23,7 @@ export const TypeInput = memo(() => {
             <span className="text-muted-foreground text-small w-20">{t('type')}</span>
             <InputRadio
                 options={Object.values(layoutTypeOptions).filter(
-                    (option) => option.value !== 'grid' || EDITOR_SCOPE.advancedCss,
+                    (option) => option.value !== 'grid' || EDITOR_SCOPE.gridLayout,
                 )}
                 value={value}
                 onChange={(newValue) => {
