@@ -3,7 +3,7 @@
  * Live QA for safe cloud saving (web editor, DEV backend only).
  *
  * Owner (Clerk test account): sign in, Start blank → cloud project opens and
- * the preview loads; set the page's background colour; check the canvas DOM
+ * the preview loads; set the starter heading's text colour; check the canvas DOM
  * and the saved file (read back through the sandbox server as the owner);
  * reload; Undo. Outsider (a second Clerk test account, own workspace): the
  * editor refuses the owner's project, and direct sandbox-server and Convex
@@ -102,10 +102,17 @@ async function signIn(page, email, label) {
 }
 
 /** The signed-in user's Convex-template Clerk token, as the editor uses it. */
-const convexToken = (page) => page.evaluate(async () => {
-    const clerk = window.Clerk;
-    return clerk?.session ? clerk.session.getToken({ template: 'convex' }) : null;
-});
+async function convexToken(page) {
+    for (let i = 0; i < 30; i++) {
+        const token = await page.evaluate(async () => {
+            const clerk = window.Clerk;
+            return clerk?.session ? clerk.session.getToken({ template: 'convex' }) : null;
+        }).catch(() => null);
+        if (token) return token;
+        await page.waitForTimeout(1000);
+    }
+    return null;
+}
 
 async function convexQuery(token, fn, args) {
     const res = await fetch(`${CONVEX_URL}/api/query`, {
@@ -149,7 +156,7 @@ async function waitPreview(page, timeout = 420_000) {
     throw new Error(`preview never loaded; frames: ${page.frames().map((f) => f.url()).join(' | ')}`);
 }
 
-async function selectMain(page) {
+async function selectHeading(page) {
     const f = await waitPreview(page);
     await page.waitForTimeout(1500);
     const frameBox = await (await f.frameElement()).boundingBox();
@@ -163,14 +170,14 @@ async function selectMain(page) {
     return f;
 }
 
-async function mainBackground(page) {
+async function headingStyle(page) {
     for (let i = 0; i < 5; i++) {
         const f = await waitPreview(page);
         try {
             return await f.getByText(TARGET_TEXT).first().evaluate((el) => ({
                 tag: el.tagName,
                 className: el.className,
-                bg: getComputedStyle(el).backgroundColor,
+                color: getComputedStyle(el).color,
             }));
         } catch {
             await page.waitForTimeout(1500);
@@ -205,9 +212,9 @@ try {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${createToken}` },
         body: JSON.stringify({ path: 'projectActions:createBlank', args: { framework: 'nextjs' }, format: 'json' }),
-    }).then((r) => r.json());
-    mark('createBlank as owner', { status: created.status, value: created.value, error: created.errorMessage?.slice(0, 200) });
-    if (created.status !== 'success') throw new Error(`createBlank failed: ${created.errorMessage}`);
+    }).then(async (r) => ({ http: r.status, ...(await r.json().catch(() => ({}))) }));
+    mark('createBlank as owner', { http: created.http, status: created.status, value: created.value, body: JSON.stringify(created).slice(0, 300) });
+    if (created.status !== 'success') throw new Error(`createBlank failed: ${JSON.stringify(created).slice(0, 200)}`);
     await p.goto(`${BASE_URL}/project/${created.value.projectId}`, { waitUntil: 'commit', timeout: 180_000 });
     await p.waitForURL(/\/project\/[a-z0-9]+/, { timeout: 300_000 });
     projectId = /\/project\/([a-z0-9]+)/.exec(p.url())[1];
@@ -223,45 +230,56 @@ try {
     mark('owner branch', { sandboxId, status: branches.status });
     check('owner can read their branch', branches.status === 'success' && !!sandboxId);
 
-    await selectMain(p);
-    await p.getByRole('button', { name: 'Background', exact: true }).first().scrollIntoViewIfNeeded().catch(() => {});
-    const bgTrigger = p.getByRole('button', { name: 'Background', exact: true }).first();
-    if ((await bgTrigger.getAttribute('aria-expanded').catch(() => 'true')) !== 'true') await bgTrigger.click().catch(() => {});
-    await p.getByRole('radio', { name: 'Solid' }).first().click({ timeout: 10_000 }).catch(() => p.getByLabel('Solid').first().click());
+    // Select the starter heading and set its text colour (the first colour
+    // field in the Styles panel, under Typography).
+    await selectHeading(p);
     await p.waitForTimeout(2500);
     const hex = p.getByLabel('Hex value').first();
     await hex.click();
     await hex.fill(COLOR);
     await hex.press('Enter');
     await p.waitForTimeout(6000);
-    await shot(p, '4-background-set');
-    const after = await mainBackground(p);
+    await shot(p, '4-colour-set');
+    const after = await headingStyle(p);
     mark('canvas after edit', after);
-    check('canvas shows the new background', after?.bg === 'rgb(30, 64, 175)', after);
+    check('canvas shows the new text colour', after?.color === 'rgb(30, 64, 175)', after);
 
     const sc = sandboxClient(ownerToken);
     const FILE = await pageFile(sc.client, sandboxId);
     mark('page file', { FILE });
     const saved = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
-    const savedText = JSON.stringify(saved.value ?? saved).slice(0, 600);
+    const savedText = JSON.stringify(saved.value ?? saved).slice(0, 4000);
     mark('owner reads saved file', { ok: saved.ok, file: savedText });
-    check('saved file has the background class', saved.ok && /bg-\[#1e40af\]|bg-\[#1E40AF\]/i.test(savedText), savedText);
+    await writeFile(path.join(OUT_DIR, `${tag}-saved-after-edit.txt`), String(saved.value?.content ?? savedText));
+    check('saved file has the colour class', saved.ok && /text-\[#1e40af\]/i.test(savedText), savedText);
 
-    await p.reload({ waitUntil: 'commit' });
-    await p.waitForTimeout(5000);
-    const reloaded = await mainBackground(p);
-    check('reload keeps the background', reloaded?.bg === 'rgb(30, 64, 175)', reloaded);
-    await shot(p, '5-after-reload');
-
-    await selectMain(p);
+    // Undo lives in this tab's history, so undo before reloading.
     await p.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 10_000 }).catch(() => p.keyboard.press('Control+z'));
     await p.waitForTimeout(8000);
     const undone = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
-    const undoneText = JSON.stringify(undone.value ?? undone).slice(0, 600);
+    const undoneText = JSON.stringify(undone.value ?? undone).slice(0, 4000);
+    await writeFile(path.join(OUT_DIR, `${tag}-saved-after-undo.txt`), String(undone.value?.content ?? undoneText));
     check('Undo removes the class from the saved file', undone.ok && !/1e40af/i.test(undoneText), undoneText);
-    const afterUndo = await mainBackground(p);
-    check('canvas after Undo has no blue background', afterUndo?.bg !== 'rgb(30, 64, 175)', afterUndo);
-    await shot(p, '6-after-undo');
+    const afterUndo = await headingStyle(p);
+    check('canvas after Undo is no longer blue', !!afterUndo && afterUndo.color !== 'rgb(30, 64, 175)', afterUndo);
+    await shot(p, '5-after-undo');
+
+    // Save it again, then reload: the saved colour must come back.
+    await selectHeading(p);
+    await p.waitForTimeout(1500);
+    const hex2 = p.getByLabel('Hex value').first();
+    await hex2.click();
+    await hex2.fill(COLOR);
+    await hex2.press('Enter');
+    await p.waitForTimeout(6000);
+    const resaved = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
+    check('second edit saves again', resaved.ok && /text-\[#1e40af\]/i.test(JSON.stringify(resaved.value)));
+    await p.reload({ waitUntil: 'commit' });
+    await p.waitForTimeout(5000);
+    const reloaded = await headingStyle(p);
+    mark('canvas after reload', reloaded);
+    check('reload keeps the colour', reloaded?.color === 'rgb(30, 64, 175)', reloaded);
+    await shot(p, '6-after-reload');
     sc.close();
     await owner.context.close();
 
