@@ -445,15 +445,18 @@ const runners = {
     async control() {
         // Same undo read-back check on an older control (Layout padding), to
         // tell whether a stale panel after undo is specific to these sections.
-        await reselect();
+        await selectHeading();
         await openSection('Layout');
-        const paddingInput = sectionOf('Layout').locator('input').first();
+        const paddingInput = page.getByLabel('Vertical padding').first();
         await commitInput(paddingInput, '24');
-        mark('control padding 24');
+        await reselect();
+        const paddingSet = await paddingInput.inputValue().catch(() => null);
+        mark('control padding set', { paddingSet });
         await page.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 5_000 }).catch(() => page.keyboard.press('Control+z'));
         await page.waitForTimeout(5000);
         const paddingAfterUndo = await paddingInput.inputValue().catch(() => null);
-        mark('control padding after undo', { paddingAfterUndo });
+        const sourceAfter = await sourceHeadingClass();
+        mark('control padding after undo', { paddingAfterUndo, source: sourceAfter.className });
         await shot('7-control-padding-undo');
     },
     async redo() {
