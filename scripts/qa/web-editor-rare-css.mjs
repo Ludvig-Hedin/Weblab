@@ -144,7 +144,8 @@ async function selectHeading() {
         return { x: r.x, y: r.y, w: r.width, h: r.height, vw: window.innerWidth };
     });
     const scale = frameBox.width / inner.vw;
-    await page.mouse.click(frameBox.x + (inner.x + Math.min(60, inner.w / 2)) * scale, frameBox.y + (inner.y + inner.h / 2) * scale);
+    // Centre: a rotated heading keeps its centre, its edges move.
+    await page.mouse.click(frameBox.x + (inner.x + inner.w / 2) * scale, frameBox.y + (inner.y + inner.h / 2) * scale);
     await page.waitForTimeout(1200);
     return f;
 }
