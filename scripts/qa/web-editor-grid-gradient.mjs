@@ -335,7 +335,8 @@ try {
     mark('canvas after grid', s);
     check('canvas: block is a grid with 2 columns', s?.blockDisplay === 'grid' && (s?.blockCols ?? '').trim().split(/\s+/).length === 2, s);
     let file = await waitSaved(sc.client, (t) => t.includes(`${P}grid-cols-[repeat(2,_1fr)]`));
-    check('file: Desktop-scoped grid and 2 columns', file.includes(`${P}grid `) || file.includes(`${P}grid"`) ? file.includes(`${P}grid-cols-[repeat(2,_1fr)]`) : false, file.match(/<div className="[^"]*"/)?.[0]);
+    const blockClasses = (file.match(/<div className="([^"]*)"/)?.[1] ?? '').split(/\s+/);
+    check('file: Desktop-scoped grid and 2 columns', blockClasses.includes(`${P}grid`) && blockClasses.includes(`${P}grid-cols-[repeat(2,_1fr)]`), blockClasses);
     check('mark: Flow and Columns show set here, Padding does not', (await markOn(p, 'Flow')) && (await markOn(p, 'Columns')) && (await markOff(p, 'Padding')));
     await shot(p, '3-grid-marks');
 
@@ -352,6 +353,9 @@ try {
     file = await waitSaved(sc.client, (t) => t.includes(`${P}col-span-2`));
     check('file: heading has the Desktop-scoped span class', file.includes(`${P}col-span-2`), file.match(/<h1 className="[^"]*"/)?.[0]);
     check('mark: Column shows set here', await markOn(p, 'Column'));
+    // The heading's size (`text-2xl`) is set on the base (Phone) frame, not
+    // here, so Font carries no mark on Desktop.
+    check('mark: Font is not marked on Desktop (set on the base frame)', await markOff(p, 'Font'));
     await shot(p, '4-grid-child');
 
     // ── Gradient on main ──
