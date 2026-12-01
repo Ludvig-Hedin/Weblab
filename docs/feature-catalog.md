@@ -588,7 +588,7 @@ See F-151 to F-160. Plus:
 
 | ID | Tags | Router | Path | Procedures | Purpose |
 |---|---|---|---|---|---|
-| F-500 | `#trpc` `#disabled` | `sandbox` | [apps/web/server/src/router/routes/sandbox.ts](apps/web/server/src/router/routes/sandbox.ts) | Legacy lifecycle, file, setup, and command procedures retain their input contracts but reject requests until per-project sandbox authorization exists. | Cloud sandbox access is disabled for the local release |
+| F-500 | `#trpc` `#auth-gated` | `sandbox` | [apps/web/server/src/router/routes/sandbox.ts](apps/web/server/src/router/routes/sandbox.ts), [sandbox-access.ts](apps/web/server/src/router/sandbox-access.ts), [convex/sandboxAccess.ts](apps/web/client/convex/sandboxAccess.ts) | File list/read/stat need `project.view`; write, delete, mkdir, command and dev-server setup need `project.update` on the project whose cloud branch owns the sandbox (existing workspace/project roles). Each call asks Convex (`POST /sandbox-access/v1/authorize`, secret `WEBLAB_SANDBOX_SERVER_SECRET`); unknown, foreign and forged ids get one refusal; cloud-editor sandboxes are never reachable here; reads and writes stay inside the project folder; calls stop when the connection's Clerk token (audience `convex`) expires. Lifecycle procedures (create/start/stop/status) stay refused; lifecycle runs in Convex. | Editor file and command access for cloud projects |
 | ~~F-501~~ | `#trpc` `#deprecated` | ~~`components`~~ | ~~apps/web/server/src/router/routes/components.ts~~ | ~~`listProjectComponents`~~ | **Deleted 2026-06-12** — replaced by AST-based client-side discovery in the component index (F-788) |
 
 ---
@@ -972,6 +972,7 @@ This file is owned by **whoever ships the feature**. There is no central reviewe
 | 2026-11-28 | F-689 | Resolve stylesheet ownership through TypeScript bundler lookup and evaluate nested selectors, escaped CSS and simulated states from syntax trees. |
 | 2026-11-28 | F-689 | Expose the cascade effect separately from each proposed edit and restrict project rename to owned source files. |
 | 2026-11-30 | F-856 | Weblab Forms released to production forms-only (routes, tables, cron); sender `forms@weblab.build` set; Resend key for `weblab.build` pending. |
+| 2026-12-01 | F-500 | Safe cloud saving: per-project access check on every sandbox file/command call (Convex `sandboxAccess`), blank cloud projects behind `WEBLAB_CLOUD_SANDBOX_ENABLED`, server-owned `runtimeMetadata.cloud`, `checkSandboxLiveness` needs view. T-914. |
 | 2026-12-01 | F-264 | Web editor style panel: rare CSS sections on (effects, transitions, transforms, rotate/flip, cursor, text shadow, float/clear, grow/overflow) after Tailwind v4 translator fixes; grid and gradient stay off. T-913. |
 | 2026-11-30 | F-858 | Studio "Coming from Webflow" guide from the rail's Help menu: name map, shortcuts and differences, with Show me on every row that names a place. T-912. |
 | 2026-11-30 | F-856, F-857 | Studio Go live: publish review with what changed and before/after, publish history with Restore of any earlier publish, Forms to email through the new Weblab Forms endpoint (Convex HTTP + Resend, honeypot, timing and rate limits), and custom domains with DNS records and status. T-910, T-911. |

@@ -86,8 +86,21 @@ function requireCloudSandboxRelease(): void {
     throw new ConvexError('Cloud sandbox projects are unavailable in the local release.');
 }
 
+/**
+ * Blank cloud projects (create, provision, restore) are on only where the
+ * deployment sets `WEBLAB_CLOUD_SANDBOX_ENABLED=true`. Their sandbox is then
+ * reached through the sandbox server, which checks project access on every
+ * call (`sandboxAccess.authorize`). Imports, prompts, clones, Figma and forks
+ * stay behind `requireCloudSandboxRelease` until their own paths are checked.
+ */
 function cloudSandboxReleaseEnabled(): boolean {
-    return false;
+    return process.env.WEBLAB_CLOUD_SANDBOX_ENABLED === 'true';
+}
+
+function requireCloudBlankSandboxRelease(): void {
+    if (!cloudSandboxReleaseEnabled()) {
+        throw new ConvexError('Cloud sandbox projects are unavailable in the local release.');
+    }
 }
 
 function resolveSandboxPort(input: unknown): number {
@@ -484,7 +497,7 @@ export const createBlank = action({
         workspaceId: v.optional(v.id('workspaces')),
     },
     handler: async (ctx, args): Promise<{ projectId: string }> => {
-        requireCloudSandboxRelease();
+        requireCloudBlankSandboxRelease();
         const me: any = await ctx.runQuery(api.users.me, {});
         if (!me) throw new Error('UNAUTHORIZED');
 
@@ -1285,6 +1298,10 @@ export const checkSandboxLiveness = action({
         if (!branchWithFrames) {
             throw new Error('NOT_FOUND: branch');
         }
+        // Only people who can see the project may probe its preview.
+        await ctx.runQuery(internal.projects._requireProjectViewCap, {
+            projectId: branchWithFrames.branch.projectId,
+        });
         const frameUrls = new Set<string>(branchWithFrames.frames.map((frame) => frame.url));
         const branchPreviewUrl = getBranchCloudRuntime(branchWithFrames.branch)?.previewUrl;
         if (!frameUrls.has(args.previewUrl) && branchPreviewUrl !== args.previewUrl) {
@@ -1314,7 +1331,7 @@ export const restoreSandbox = action({
         ctx,
         args,
     ): Promise<{ sandboxId: string; previewUrl: string; snapshotId: string; port: number }> => {
-        requireCloudSandboxRelease();
+        requireCloudBlankSandboxRelease();
         await ctx.runQuery(internal.projects._requireProjectUpdateCap, {
             projectId: args.projectId,
         });

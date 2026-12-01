@@ -38,12 +38,29 @@ later without re-discovering the context.
 
 ## Open
 
+### Safe cloud saving: limits after the first slice
+
+- **Discovered:** 2026-12-01, web editor cloud saving (F-500).
+- **Where:** `apps/web/server/src/router/sandbox-access.ts`, `apps/web/client/convex/sandboxAccess.ts`, `convex/projectActions.ts`.
+- **Limits:**
+  1. Only blank cloud projects are open (`createBlank`, provisioning, `restoreSandbox`, behind `WEBLAB_CLOUD_SANDBOX_ENABLED`, set on DEV only). Imports, prompt create, GitHub, website clone, Figma, folder upload (`createEmptySandbox` → `projects.create` with a caller-supplied sandbox id) and forks stay refused until each path is checked the same way.
+  2. Access answers are cached for 5 s on the sandbox server, so removing someone takes up to 5 s to bite. Uncached checks are limited to 60 per user per 10 s; over the limit the caller gets the normal "no access" answer, not "slow down".
+  3. Editors can run any command in their own sandbox (`commandRun`, `setup` dev command). By design for `project.update`; check that Weblab-created sandboxes carry no Vercel OIDC or credential env vars, and consider a cost cap on long-running processes.
+  4. Viewers can still see a branch's `runtimeMetadata.cloud.snapshotId` through `branches.getByProjectId`. Harmless now that public updates cannot set it, but it could be hidden from non-editors.
+  5. The Vercel preview URL itself is public (unguessable) and not covered by these checks.
+  6. The sandbox server is not deployed on Railway yet (memory "Sandbox server not deployed"); production also needs `WEBLAB_SANDBOX_SERVER_SECRET` on Convex and the server, and `CONVEX_SITE_URL` on the server. Production Convex stays frozen until the owner releases main.
+  7. `_authorize` checks the sign-in allowlist with the stored user email only (fails closed for users without an email row).
+  8. A dev Convex env listing during this work printed the DEV GitHub App private key into one agent session log (no other destination). Rotate it if that log may be shared.
+  9. **DEV Vercel token for sandboxes is revoked.** Convex DEV `VERCEL_TOKEN` (and the keychain copy) returns 403, and an agent cannot mint a new one. The live proof ran with a temporary token that was removed again afterwards, so blank cloud projects on DEV cannot start a sandbox until the owner creates a new Vercel token for the Weblab team and sets it on DEV Convex (`VERCEL_TOKEN`, `VERCEL_TEAM_ID`).
+  10. The browser app has no visible "Start blank" entry on `/projects/new` (the hero component that calls `createBlank` is not mounted). The live proof calls the same Convex action as the signed-in owner, then opens the project in the editor.
+  11. The second QA identity (`weblab.qa.outsider+clerk_test@example.com`) was created through the DEV Clerk Backend API: DEV Clerk shows a Turnstile check on sign-up that a headless run cannot pass.
+
 ### Web editor: Webflow-parity limits after the rare-CSS slice
 
 - **Discovered:** 2026-12-01, web editor parity audit and first slice (F-264).
 - **Where:** `apps/web/server/src/router/routes/sandbox.ts:11-16`, `apps/web/client/src/lib/editor-scope.ts`, `packages/utility/src/tailwind.ts`.
 - **Symptom / limits:**
-  1. **Plain cloud projects cannot save anything.** Every sandbox file call returns `FORBIDDEN` ("Cloud sandbox access is unavailable until project authorization is implemented", plan `docs/superpowers/plans/2026-09-23-paid-local-editing.md:14`). The canvas stays on "Starting your preview". Web editor style edits save only for local desktop projects (`apps/desktop` shell) and the gated cloud editor (`WEBLAB_CLOUD_EDITOR_ENABLED`). Every web-editor parity slice inherits this: live proof runs on a local desktop project.
+  1. **(Partly fixed by the safe cloud saving slice, F-500: blank cloud projects now save with per-project checks where `WEBLAB_CLOUD_SANDBOX_ENABLED=true`; see the section above.)** **Plain cloud projects cannot save anything.** Every sandbox file call returns `FORBIDDEN` ("Cloud sandbox access is unavailable until project authorization is implemented", plan `docs/superpowers/plans/2026-09-23-paid-local-editing.md:14`). The canvas stays on "Starting your preview". Web editor style edits save only for local desktop projects (`apps/desktop` shell) and the gated cloud editor (`WEBLAB_CLOUD_EDITOR_ENABLED`). Every web-editor parity slice inherits this: live proof runs on a local desktop project.
   2. Grid display (`EDITOR_SCOPE.gridLayout`) and gradient backgrounds (`gradientBackground`) stay off: the panel has no track editor and the gradient type is a "coming soon" stub (`background.tsx:234-237`). Studio has both (#37).
   3. The rest of the CSS translator still carries Tailwind v3 presets that are not checked against v4 (shadow sizes, rounded sizes, some spacing presets). This slice fixed only the values the rare-CSS controls send (blur scale, drop-shadow presets, ease keywords, transforms, touch-action, custom properties).
   4. `transform-origin: top left` saves as `origin-top-left`, which compiles to `0 0`; the browser reports both as `0px 0px`, so the panel shows pixels after a save.

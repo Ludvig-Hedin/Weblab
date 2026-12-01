@@ -5,6 +5,7 @@ import { internal } from './_generated/api';
 import { internalMutation, internalQuery, mutation, query } from './_generated/server';
 import { vBranchRuntimeType } from './lib/enums';
 import { requireCap } from './lib/permissions';
+import { keepServerOwnedRuntime } from './lib/sandboxAccess';
 
 function requireTrustedCloudBranchCreation(): void {
     throw new Error('Cloud branch creation is unavailable in the local release.');
@@ -157,6 +158,10 @@ export const update = mutation({
             if (value === undefined) continue;
             // isDefault handled via cascade helper.
             if (k === 'isDefault') continue;
+            if (k === 'runtimeMetadata') {
+                patch.runtimeMetadata = keepServerOwnedRuntime(existing.runtimeMetadata, value);
+                continue;
+            }
             (patch as Record<string, unknown>)[k] = value === null ? undefined : value;
         }
         await ctx.db.patch(branchId, patch);

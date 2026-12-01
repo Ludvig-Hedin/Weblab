@@ -21,6 +21,9 @@ import type { CreateFastifyContextOptions } from '@trpc/server/adapters/fastify'
 
 const LOCAL_ENV_KEYS = new Set([
     'CLERK_JWT_ISSUER_DOMAIN',
+    'CONVEX_URL',
+    'CONVEX_SITE_URL',
+    'WEBLAB_SANDBOX_SERVER_SECRET',
     'VERCEL_TEAM_ID',
     'VERCEL_PROJECT_ID',
     'VERCEL_TOKEN',
@@ -88,22 +91,32 @@ function logAuthDebug(message: string, detail?: unknown): void {
     console.warn(`[sandbox-auth] ${message}`, detail);
 }
 
-async function resolveUserId(token: string | undefined): Promise<string | null> {
+interface VerifiedSession {
+    userId: string | null;
+    /** Epoch ms when the verified token expires; sandbox calls stop working after it. */
+    tokenExpiresAt: number | null;
+}
+
+async function verifySession(token: string | undefined): Promise<VerifiedSession> {
+    const none = { userId: null, tokenExpiresAt: null };
     if (!token) {
         logAuthDebug('missing token');
-        return null;
+        return none;
     }
     if (!jwks || !issuerDomain) {
         logAuthDebug('missing Clerk issuer/JWKS config');
-        return null;
+        return none;
     }
     try {
-        const { payload } = await jwtVerify(token, jwks, { issuer: issuerDomain });
-        return typeof payload.sub === 'string' ? payload.sub : null;
+        // The editor sends Clerk's "convex" JWT template (aud = convex, as in
+        // apps/web/client/convex/auth.config.ts); other templates are refused.
+        const { payload } = await jwtVerify(token, jwks, { issuer: issuerDomain, audience: 'convex' });
+        if (typeof payload.sub !== 'string' || typeof payload.exp !== 'number') return none;
+        return { userId: payload.sub, tokenExpiresAt: payload.exp * 1000 };
     } catch (err) {
         // Invalid / expired / wrong-issuer token → treat as unauthenticated.
         logAuthDebug('token verification failed', err instanceof Error ? err.message : String(err));
-        return null;
+        return none;
     }
 }
 
@@ -122,12 +135,15 @@ export async function createContext(opts: CreateFastifyContextOptions) {
     // out) as absent so we fall back to the header. `??` would keep the '' and
     // skip the header, so an explicit length check is used instead.
     const token = wsToken && wsToken.length > 0 ? wsToken : headerToken;
-    const userId = await resolveUserId(token);
+    // The WS context is built once per connection, so the token's expiry is
+    // carried along and enforced on every sandbox call (sandbox-access.ts);
+    // the browser reconnects with a fresh token before it runs out.
+    const { userId, tokenExpiresAt } = await verifySession(token);
 
     // `user` kept for back-compat with any existing consumers.
     const user: User = { name: req.headers.username ?? 'anonymous' };
 
-    return { req, res, user, userId };
+    return { req, res, user, userId, tokenExpiresAt };
 }
 
 export type Context = Awaited<ReturnType<typeof createContext>>;
