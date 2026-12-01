@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readFlip, toggleFlip, withUnit } from './transform-values';
+import { readFlip, timeInMs, toggleFlip, withUnit } from './transform-values';
 
 describe('flip reads the computed transform', () => {
     test('none and identity are not flipped', () => {
@@ -43,4 +43,13 @@ test('slider numbers get their unit', () => {
     expect(withUnit('45', 'deg')).toBe('45deg');
     expect(withUnit('45deg', 'deg')).toBe('45deg');
     expect(withUnit('', 'px')).toBe('');
+});
+
+test('times read back in milliseconds', () => {
+    expect(timeInMs('0s')).toBe('0ms');
+    expect(timeInMs('0.3s')).toBe('300ms');
+    expect(timeInMs('1.25s')).toBe('1250ms');
+    expect(timeInMs('200ms')).toBe('200ms');
+    expect(timeInMs('0.3s, 1s')).toBe('0.3s, 1s');
+    expect(timeInMs('')).toBe('');
 });

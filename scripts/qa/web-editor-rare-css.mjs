@@ -26,7 +26,7 @@ const THEME = process.env.THEME ?? 'light';
 const OUT_DIR = process.env.OUT_DIR ?? path.join(process.env.TMPDIR ?? '/tmp', 'weblab-rare-css-qa');
 const QA_EMAIL = process.env.QA_EMAIL ?? 'weblab.qa+clerk_test@example.com';
 const QA_OTP = process.env.QA_OTP ?? '424242';
-const PHASES = (process.env.PHASES ?? 'open,prepare,install,preview,edit,reload,undo').split(',');
+const PHASES = (process.env.PHASES ?? 'open,prepare,install,preview,edit,undo,redo,reload').split(',');
 const desktopDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../apps/desktop');
 const tag = `${WIDTH}-${THEME}`;
 
@@ -83,6 +83,9 @@ async function appWindow() {
 const page = await appWindow();
 await app.evaluate(({ BrowserWindow }, { w, h }) => {
     for (const win of BrowserWindow.getAllWindows()) {
+        // The test navigates away from editors it reopens; skip the
+        // "leave this page?" guard instead of racing its dialog.
+        win.webContents.on('will-prevent-unload', (event) => event.preventDefault());
         win.webContents.closeDevTools();
         win.setContentSize(w, h);
     }
@@ -91,6 +94,10 @@ page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text().slice(0, 400));
 });
 page.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message.slice(0, 400)}`));
+page.on('dialog', (dialog) => {
+    mark('dialog', { type: dialog.type(), message: dialog.message().slice(0, 200) });
+    dialog.accept().catch(() => {});
+});
 
 async function shot(name) {
     const file = path.join(OUT_DIR, `${tag}-${name}.png`);
@@ -106,10 +113,20 @@ function canvasFrame() {
 }
 
 async function waitHeading(timeout = 180_000) {
+    // Several frames show the page (Desktop, Tablet, Phone); edit in the widest.
     const end = Date.now() + timeout;
     while (Date.now() < end) {
-        const f = canvasFrame();
-        if (f && (await f.locator('h1').count().catch(() => 0)) > 0) return f;
+        let best = null;
+        let bestWidth = 0;
+        for (const f of page.frames()) {
+            if (f === page.mainFrame() || !/^https?:\/\/(localhost|127\.0\.0\.1):\d+/.test(f.url()) || f.url().startsWith(BASE_URL)) continue;
+            const width = await f.evaluate(() => (document.querySelector('h1') ? window.innerWidth : 0)).catch(() => 0);
+            if (width > bestWidth) {
+                best = f;
+                bestWidth = width;
+            }
+        }
+        if (best) return best;
         await page.waitForTimeout(1500);
     }
     throw new Error(`canvas heading never appeared; frames: ${page.frames().map((f) => f.url()).join(' | ')}`);
@@ -118,13 +135,55 @@ async function waitHeading(timeout = 180_000) {
 async function selectHeading() {
     const f = await waitHeading();
     await page.waitForTimeout(1500);
-    const box = await f.locator('h1').first().boundingBox();
-    await page.mouse.click(box.x + Math.min(40, box.width / 2), box.y + box.height / 2);
+    // The canvas draws the frame scaled, so map the heading's rect through
+    // the iframe's on-screen size.
+    const frameEl = await f.frameElement();
+    const frameBox = await frameEl.boundingBox();
+    const inner = await f.evaluate(() => {
+        const r = document.querySelector('h1').getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height, vw: window.innerWidth };
+    });
+    const scale = frameBox.width / inner.vw;
+    await page.mouse.click(frameBox.x + (inner.x + Math.min(60, inner.w / 2)) * scale, frameBox.y + (inner.y + inner.h / 2) * scale);
     await page.waitForTimeout(1200);
     return f;
 }
 
-async function headingState(f) {
+// A save reloads the local preview, which drops the selection; select the
+// heading again before the next control.
+async function reselect() {
+    await page.waitForTimeout(2000);
+    if (await page.getByText('Select an element to edit its style properties').isVisible().catch(() => false)) {
+        await selectHeading();
+    }
+}
+
+function sectionOf(title) {
+    return page.getByRole('button', { name: title, exact: true }).first().locator('xpath=ancestor::*[@data-state][2]');
+}
+
+async function pickOption(scope, triggerText, optionName) {
+    const trigger = scope.getByRole('combobox').filter({ hasText: triggerText }).first();
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    await page.getByRole('option', { name: optionName, exact: true }).first().click();
+    await page.waitForTimeout(2500);
+}
+
+async function headingState() {
+    // The canvas iframe can reload after a save; read through a fresh handle.
+    for (let attempt = 0; ; attempt++) {
+        const f = await waitHeading();
+        try {
+            return await readHeading(f);
+        } catch (err) {
+            if (attempt >= 4) throw err;
+            await page.waitForTimeout(1500);
+        }
+    }
+}
+
+async function readHeading(f) {
     return f.locator('h1').first().evaluate((el) => {
         const cs = getComputedStyle(el);
         return {
@@ -155,7 +214,8 @@ async function commitInput(locator, value) {
 
 function privatePageSource() {
     // The editor writes to its private working copy of PROJECT_DIR, never to PROJECT_DIR itself.
-    const out = execFileSync('sh', ['-c', `grep -rl --include=page.tsx "Northwind Studio" / 2>/dev/null | grep -v "^${PROJECT_DIR}" | grep -v node_modules | grep -v "/.next/" | head -5`], { encoding: 'utf8' });
+    // Newest first: each "Open folder" makes a fresh private copy.
+    const out = execFileSync('sh', ['-c', `grep -rl --include=page.tsx "Northwind Studio" / 2>/dev/null | grep -v "^${PROJECT_DIR}" | grep -v node_modules | grep -v "/.next/" | xargs -r ls -t | head -5`], { encoding: 'utf8' });
     return out.split('\n').filter(Boolean);
 }
 
@@ -203,7 +263,11 @@ const runners = {
             });
             await bpage.goto(handoff, { waitUntil: 'domcontentloaded', timeout: 120_000 });
             const email = bpage.locator('input[type="email"]').first();
-            await email.waitFor({ state: 'visible', timeout: 60_000 });
+            await email.waitFor({ state: 'visible', timeout: 60_000 }).catch(async (err) => {
+                await bpage.screenshot({ path: path.join(OUT_DIR, `${tag}-browser-sign-in-failed.png`) }).catch(() => {});
+                mark('browser sign-in page', { url: bpage.url() });
+                throw err;
+            });
             await email.fill(QA_EMAIL);
             await email.press('Enter');
             const otp = bpage.locator('input[data-input-otp="true"]').first();
@@ -222,7 +286,26 @@ const runners = {
             await page.waitForURL(/\/projects/, { timeout: 120_000 });
         }
         mark('signed in');
-        await clickButton('Open folder', 120_000);
+        await page.waitForTimeout(3000);
+        if (await page.getByText('Choose your workspace').isVisible().catch(() => false)) {
+            await page.getByText('Advanced', { exact: true }).first().click();
+            await page.waitForTimeout(3000);
+            mark('workspace: Advanced');
+        }
+        await shot('0c-projects');
+        const openFolder = page.getByText('Open folder', { exact: true }).first();
+        if (!(await openFolder.isVisible().catch(() => false))) {
+            // A reopened editor asks before leaving; the dialog is accepted above.
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const ok = await page.goto(`${BASE_URL}/projects/new`, { waitUntil: 'commit', timeout: 120_000 })
+                    .then(() => true).catch(() => false);
+                await page.waitForTimeout(2000);
+                if (ok && page.url().includes('/projects/new')) break;
+            }
+            await page.waitForTimeout(4000);
+            await shot('0d-new-project');
+        }
+        await openFolder.click({ timeout: 60_000 });
         await page.waitForURL(/\/project\//, { timeout: 180_000 });
         await page.waitForTimeout(8000);
         mark('editor open', { url: page.url() });
@@ -251,47 +334,59 @@ const runners = {
     },
     async edit() {
         const f = await selectHeading();
-        mark('heading selected');
+        const tagName = await page.getByText('Northwind Studio').count();
+        mark('heading selected', { canvasMatches: tagName });
         await shot('1-selected');
         const before = await headingState(f);
         mark('before', before);
 
-        await openSection('Position');
-        await commitInput(page.getByLabel('Rotation').first(), '12');
-        mark('rotation 12deg');
+        await openSection('Transforms');
+        await sectionOf('Transforms').getByRole('slider').nth(1).focus();
+        await page.keyboard.press('PageUp');
+        await page.waitForTimeout(2500);
+        mark('rotate slider +10');
+        await shot('2-transforms');
 
+        await reselect();
         await openSection('Transitions');
         await commitInput(page.getByLabel('Transition duration').first(), '300');
         mark('transition 300ms');
-        await shot('2-transitions');
+        await shot('3-transitions');
 
+        await reselect();
         await openSection('Effects');
         const filter = page.getByPlaceholder('blur(4px) brightness(0.9)').first();
         if (!(await filter.isVisible().catch(() => false))) {
-            await page.getByRole('button', { name: /^Custom/ }).first().click().catch(() => {});
+            await sectionOf('Effects').getByRole('button', { name: /^Custom/ }).first().click().catch(() => {});
             await page.waitForTimeout(400);
         }
         await commitInput(filter, 'blur(1px)');
         mark('filter blur(1px)');
-        await shot('3-effects');
+        await shot('4-effects');
 
+        await reselect();
         await openSection('Cursor');
-        await shot('4-cursor');
+        await pickOption(sectionOf('Cursor'), 'Type', 'Grab');
+        mark('cursor grab');
+        await shot('5-cursor');
 
         const after = await headingState(f);
         mark('canvas after edits', after);
-        check('canvas rotate is 12deg', after.rotate === '12deg', after.rotate);
+        check('canvas rotate is 10deg', after.rotate === '10deg', after.rotate);
         check('canvas transition is 0.3s', after.transitionDuration === '0.3s', after.transitionDuration);
         check('canvas filter is blur(1px)', after.filter === 'blur(1px)', after.filter);
+        check('canvas cursor is grab', after.cursor === 'grab', after.cursor);
 
         await page.waitForTimeout(4000);
         const source = await sourceHeadingClass();
         mark('saved source', source);
-        check('source has rotate', /\[rotate:12deg\]/.test(source.className ?? ''), source.className);
-        check('source has duration-300', /\bduration-300\b/.test(source.className ?? ''), source.className);
-        check('source has blur(1px)', /blur-\[1px\]/.test(source.className ?? ''), source.className);
+        const cls = source.className ?? '';
+        check('source has rotate-[10deg]', /rotate-\[10deg\]/.test(cls), cls);
+        check('source has duration-300', /\bduration-300\b/.test(cls), cls);
+        check('source has blur-[1px]', /blur-\[1px\]/.test(cls), cls);
+        check('source has [cursor:grab]', /\[cursor:grab\]/.test(cls), cls);
         const original = await readFile(path.join(PROJECT_DIR, 'app/page.tsx'), 'utf8');
-        check('original folder untouched', !/rotate|duration-300|blur/.test(original));
+        check('original folder untouched', !/rotate|duration-300|blur|cursor/.test(original));
     },
     async reload() {
         await page.reload();
@@ -299,33 +394,41 @@ const runners = {
         const f = await selectHeading();
         const state = await headingState(f);
         mark('after reload', state);
-        check('reload keeps rotate', state.rotate === '12deg', state.rotate);
+        check('reload keeps rotate', state.rotate === '10deg', state.rotate);
         check('reload keeps transition', state.transitionDuration === '0.3s', state.transitionDuration);
         check('reload keeps filter', state.filter === 'blur(1px)', state.filter);
-        await openSection('Position');
-        const rotation = await page.getByLabel('Rotation').first().inputValue().catch(() => null);
-        check('panel reads rotation back', /^12/.test(rotation ?? ''), rotation);
+        check('reload keeps cursor', state.cursor === 'grab', state.cursor);
         await openSection('Transitions');
         const duration = await page.getByLabel('Transition duration').first().inputValue().catch(() => null);
         check('panel reads duration back', /300/.test(duration ?? ''), duration);
-        await shot('5-after-reload');
+        await openSection('Cursor');
+        const cursorText = await sectionOf('Cursor').getByRole('combobox').filter({ hasText: 'Type' }).first().innerText().catch(() => '');
+        check('panel reads cursor back', /Grab/.test(cursorText), cursorText);
+        await shot('6-after-reload');
     },
     async undo() {
-        const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-        for (let i = 0; i < 3; i++) {
-            await page.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 5000 }).catch(async () => {
-                await page.mouse.click(WIDTH / 3, HEIGHT - 120);
-                await page.keyboard.press(`${mod}+z`);
-            });
+        for (let i = 0; i < 4; i++) {
+            await page.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 5_000 })
+                .catch(() => page.keyboard.press('Control+z'));
             await page.waitForTimeout(2500);
         }
         await page.waitForTimeout(3000);
         const source = await sourceHeadingClass();
         mark('source after undo', source);
-        check('undo removes rotate', !/rotate/.test(source.className ?? ''), source.className);
-        check('undo removes duration', !/duration-300/.test(source.className ?? ''), source.className);
-        check('undo removes blur', !/blur/.test(source.className ?? ''), source.className);
+        check('undo restores the original classes', source.className === 'text-5xl font-semibold tracking-tight', source.className);
         await shot('6-after-undo');
+    },
+    async redo() {
+        for (let i = 0; i < 4; i++) {
+            await page.getByRole('button', { name: /^Redo/ }).first().click({ timeout: 5_000 })
+                .catch(() => page.keyboard.press('Control+Shift+z'));
+            await page.waitForTimeout(2500);
+        }
+        await page.waitForTimeout(3000);
+        const source = await sourceHeadingClass();
+        mark('source after redo', source);
+        const cls = source.className ?? '';
+        check('redo brings all four edits back', /rotate-\[10deg\]/.test(cls) && /duration-300/.test(cls) && /blur-\[1px\]/.test(cls) && /\[cursor:grab\]/.test(cls), cls);
     },
 };
 

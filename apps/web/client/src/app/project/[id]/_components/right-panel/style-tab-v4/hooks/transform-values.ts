@@ -67,3 +67,15 @@ export function withUnit(value: string, unit: 'px' | 'deg'): string {
     const v = value.trim();
     return /^-?\d+(\.\d+)?$/.test(v) ? `${v}${unit}` : v;
 }
+
+/**
+ * Browsers report transition times in seconds (`0s`, `0.3s`), so a duration
+ * field that took its unit from the computed value would turn a typed `300`
+ * into 300 seconds. Show times in milliseconds instead.
+ */
+export function timeInMs(value: string): string {
+    const v = value.trim();
+    const match = /^(-?\d*\.?\d+)s$/.exec(v);
+    if (!match) return v;
+    return `${Number((Number(match[1]) * 1000).toFixed(3))}ms`;
+}
