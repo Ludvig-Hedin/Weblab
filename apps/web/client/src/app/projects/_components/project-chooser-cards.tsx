@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { api } from '@convex/_generated/api';
+import { useQuery } from 'convex/react';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@weblab/ui/button';
 import { Icons } from '@weblab/ui/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@weblab/ui/tooltip';
 
+import { StartBlank } from '@/app/_components/hero/start-blank';
 import { useOpenLocalProject } from '@/hooks/use-open-local-project';
 import { ExternalRoutes } from '@/utils/constants';
 
@@ -87,6 +90,9 @@ export function ProjectChooserCards({
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
     const isBusy = aiBusy || isOpeningLocal;
+    // Blank cloud projects exist only where the deployment turns them on
+    // (Convex `WEBLAB_CLOUD_SANDBOX_ENABLED`); elsewhere the entry stays hidden.
+    const cloudBlankAvailable = useQuery(api.projects.cloudBlankAvailable) === true;
 
     if (!mounted) return null;
 
@@ -109,14 +115,17 @@ export function ProjectChooserCards({
                         {t('projects.chooser.openFolder.limits')}
                     </p>
                 </>
-            ) : showDesktopFooter ? (
-                <div className="flex justify-center">
-                    <ActionButton
-                        icon={<Icons.Download className="h-3.5 w-3.5" />}
-                        label={t('projects.chooser.desktopFooter.link')}
-                        tooltip={t('projects.chooser.desktopFooter.cta')}
-                        href={ExternalRoutes.DOWNLOAD_PAGE}
-                    />
+            ) : showDesktopFooter || cloudBlankAvailable ? (
+                <div className="flex flex-wrap items-center justify-center gap-4">
+                    {cloudBlankAvailable && <StartBlank />}
+                    {showDesktopFooter && (
+                        <ActionButton
+                            icon={<Icons.Download className="h-3.5 w-3.5" />}
+                            label={t('projects.chooser.desktopFooter.link')}
+                            tooltip={t('projects.chooser.desktopFooter.cta')}
+                            href={ExternalRoutes.DOWNLOAD_PAGE}
+                        />
+                    )}
                 </div>
             ) : null}
         </div>
