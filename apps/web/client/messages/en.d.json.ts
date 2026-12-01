@@ -1000,7 +1000,10 @@ declare const messages: {
     "marketplace": "Templates",
     "searchProjects": "Search projects",
     "clearSearch": "Clear search",
-    "newProject": "New project"
+    "newProject": "New project",
+    "settings": "Settings",
+    "recent": "Recent",
+    "openMenu": "Open menu"
   },
   "authCodeError": {
     "eyebrow": "Authentication error",

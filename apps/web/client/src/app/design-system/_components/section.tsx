@@ -39,21 +39,21 @@ export function Section({
 
     return (
         <section className={cn('mb-12 scroll-mt-20', className)} id={sectionId}>
-            <div className="group/section mb-4 flex items-center justify-between gap-3">
+            <div className="group/section mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                     {tag && (
-                        <span className="bg-foreground/8 text-foreground-tertiary rounded px-1.5 py-0.5 text-tiny font-medium">
+                        <span className="bg-foreground/8 text-foreground-tertiary text-tiny rounded px-1.5 py-0.5 font-medium">
                             {tag}
                         </span>
                     )}
                     <h2 className="text-foreground text-sm font-medium">{title}</h2>
                     {editedCount !== undefined && editedCount > 0 && (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-tiny font-medium text-amber-400">
+                        <span className="text-tiny rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-400">
                             {editedCount} edited
                         </span>
                     )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-3">
                     {controls}
                     {canInspect && editMode && (
                         <button
@@ -68,7 +68,7 @@ export function Section({
                     {editUrl && (
                         <a
                             href={editUrl}
-                            className="border-border text-foreground-tertiary hover:border-foreground/40 hover:text-foreground inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono text-tiny transition-colors"
+                            className="border-border text-foreground-tertiary hover:border-foreground/40 hover:text-foreground text-tiny inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono transition-colors"
                             title={absPath ?? filePath}
                         >
                             <Icons.ExternalLink className="h-3 w-3" />

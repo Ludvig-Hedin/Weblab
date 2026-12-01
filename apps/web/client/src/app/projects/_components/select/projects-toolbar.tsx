@@ -156,7 +156,7 @@ export const ProjectsToolbar = ({
     return (
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex min-w-0 flex-1 items-center gap-4">
-                <h2 className="text-foreground shrink-0 text-2xl font-normal tracking-tight">
+                <h2 className="text-foreground shrink-0 text-2xl font-semibold tracking-[-0.02em]">
                     {t('projectsHeading')}
                 </h2>
                 <motion.div
@@ -208,7 +208,7 @@ export const ProjectsToolbar = ({
                             <Icons.MixerHorizontal className="h-3.5 w-3.5" />
                             <span>{t('filterLabel')}</span>
                             {activeFilterCount > 0 && (
-                                <span className="text-foreground bg-foreground/12 ml-0.5 rounded-full px-1.5 text-tiny leading-4">
+                                <span className="text-foreground bg-foreground/12 text-tiny ml-0.5 rounded-full px-1.5 leading-4">
                                     {activeFilterCount}
                                 </span>
                             )}

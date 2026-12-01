@@ -59,7 +59,9 @@ export default function InvitationsPage() {
     return (
         <div className="flex max-w-2xl flex-col gap-6">
             <header>
-                <h1 className="text-foreground text-title3 font-medium">Invitations</h1>
+                <h1 className="text-foreground text-2xl font-semibold tracking-[-0.02em]">
+                    Invitations
+                </h1>
                 <p className="text-foreground-tertiary text-small mt-1">
                     Pending and historical invites for {workspace.name}.
                 </p>

@@ -95,6 +95,13 @@
         }
     }
 
+    /* Overlay shadow (menus, popovers, dialogs). Resting cards get none. */
+    --shadow-overlay: 0 12px 32px -8px rgb(0 0 0 / 0.14), 0 2px 6px -2px rgb(0 0 0 / 0.06);
+
+    /* House typeface: Inter (self-hosted via next/font as --font-inter),
+       falling back to the system UI font. */
+    --font-sans: var(--font-inter, 'Inter'), system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
     /* Font size tokens — headings use medium weight + tight tracking (Codex-aligned) */
     --font-size-title1: 2.25rem;
     --font-leading-title1: auto;
@@ -103,33 +110,33 @@
 
     --font-size-title2: 1.5rem;
     --font-leading-title2: normal;
-    --font-weight-title2: var(--font-weight-medium);
+    --font-weight-title2: var(--font-weight-semibold);
     --font-tracking-title2: -0.015em;
 
     --font-size-title3: 1.25rem;
     --font-leading-title3: normal;
-    --font-weight-title3: var(--font-weight-medium);
+    --font-weight-title3: var(--font-weight-semibold);
     --font-tracking-title3: -0.01em;
 
     --font-size-large-plus: 1rem;
     --font-leading-large-plus: 1.4rem;
     --font-weight-large-plus: var(--font-weight-medium);
-    --font-tracking-large-plus: 0.02rem;
+    --font-tracking-large-plus: -0.005rem;
 
     --font-size-large: 1rem;
     --font-leading-large: 1.4rem;
     --font-weight-large: var(--font-weight-normal);
-    --font-tracking-large: 0.02rem;
+    --font-tracking-large: -0.005rem;
 
-    --font-size-regular-plus: 0.9375rem;
-    --font-leading-regular-plus: 1.4rem;
+    --font-size-regular-plus: 0.875rem;
+    --font-leading-regular-plus: 1.25rem;
     --font-weight-regular-plus: var(--font-weight-medium);
-    --font-tracking-regular-plus: 0.02rem;
+    --font-tracking-regular-plus: 0rem;
 
-    --font-size-regular: 0.9375rem;
-    --font-leading-regular: 1.4rem;
-    --font-weight-regular: var(--font-weight-light);
-    --font-tracking-regular: 0.02rem;
+    --font-size-regular: 0.875rem;
+    --font-leading-regular: 1.25rem;
+    --font-weight-regular: var(--font-weight-normal);
+    --font-tracking-regular: 0rem;
 
     --font-size-small-plus: 0.8125rem;
     --font-leading-small-plus: 1.3rem;
@@ -138,7 +145,7 @@
 
     --font-size-small: 0.8125rem;
     --font-leading-small: 1.3rem;
-    --font-weight-small: var(--font-weight-light);
+    --font-weight-small: var(--font-weight-normal);
     --font-tracking-small: 0rem;
 
     --font-size-mini-plus: 0.75rem;
@@ -224,14 +231,14 @@
         cursor: pointer;
     }
 
-    /* Inputs inside popovers and dialogs sit on a slightly elevated surface (#222222),
+    /* Inputs inside popovers and dialogs sit on a slightly elevated surface,
        so they need a higher-contrast fill to stay visible. */
     .dark [data-slot='popover-content'] [data-slot='input'],
     .dark [data-slot='popover-content'] [data-slot='textarea'],
     .dark [data-slot='dialog-content'] [data-slot='input'],
     .dark [data-slot='dialog-content'] [data-slot='textarea'] {
-        background-color: #2d2d2d;
-        border-color: #3a3a3a;
+        background-color: var(--background-secondary);
+        border-color: var(--border-hover);
     }
 
     /* Smooth hover/focus transitions on interactive Radix items that lack
@@ -242,7 +249,7 @@
     [role='tab'] {
         transition-property: color, background-color, border-color, box-shadow;
         transition-duration: 150ms;
-        transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+        transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
     }
 }
 
@@ -300,7 +307,13 @@
     --np-secondary-icon-shape: #F7EDFF; /* purple-100*/
 
     /* ──────────────────────────────────────────────────────────────────────────
-     * LIGHT THEME — Codex-aligned (2026-05-23)
+     * LIGHT THEME — 8pixel app look (2026-12-01 design overhaul). Values
+     * below were retuned to the house palette: warm off-white page #fbfbfa,
+     * white cards, ink #2c2b28, hairlines #e9e8e5, one blue action #0070eb.
+     * The ladder notes that follow describe the earlier Codex-aligned pass;
+     * the token NAMES and roles are unchanged.
+     *
+     * (history) LIGHT THEME — Codex-aligned (2026-05-23)
      *
      * Source of truth: codex-light-mode-spec.html (pixel-sampled from Codex
      * desktop on macOS, light theme). Mirrors the structure of the .dark block
@@ -323,26 +336,26 @@
      * ────────────────────────────────────────────────────────────────────────── */
 
     /* ── Background surfaces ─────────────────────────────────────────────── */
-    --background: #f7f7f4;                       /* app backdrop — soft warm off-white (was #ffffff) */
+    --background: #fbfbfa;                       /* app backdrop — soft warm off-white (was #ffffff) */
     --background-primary: #ffffff;               /* card surface (lifted by border + shadow, not fill) */
-    --background-secondary: #f3f3f3;             /* secondary button fill, dropdown trigger, tertiary button */
-    --background-tertiary: #e8e8e8;              /* pressed / heavier emphasis */
-    --background-modal: #fcfcfc;                 /* modal / dialog surface — hair off-white */
-    --background-modal-hover: #f4f4f4;           /* hover/selected inside modal/popover */
+    --background-secondary: #f1f1ef;             /* secondary button fill, dropdown trigger, tertiary button */
+    --background-tertiary: #eae9e6;              /* pressed / heavier emphasis */
+    --background-modal: #ffffff;                 /* modal / dialog surface — hair off-white */
+    --background-modal-hover: #f3f3f1;           /* hover/selected inside modal/popover */
     --background-popover: #ffffff;               /* popover surface (lifted by shadow only) */
-    --background-popover-hover: #f4f4f4;         /* popover item hover/selected */
-    --background-tooltip: #1a1a1a;               /* tooltip — dark pill inverted on light */
+    --background-popover-hover: #f3f3f1;         /* popover item hover/selected */
+    --background-tooltip: #2c2b28;               /* tooltip — dark pill inverted on light */
     --background-input: #ffffff;                 /* form input fill (white, border-defined) */
-    --background-chat-input: #fcfcfc;            /* chat composer (faintly recessed) */
-    --background-selected: #f2f2f2;              /* selected radio/checkbox card ("For coding" state) */
-    --background-sidebar: #f7f7f7;               /* recessed sidebar — sits BELOW white backdrop */
-    --background-sidebar-active: #e3e3e3;        /* sidebar active/hover/selected fill */
-    --background-hover: #f4f4f4;                 /* generic subtle hover */
-    --background-active: #e8e8e8;                /* generic pressed */
-    --background-disabled: #f3f3f3;
-    --background-button-tertiary: #f3f3f3;       /* ghost-tinted button fill */
-    --background-dropdown-trigger: #f3f3f3;      /* dropdown trigger fill */
-    --background-weblab: #e6e6e6;                /* legacy alias */
+    --background-chat-input: #ffffff;            /* chat composer (faintly recessed) */
+    --background-selected: #efeeec;              /* selected radio/checkbox card ("For coding" state) */
+    --background-sidebar: #f7f7f5;               /* recessed sidebar — sits BELOW white backdrop */
+    --background-sidebar-active: #efeeec;        /* sidebar active/hover/selected fill */
+    --background-hover: #f3f3f1;                 /* generic subtle hover */
+    --background-active: #eae9e6;                /* generic pressed */
+    --background-disabled: #f3f3f1;
+    --background-button-tertiary: #f1f1ef;       /* ghost-tinted button fill */
+    --background-dropdown-trigger: #f1f1ef;      /* dropdown trigger fill */
+    --background-weblab: #eae9e6;                /* legacy alias */
     --background-brand: #52b4ff;                 /* brand-tinted surface (kept lighter for light bg) */
     --background-brand-secondary: #8fceff;
     --background-toolbar-base: #ffffff;
@@ -353,18 +366,18 @@
 
     /* Status surfaces — positive=blue (brand/info), success=green, warning=amber
        soft callout tints that match their real text/icon colors. */
-    --background-positive: #e0f3ff;
-    --background-success: #e7f6ec;
-    --background-success-secondary: #c5e9cf;
-    --background-warning: #fef3e9;               /* light orange tint, mirrors warning text */
-    --background-warning-secondary: #fde0c8;
+    --background-positive: #e9f1fd;
+    --background-success: #e8f6e8;
+    --background-success-secondary: #cdebd0;
+    --background-warning: #fdf4cc;               /* light orange tint, mirrors warning text */
+    --background-warning-secondary: #f8e7a1;
 
     /* Canvas editor surfaces (light mode) — see /design-system */
-    --background-canvas: #ebebeb;                /* viewport — recessed below white chrome */
-    --background-chrome: #ffffff;                /* top bar, side panels — matches app bg */
+    --background-canvas: #efeeec;                /* viewport — recessed below white chrome */
+    --background-chrome: #fbfbfa;                /* top bar, side panels — matches app bg */
     --background-bar: #ffffff;                   /* bottom toolbar */
-    --background-bar-active: #f2f2f2;
-    --background-tab-strip: #f2f2f2;
+    --background-bar-active: #efeeec;
+    --background-tab-strip: #f1f1ef;
     --background-tab-active: #ffffff;
 
     /* Landing-page mockup illustration accents (sky / orange) */
@@ -372,25 +385,25 @@
     --accent-orange: #f97415;
 
     /* ── Foreground (text + icon hierarchy) ──────────────────────────────── */
-    --foreground: #0d0d0d;                       /* primary ink — near-black, softer than #000 */
-    --foreground-primary: #0d0d0d;
-    --foreground-secondary: #5c5c5c;             /* body copy, descriptions */
-    --foreground-tertiary: #939393;              /* section labels, captions, meta text */
-    --foreground-quadranary: #b0b0b0;            /* very dim (legacy slot) */
-    --foreground-placeholder: #a8a8a8;           /* input placeholders */
-    --foreground-disabled: #c8c8c8;
-    --foreground-hover: #0d0d0d;
-    --foreground-active: #0d0d0d;
+    --foreground: #2c2b28;                       /* primary ink — near-black, softer than #000 */
+    --foreground-primary: #2c2b28;
+    --foreground-secondary: #5f5e5a;             /* body copy, descriptions */
+    --foreground-tertiary: #8f8e8a;              /* section labels, captions, meta text */
+    --foreground-quadranary: #b4b3ae;            /* very dim (legacy slot) */
+    --foreground-placeholder: #a3a29d;           /* input placeholders */
+    --foreground-disabled: #c9c8c3;
+    --foreground-hover: #2c2b28;
+    --foreground-active: #2c2b28;
     --foreground-tooltip: #ffffff;               /* white on dark tooltip */
-    --foreground-brand: #0169cc;                 /* Codex signature blue — links, toggles, active states */
-    --foreground-weblab: #333333;                /* legacy alias */
+    --foreground-brand: #0070eb;                 /* Codex signature blue — links, toggles, active states */
+    --foreground-weblab: #3d3c38;                /* legacy alias */
 
     /* Status / diff foreground (REAL colors, no blue aliasing) */
-    --foreground-positive: #0b953f;
-    --foreground-success: #0b953f;               /* added / ok */
-    --foreground-warning: #c2410c;               /* attention / modified */
-    --foreground-diff-added: #0b953f;
-    --foreground-diff-removed: #b82e21;
+    --foreground-positive: #1e802c;
+    --foreground-success: #1e802c;               /* added / ok */
+    --foreground-warning: #c18100;               /* attention / modified */
+    --foreground-diff-added: #1e802c;
+    --foreground-diff-removed: #b3261e;
     --foreground-skill: #6e2bd0;                 /* purple accent — skill tags, keywords */
 
     /* Code highlight (syntax-style accents in chat / diffs / inline code) */
@@ -398,57 +411,57 @@
     --foreground-code-purple: #6e2bd0;           /* keywords, types */
 
     /* ── Primary / Secondary / Card / Popover / Modal ────────────────────── */
-    --primary: #0d0d0d;                          /* primary button fill (near-black) */
+    --primary: #2c2b28;                          /* primary button fill (near-black) */
     --primary-foreground: #ffffff;
 
-    --secondary: #f3f3f3;                        /* secondary button fill (= bg-secondary) */
-    --secondary-foreground: #0d0d0d;
+    --secondary: #f1f1ef;                        /* secondary button fill (= bg-secondary) */
+    --secondary-foreground: #2c2b28;
 
-    --destructive: #c23730;                      /* real red */
+    --destructive: #dc2626;                      /* real red */
     --destructive-foreground: #ffffff;
 
     --card: #ffffff;                             /* card surface (white, lifted by border + shadow) */
-    --card-foreground: #0d0d0d;
+    --card-foreground: #2c2b28;
 
     --popover: #ffffff;                          /* popover surface (white) */
-    --popover-foreground: #0d0d0d;
+    --popover-foreground: #2c2b28;
 
-    --modal: #fcfcfc;                            /* modal/dialog surface */
-    --modal-foreground: #0d0d0d;
+    --modal: #ffffff;                            /* modal/dialog surface */
+    --modal-foreground: #2c2b28;
 
     /* ── Icons (button + dropdown glyphs) ────────────────────────────────── */
-    --icon: #5c5c5c;                             /* default icon tint */
-    --icon-hover: #0d0d0d;
-    --icon-active: #0d0d0d;
-    --icon-disabled: #a8a8a8;
+    --icon: #86857f;                             /* default icon tint */
+    --icon-hover: #2c2b28;
+    --icon-active: #2c2b28;
+    --icon-disabled: #c9c8c3;
 
     /* ── Borders ─────────────────────────────────────────────────────────── */
-    --border: #e4e4e4;                           /* default visible hairline */
-    --border-card: #eaeaea;                      /* card outline (soft) */
-    --border-input: #e0e0e0;                     /* input outline (slightly stronger) */
-    --border-search: #e6e6e6;                    /* search outline */
-    --border-secondary: #ededed;                 /* secondary button + faint list dividers */
-    --border-popover: #e6e6e6;                   /* popover edge */
-    --border-hover: #d6d6d6;
-    --border-active: #c8c8c8;
-    --border-success: #0b953f;
-    --border-warning: #c2410c;
+    --border: #e9e8e5;                           /* default visible hairline */
+    --border-card: #e9e8e5;                      /* card outline (soft) */
+    --border-input: #e9e8e5;                     /* input outline (slightly stronger) */
+    --border-search: #e9e8e5;                    /* search outline */
+    --border-secondary: #e9e8e5;                 /* secondary button + faint list dividers */
+    --border-popover: #e9e8e5;                   /* popover edge */
+    --border-hover: #dcdbd7;
+    --border-active: #cfcec9;
+    --border-success: #1e802c;
+    --border-warning: #c18100;
 
     /* Editor chrome borders */
-    --border-canvas: #e0e0e0;
-    --border-bar: #f0f0f0;
-    --border-tab-active: #e0e0e0;
-    --border-tab-divider: #dbdbdb;
+    --border-canvas: #e9e8e5;
+    --border-bar: #e9e8e5;
+    --border-tab-active: #e9e8e5;
+    --border-tab-divider: #e9e8e5;
 
     /* ── shadcn surface contracts (muted / accent / input / ring) ────────── */
-    --muted: #f3f3f3;
-    --muted-foreground: #5c5c5c;                 /* matches --foreground-secondary */
-    --accent: #f4f4f4;                           /* hover inside menus/dropdowns */
-    --accent-foreground: #0d0d0d;
+    --muted: #efeeec;
+    --muted-foreground: #8f8e8a;                 /* matches --foreground-secondary */
+    --accent: #efeeec;                           /* hover inside menus/dropdowns */
+    --accent-foreground: #2c2b28;
     --input: #ffffff;                            /* form input fill */
-    --ring: #0169cc;                             /* focus ring uses brand accent (was gray) */
+    --ring: #2c2b28;                             /* focus ring uses brand accent (was gray) */
 
-    --radius: 1rem;
+    --radius: 0.75rem;
 
     /* Color Tokens */
     --color-amber-default: #8fceff; /* #8fceff */
@@ -560,33 +573,33 @@
 
     --font-size-title2: 1.5rem;
     --font-leading-title2: normal;
-    --font-weight-title2: var(--font-weight-medium);
+    --font-weight-title2: var(--font-weight-semibold);
     --font-tracking-title2: -0.015em;
 
     --font-size-title3: 1.25rem;
     --font-leading-title3: normal;
-    --font-weight-title3: var(--font-weight-medium);
+    --font-weight-title3: var(--font-weight-semibold);
     --font-tracking-title3: -0.01em;
 
     --font-size-large-plus: 1rem;
     --font-leading-large-plus: 1.4rem;
     --font-weight-large-plus: var(--font-weight-medium);
-    --font-tracking-large-plus: 0.02rem;
+    --font-tracking-large-plus: -0.005rem;
 
     --font-size-large: 1rem;
     --font-leading-large: 1.4rem;
     --font-weight-large: var(--font-weight-normal);
-    --font-tracking-large: 0.02rem;
+    --font-tracking-large: -0.005rem;
 
-    --font-size-regular-plus: 0.9375rem;
-    --font-leading-regular-plus: 1.4rem;
+    --font-size-regular-plus: 0.875rem;
+    --font-leading-regular-plus: 1.25rem;
     --font-weight-regular-plus: var(--font-weight-medium);
-    --font-tracking-regular-plus: 0.02rem;
+    --font-tracking-regular-plus: 0rem;
 
-    --font-size-regular: 0.9375rem;
-    --font-leading-regular: 1.4rem;
-    --font-weight-regular: var(--font-weight-light);
-    --font-tracking-regular: 0.02rem;
+    --font-size-regular: 0.875rem;
+    --font-leading-regular: 1.25rem;
+    --font-weight-regular: var(--font-weight-normal);
+    --font-tracking-regular: 0rem;
 
     --font-size-small-plus: 0.8125rem;
     --font-leading-small-plus: 1.3rem;
@@ -595,7 +608,7 @@
 
     --font-size-small: 0.8125rem;
     --font-leading-small: 1.3rem;
-    --font-weight-small: var(--font-weight-light);
+    --font-weight-small: var(--font-weight-normal);
     --font-tracking-small: 0rem;
 
     --font-size-mini-plus: 0.75rem;
@@ -618,14 +631,14 @@
     --font-weight-micro: var(--font-weight-normal);
     --font-tracking-micro: 0.005rem;
     /* Sidebar (recessed below white backdrop — Codex pattern) */
-    --sidebar: #f7f7f7;                          /* matches --background-sidebar */
-    --sidebar-foreground: #0d0d0d;
-    --sidebar-primary: #0169cc;                  /* brand accent */
+    --sidebar: #f7f7f5;                          /* matches --background-sidebar */
+    --sidebar-foreground: #2c2b28;
+    --sidebar-primary: #0070eb;                  /* brand accent */
     --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #e3e3e3;                   /* active/hover/selected (matches --background-sidebar-active) */
-    --sidebar-accent-foreground: #0d0d0d;
-    --sidebar-border: #ededed;                   /* matches --border-secondary */
-    --sidebar-ring: #0169cc;                     /* brand accent */
+    --sidebar-accent: #efeeec;                   /* active/hover/selected (matches --background-sidebar-active) */
+    --sidebar-accent-foreground: #2c2b28;
+    --sidebar-border: #e9e8e5;                   /* matches --border-secondary */
+    --sidebar-ring: #2c2b28;                     /* brand accent */
 }
 
 .dark {
@@ -648,7 +661,10 @@
     --np-secondary-icon-shape: #F7EDFF; /* purple-100*/
 
     /* ──────────────────────────────────────────────────────────────────────────
-     * DARK THEME — Codex-aligned (2026-05-23)
+     * DARK THEME — 8pixel app look (2026-12-01): page #141414, cards
+     * #1c1c1c, lines #262626, never navy. Notes below are from the earlier pass.
+     *
+     * (history) DARK THEME — Codex-aligned (2026-05-23)
      *
      * Surface depth ladder (lowest → highest):
      *   sidebar (#161616, recessed)
@@ -674,29 +690,29 @@
      * ────────────────────────────────────────────────────────────────────────── */
 
     /* ── Background surfaces ─────────────────────────────────────────────── */
-    --background: #181818;                       /* app backdrop */
-    --background-primary: #1d1d1d;               /* card surface, raised 1 step */
-    --background-secondary: #222222;             /* secondary button fill, sidebar-active */
-    --background-tertiary: #2a2a2a;              /* pressed / heavier emphasis */
-    --background-modal: #212121;                 /* modal / dialog surface */
-    --background-modal-hover: #2e2e2e;           /* hover/selected inside modal/popover */
-    --background-popover: #222222;               /* popover surface (matches secondary) */
-    --background-popover-hover: #2e2e2e;         /* popover item hover/selected */
-    --background-tooltip: #3f3f3f;               /* keyboard shortcut tooltip pill */
+    --background: #141414;                       /* app backdrop */
+    --background-primary: #1c1c1c;               /* card surface, raised 1 step */
+    --background-secondary: #262626;             /* secondary button fill, sidebar-active */
+    --background-tertiary: #2e2e2e;              /* pressed / heavier emphasis */
+    --background-modal: #1c1c1c;                 /* modal / dialog surface */
+    --background-modal-hover: #262626;           /* hover/selected inside modal/popover */
+    --background-popover: #1f1f1f;               /* popover surface (matches secondary) */
+    --background-popover-hover: #2a2a2a;         /* popover item hover/selected */
+    --background-tooltip: #2e2e2e;               /* keyboard shortcut tooltip pill */
     --background-input: #1c1c1c;                 /* form input fill */
-    --background-chat-input: #232323;            /* chat composer (no border) */
-    --background-selected: #242424;              /* selected radio/checkbox card */
-    --background-sidebar: #161616;               /* recessed sidebar */
-    --background-sidebar-active: #222222;        /* sidebar active/hover/selected */
-    --background-hover: #232323;                 /* generic subtle hover */
+    --background-chat-input: #202020;            /* chat composer (no border) */
+    --background-selected: #262626;              /* selected radio/checkbox card */
+    --background-sidebar: #111111;               /* recessed sidebar */
+    --background-sidebar-active: #262626;        /* sidebar active/hover/selected */
+    --background-hover: #202020;                 /* generic subtle hover */
     --background-active: #2a2a2a;                /* generic pressed */
-    --background-disabled: #1f1f1f;
-    --background-button-tertiary: #1f1f1f;       /* ghost-tinted button fill */
-    --background-dropdown-trigger: #1f1f1f;      /* dropdown trigger fill */
-    --background-weblab: #1f1f1f;                /* legacy alias */
+    --background-disabled: #1c1c1c;
+    --background-button-tertiary: #202020;       /* ghost-tinted button fill */
+    --background-dropdown-trigger: #202020;      /* dropdown trigger fill */
+    --background-weblab: #202020;                /* legacy alias */
     --background-brand: #00518f;                 /* brand-colored surface (deep blue) */
     --background-brand-secondary: #007fe0;
-    --background-toolbar-base: rgb(0 0 0 / 0.85);
+    --background-toolbar-base: #1c1c1c;
 
     /* Diff surfaces (visual highlight blocks) */
     --background-diff-added: #193323;
@@ -704,22 +720,22 @@
 
     /* Status surfaces — positive stays blue (brand drag/info); success is green
        and warning amber so their tints match their green/orange text+icons. */
-    --background-positive: #002c52;
-    --background-success: #15321f;
-    --background-success-secondary: #1d4a2d;
-    --background-warning: #3a2a12;               /* dark amber tint, mirrors warning text (was blue #002847) */
-    --background-warning-secondary: #4d3818;
+    --background-positive: #00142b;
+    --background-success: #002311;
+    --background-success-secondary: #0b3a21;
+    --background-warning: #250e00;               /* dark amber tint, mirrors warning text (was blue #002847) */
+    --background-warning-secondary: #3a2208;
 
     /* Canvas editor surfaces (dark mode).
        Chrome + bar share the main app backdrop so the editor reads as a single
        app surface; canvas drops one step BELOW the chrome so the iframe viewport
        feels recessed (like a paper sheet sunk into a desk). Tab-strip + tab-active
        use secondary + accent for a clear elevated tab system. See /design-system. */
-    --background-canvas: #141414;                /* viewport — recessed below chrome */
-    --background-chrome: #181818;                /* top bar, side panels — matches app bg */
-    --background-bar: #181818;                   /* bottom toolbar — matches app bg */
+    --background-canvas: #0e0e0e;                /* viewport — recessed below chrome */
+    --background-chrome: #141414;                /* top bar, side panels — matches app bg */
+    --background-bar: #1c1c1c;                   /* bottom toolbar — matches app bg */
     --background-bar-active: #2a2a2a;            /* pressed toolbar button — matches tertiary */
-    --background-tab-strip: #222222;             /* tab list container — matches secondary */
+    --background-tab-strip: #202020;             /* tab list container — matches secondary */
     --background-tab-active: #2e2e2e;            /* active tab fill — matches accent */
 
     /* Landing-page mockup illustration accents (sky / orange) */
@@ -727,25 +743,25 @@
     --accent-orange: #fa8938;
 
     /* ── Foreground (text + icon hierarchy) ──────────────────────────────── */
-    --foreground: #ffffff;                       /* primary ink — pure white */
-    --foreground-primary: #ffffff;
-    --foreground-secondary: #b2b2b2;             /* body copy, descriptions */
-    --foreground-tertiary: #717171;              /* captions, helper text */
-    --foreground-quadranary: #616161;            /* very dim (legacy) */
-    --foreground-placeholder: #4d4d4d;           /* input/textarea placeholders */
-    --foreground-disabled: #1f1f1f;
+    --foreground: #f5f5f5;                       /* primary ink — pure white */
+    --foreground-primary: #f5f5f5;
+    --foreground-secondary: #c8c8c8;             /* body copy, descriptions */
+    --foreground-tertiary: #8c8c8c;              /* captions, helper text */
+    --foreground-quadranary: #6b6b6b;            /* very dim (legacy) */
+    --foreground-placeholder: #6b6b6b;           /* input/textarea placeholders */
+    --foreground-disabled: #4a4a4a;
     --foreground-hover: #ffffff;
     --foreground-active: #ffffff;
-    --foreground-tooltip: #d6d6d6;               /* shortcut tooltip text */
-    --foreground-brand: #458ef7;                 /* primary accent (Codex blue) */
+    --foreground-tooltip: #f5f5f5;               /* shortcut tooltip text */
+    --foreground-brand: #4fa0f0;                 /* primary accent (Codex blue) */
     --foreground-weblab: #ababab;                /* legacy alias */
 
     /* Status / diff foreground (REAL colors, no blue aliasing) */
-    --foreground-positive: #6fc57e;
-    --foreground-success: #6fc57e;               /* added / ok */
-    --foreground-warning: #ec8c55;               /* attention / modified */
-    --foreground-diff-added: #6fc57e;
-    --foreground-diff-removed: #e35446;
+    --foreground-positive: #40ae83;
+    --foreground-success: #40ae83;               /* added / ok */
+    --foreground-warning: #d9a23a;               /* attention / modified */
+    --foreground-diff-added: #40ae83;
+    --foreground-diff-removed: #d4726a;
     --foreground-skill: #ad7bf9;
 
     /* Code highlight (syntax-style accents in chat / diffs / inline code) */
@@ -753,65 +769,65 @@
     --foreground-code-purple: #bc69ff;
 
     /* ── Primary / Secondary / Card / Popover / Modal ────────────────────── */
-    --primary: #ffffff;                          /* primary button fill */
-    --primary-foreground: #181818;
+    --primary: #f5f5f5;                          /* primary button fill */
+    --primary-foreground: #141414;
 
-    --secondary: #222222;                        /* secondary button fill */
-    --secondary-foreground: #ffffff;
+    --secondary: #262626;                        /* secondary button fill */
+    --secondary-foreground: #f5f5f5;
 
-    --destructive: #e35446;                      /* real red — bright in dark mode */
+    --destructive: #d4302d;                      /* real red — bright in dark mode */
     --destructive-foreground: #ffffff;
 
-    --card: #1d1d1d;                             /* card surface */
-    --card-foreground: #ffffff;
+    --card: #1c1c1c;                             /* card surface */
+    --card-foreground: #f5f5f5;
 
-    --popover: #222222;                          /* popover surface */
-    --popover-foreground: #ffffff;
+    --popover: #1f1f1f;                          /* popover surface */
+    --popover-foreground: #f5f5f5;
 
-    --modal: #212121;                            /* modal/dialog surface */
-    --modal-foreground: #ffffff;
+    --modal: #1c1c1c;                            /* modal/dialog surface */
+    --modal-foreground: #f5f5f5;
 
     /* ── Icons (button + dropdown glyphs) ────────────────────────────────── */
-    --icon: #7f7f7f;                             /* default icon tint */
+    --icon: #acacac;                             /* default icon tint */
     --icon-hover: #ffffff;
     --icon-active: #ffffff;
-    --icon-disabled: #4d4d4d;
+    --icon-disabled: #4a4a4a;
 
     /* ── Borders ─────────────────────────────────────────────────────────── */
-    --border: #232323;                           /* subtle separator (most common) */
-    --border-card: #282828;                      /* card outline (slightly stronger) */
-    --border-input: #1c1c1c;                     /* input outline (matches fill) */
-    --border-search: #242424;                    /* search input outline */
-    --border-secondary: #2c2c2c;                 /* secondary button outline */
-    --border-popover: #2d2d2d;                   /* popover outline */
+    --border: #262626;                           /* subtle separator (most common) */
+    --border-card: #262626;                      /* card outline (slightly stronger) */
+    --border-input: #2e2e2e;                     /* input outline (matches fill) */
+    --border-search: #2e2e2e;                    /* search input outline */
+    --border-secondary: #2e2e2e;                 /* secondary button outline */
+    --border-popover: #2e2e2e;                   /* popover outline */
     --border-hover: #3a3a3a;
-    --border-active: #3a3a3a;
-    --border-success: #6fc57e;
-    --border-warning: #ec8c55;
+    --border-active: #444444;
+    --border-success: #40ae83;
+    --border-warning: #d9a23a;
 
     /* Editor chrome borders — aligned with main border ladder */
-    --border-canvas: #232323;                    /* 1px frame around canvas — matches --border */
-    --border-bar: #232323;                       /* bottom toolbar border — matches --border */
-    --border-tab-active: #2d2d2d;                /* active tab border — matches --border-popover */
-    --border-tab-divider: #232323;               /* tab strip divider — matches --border */
+    --border-canvas: #262626;                    /* 1px frame around canvas — matches --border */
+    --border-bar: #262626;                       /* bottom toolbar border — matches --border */
+    --border-tab-active: #2e2e2e;                /* active tab border — matches --border-popover */
+    --border-tab-divider: #262626;               /* tab strip divider — matches --border */
 
     /* ── shadcn surface contracts (muted / accent / input / ring) ────────── */
-    --muted: #1f1f1f;                            /* tertiary button bg, dropdown trigger */
-    --muted-foreground: #b2b2b2;                 /* matches --foreground-secondary */
-    --accent: #353535;                           /* hover inside menus/dropdowns/popovers */
+    --muted: #262626;                            /* tertiary button bg, dropdown trigger */
+    --muted-foreground: #ababab;                 /* matches --foreground-secondary */
+    --accent: #2e2e2e;                           /* hover inside menus/dropdowns/popovers */
     --accent-foreground: #ffffff;
     --input: #1c1c1c;                            /* form input fill */
-    --ring: #458ef7;                             /* focus ring uses brand accent */
+    --ring: #e8e8e8;                             /* focus ring uses brand accent */
 
     /* ── Sidebar (recessed surface, 1 step below app bg) ─────────────────── */
-    --sidebar: #161616;                          /* main sidebar bg */
-    --sidebar-foreground: #ffffff;
-    --sidebar-primary: #458ef7;                  /* brand accent */
+    --sidebar: #111111;                          /* main sidebar bg */
+    --sidebar-foreground: #dddddd;
+    --sidebar-primary: #1b75db;                  /* brand accent */
     --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #222222;                   /* active/hover/selected fill */
+    --sidebar-accent: #262626;                   /* active/hover/selected fill */
     --sidebar-accent-foreground: #ffffff;
-    --sidebar-border: #232323;                   /* subtle separator */
-    --sidebar-ring: #458ef7;
+    --sidebar-border: #262626;                   /* subtle separator */
+    --sidebar-ring: #e8e8e8;
 }
 
 @layer base {
@@ -819,7 +835,8 @@
         @apply border-border;
     }
     html {
-        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-family: var(--font-inter, 'Inter'), system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-feature-settings: 'cv11', 'ss01';
     }
     body {
         @apply bg-background text-foreground;
@@ -932,10 +949,11 @@
     --color-accent-sky: var(--accent-sky);
     --color-accent-orange: var(--accent-orange);
 
-    /* Radius scale — anchored to --radius (1rem) */
+    /* Radius scale — anchored to --radius (0.75rem). Controls: 28px tall → 8px
+       (sm), 32px → 10px (md), 36px → 12px (lg). Overlays use xl/2xl. */
     --radius-xs: 0.25rem;
     --radius-sm: 0.5rem;
-    --radius-md: 0.75rem;
+    --radius-md: 0.625rem;
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) + 0.25rem);
     --radius-2xl: calc(var(--radius) + 0.5rem);
@@ -956,8 +974,8 @@
     --motion-slower: 500ms;
     --motion-slowest: 700ms;
 
-    --motion-standard: cubic-bezier(0.4, 0, 0.2, 1);
-    --motion-entrance: cubic-bezier(0, 0, 0.2, 1);
+    --motion-standard: cubic-bezier(0.16, 1, 0.3, 1);
+    --motion-entrance: cubic-bezier(0.16, 1, 0.3, 1);
     --motion-exit: cubic-bezier(0.4, 0, 1, 1);
     --motion-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 

@@ -56,7 +56,7 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
         <TabsPrimitive.List
             data-slot="tabs-list"
             className={cn(
-                'bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-md p-[3px]',
+                'bg-background-secondary text-muted-foreground inline-flex h-8 w-fit items-center justify-center rounded-md p-[3px]',
                 className,
             )}
             {...props}
@@ -79,7 +79,7 @@ function TabsTrigger({
             data-slot="tabs-trigger"
             value={value}
             className={cn(
-                "data-[state=active]:text-foreground text-foreground/70 hover:text-foreground text-small relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-sm border border-transparent px-2 py-1 font-medium whitespace-nowrap transition-colors duration-150 outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+                "data-[state=active]:text-foreground text-foreground-secondary hover:text-foreground text-small relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-sm border border-transparent px-2 py-1 font-medium whitespace-nowrap transition-colors duration-150 outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
                 className,
             )}
             {...props}
@@ -91,7 +91,7 @@ function TabsTrigger({
             {isActive && ctx && (
                 <motion.span
                     layoutId={ctx.layoutId}
-                    className="bg-background dark:bg-background-tertiary absolute inset-0 z-0 rounded-sm shadow-sm"
+                    className="bg-background-primary dark:bg-background-tertiary absolute inset-0 z-0 rounded-[7px] shadow-[0_1px_2px_rgb(0_0_0/0.06)]"
                     transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                 />
             )}

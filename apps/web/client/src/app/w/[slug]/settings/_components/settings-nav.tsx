@@ -27,7 +27,7 @@ export function SettingsNav({ slug, canUpdate, canManageMembers, canInvite }: Se
     ];
 
     return (
-        <nav className="flex w-44 shrink-0 flex-col gap-0.5">
+        <nav className="-mx-4 flex shrink-0 gap-1 overflow-x-auto px-4 md:mx-0 md:w-44 md:flex-col md:gap-0.5 md:overflow-visible md:px-0">
             {items
                 .filter((i) => i.visible)
                 .map((item) => {
@@ -38,10 +38,10 @@ export function SettingsNav({ slug, canUpdate, canManageMembers, canInvite }: Se
                             href={item.href}
                             aria-current={active ? 'page' : undefined}
                             className={cn(
-                                'rounded-md px-3 py-1.5 text-sm transition-colors',
+                                'flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm whitespace-nowrap transition-colors duration-150',
                                 active
-                                    ? 'bg-background-secondary text-foreground'
-                                    : 'text-foreground-secondary hover:text-foreground hover:bg-background-secondary/60',
+                                    ? 'bg-background-sidebar-active text-foreground font-medium'
+                                    : 'text-foreground-secondary hover:text-foreground hover:bg-background-hover',
                             )}
                         >
                             {item.label}
@@ -49,7 +49,9 @@ export function SettingsNav({ slug, canUpdate, canManageMembers, canInvite }: Se
                     );
                 })}
             {!canUpdate && (
-                <p className="text-foreground-tertiary mt-4 px-3 text-xs">View-only access</p>
+                <p className="text-foreground-tertiary flex h-8 shrink-0 items-center px-2.5 text-xs md:mt-4">
+                    View-only access
+                </p>
             )}
         </nav>
     );

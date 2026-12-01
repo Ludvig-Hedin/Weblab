@@ -427,13 +427,13 @@ function Shell() {
         <div className="bg-background flex min-h-screen">
             <DesignSidebar groups={NAV_ITEMS} activeId={activeSection} onJump={scrollTo} />
 
-            <main className="min-w-0 flex-1">
+            <main className="min-w-0 flex-1 overflow-x-clip">
                 <div className="mx-auto max-w-6xl px-6 py-10 pt-14 lg:pt-10">
                     <div className="mb-16">
                         <div className="mb-3 flex items-center gap-3">
                             <BrandWordmark className="h-6" />
                             {totalEdited > 0 && (
-                                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-tiny font-medium text-amber-400">
+                                <span className="text-tiny rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-400">
                                     {totalEdited} custom
                                 </span>
                             )}

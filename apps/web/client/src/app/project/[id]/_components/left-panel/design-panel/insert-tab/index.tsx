@@ -427,7 +427,7 @@ const PresetCard = ({ preset, isArmed, onDragStart, onClick }: PresetCardProps) 
             }}
             disabled={disabled}
             className={cn(
-                'group bg-background-tab-strip/60 hover:bg-background-tab-active border-border/60 hover:border-border relative flex aspect-square flex-col items-center justify-center gap-1.5 rounded-md border p-2 transition-colors',
+                'group bg-background-secondary hover:bg-background-tertiary relative flex aspect-square flex-col items-center justify-center gap-1.5 rounded-md border border-transparent p-2 transition-colors',
                 disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                 isArmed &&
                     'border-foreground-brand bg-foreground-brand/10 ring-foreground-brand/20 hover:bg-foreground-brand/15 ring-2 ring-offset-0',
@@ -453,11 +453,11 @@ const PresetCard = ({ preset, isArmed, onDragStart, onClick }: PresetCardProps) 
             <TooltipContent side="right" hideArrow>
                 <span className="block font-medium">{preset.label}</span>
                 {preset.description && (
-                    <span className="text-muted-foreground block text-tiny">
+                    <span className="text-muted-foreground text-tiny block">
                         {preset.description}
                     </span>
                 )}
-                <span className="text-muted-foreground mt-0.5 block text-tiny">
+                <span className="text-muted-foreground text-tiny mt-0.5 block">
                     {disabled
                         ? 'Coming soon'
                         : isArmed
@@ -513,7 +513,7 @@ const BlockCard = ({
                 onClick(block);
             }}
             className={cn(
-                'group bg-background-tab-strip/60 hover:bg-background-tab-active border-border/60 hover:border-border relative flex flex-col gap-2 overflow-hidden rounded-md border p-2 text-left transition-colors',
+                'group bg-background-secondary hover:bg-background-tertiary relative flex flex-col gap-2 overflow-hidden rounded-md border border-transparent p-2 text-left transition-colors',
                 disabled ? 'cursor-help opacity-60' : 'cursor-pointer',
                 isArmed &&
                     'border-foreground-brand bg-foreground-brand/10 ring-foreground-brand/20 hover:bg-foreground-brand/15 ring-2 ring-offset-0',
@@ -524,7 +524,7 @@ const BlockCard = ({
                 <span className="text-foreground-primary line-clamp-1 text-[11px] font-medium">
                     {block.label}
                 </span>
-                <span className="text-muted-foreground line-clamp-1 text-tiny">
+                <span className="text-muted-foreground text-tiny line-clamp-1">
                     {block.description}
                 </span>
             </div>
@@ -541,8 +541,8 @@ const BlockCard = ({
             <TooltipTrigger asChild>{card}</TooltipTrigger>
             <TooltipContent side="right" hideArrow>
                 <span className="block font-medium">{block.label}</span>
-                <span className="text-muted-foreground block text-tiny">{block.description}</span>
-                <span className="text-muted-foreground mt-0.5 block text-tiny">
+                <span className="text-muted-foreground text-tiny block">{block.description}</span>
+                <span className="text-muted-foreground text-tiny mt-0.5 block">
                     {disabled
                         ? 'Click to see install command'
                         : isArmed
