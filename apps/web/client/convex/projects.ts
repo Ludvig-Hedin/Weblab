@@ -1079,6 +1079,19 @@ export const _requireProjectUpdateCap = internalQuery({
 });
 
 /**
+ * Action-side authorization helper: throws FORBIDDEN unless the caller can
+ * view the supplied project (any member role). Used by read-only actions such
+ * as `checkSandboxLiveness`.
+ */
+export const _requireProjectViewCap = internalQuery({
+    args: { projectId: v.id('projects') },
+    handler: async (ctx, { projectId }) => {
+        await requireCap(ctx, 'project.view', { projectId });
+        return null;
+    },
+});
+
+/**
  * Internal helper for actions to look up the personal workspace for a user.
  */
 export const _resolvePersonalWorkspaceForAction = internalMutation({

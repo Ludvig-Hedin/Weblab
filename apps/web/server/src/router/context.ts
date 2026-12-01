@@ -21,6 +21,9 @@ import type { CreateFastifyContextOptions } from '@trpc/server/adapters/fastify'
 
 const LOCAL_ENV_KEYS = new Set([
     'CLERK_JWT_ISSUER_DOMAIN',
+    'CONVEX_URL',
+    'CONVEX_SITE_URL',
+    'WEBLAB_SANDBOX_SERVER_SECRET',
     'VERCEL_TEAM_ID',
     'VERCEL_PROJECT_ID',
     'VERCEL_TOKEN',

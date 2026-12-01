@@ -211,6 +211,18 @@ export async function getCapabilities(
 ): Promise<Capability[]> {
     const user = await getOptionalUser(ctx);
     if (!user) return [];
+    return getCapabilitiesForUser(ctx, user, scope);
+}
+
+/**
+ * Capabilities of an already-resolved user (e.g. one a trusted server
+ * verified from a Clerk token). Missing project/workspace gives `[]`.
+ */
+export async function getCapabilitiesForUser(
+    ctx: QueryCtx | MutationCtx,
+    user: Doc<'users'>,
+    scope: ScopeArgs,
+): Promise<Capability[]> {
     let c: CapContext;
     try {
         c = await resolveScope(ctx, user, scope);

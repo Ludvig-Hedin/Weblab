@@ -316,7 +316,10 @@ export default defineSchema({
         .index('by_project_name', ['projectId', 'name'])
         // App-level partial unique on (projectId) WHERE isDefault=true.
         // Mutations must demote any existing default before promoting another.
-        .index('by_project_default', ['projectId', 'isDefault']),
+        .index('by_project_default', ['projectId', 'isDefault'])
+        // Sandbox → branch lookup for the sandbox server's access check
+        // (sandboxAccess.authorize).
+        .index('by_sandbox', ['sandboxId']),
 
     projectSettings: defineTable({
         projectId: v.id('projects'),

@@ -1,0 +1,71 @@
+import type { Capability } from './auth';
+
+/**
+ * Who may use a cloud project's sandbox through the editor's sandbox server
+ * (`apps/web/server`, file and command calls keyed by sandbox id).
+ *
+ * The roles are the existing project/workspace capability matrix
+ * (`lib/auth.ts`): reading files needs `project.view`, anything that changes
+ * the sandbox (write, delete, mkdir, commands, dev-server setup) needs
+ * `project.update`. Owners, admins, managers and editors can save; reviewers
+ * and viewers can open but not save; non-members get nothing.
+ */
+export type SandboxAccess = 'read' | 'write';
+
+export const SANDBOX_ACCESS_CAPABILITY: Readonly<Record<SandboxAccess, Capability>> = {
+    read: 'project.view',
+    write: 'project.update',
+};
+
+/** Vercel sandbox ids are short opaque tokens; anything else is refused early. */
+export function isPlausibleSandboxId(sandboxId: string): boolean {
+    return sandboxId.length > 0 && sandboxId.length <= 128 && /^[A-Za-z0-9_-]+$/.test(sandboxId);
+}
+
+/**
+ * Decide from the branches that claim this sandbox id and the caller's
+ * capabilities on their project. Exactly one cloud branch must claim it;
+ * an unknown id, a duplicate claim, a local branch or a missing capability
+ * all give the same answer so the caller learns nothing about other projects.
+ */
+export function sandboxAccessAllowed(input: {
+    claims: ReadonlyArray<{ runtimeType: string }>;
+    capabilities: readonly Capability[];
+    access: SandboxAccess;
+}): boolean {
+    if (input.claims.length !== 1) return false;
+    if (input.claims[0]!.runtimeType !== 'cloud') return false;
+    return input.capabilities.includes(SANDBOX_ACCESS_CAPABILITY[input.access]);
+}
+
+export interface SandboxAccessRequest {
+    clerkUserId: string;
+    sandboxId: string;
+    access: SandboxAccess;
+}
+
+/** Strict body check for the server-to-server endpoint. */
+export function readSandboxAccessRequest(body: unknown): SandboxAccessRequest | null {
+    if (!body || typeof body !== 'object') return null;
+    const { clerkUserId, sandboxId, access } = body as Record<string, unknown>;
+    if (typeof clerkUserId !== 'string' || clerkUserId.length === 0 || clerkUserId.length > 256) return null;
+    if (typeof sandboxId !== 'string' || sandboxId.length > 256) return null;
+    if (access !== 'read' && access !== 'write') return null;
+    return { clerkUserId, sandboxId, access };
+}
+
+/**
+ * Constant-time Bearer check. A missing or short secret on the deployment
+ * refuses everything (never "no secret means open").
+ */
+export function sandboxServerSecretMatches(
+    authorizationHeader: string | null,
+    expected: string | undefined,
+): boolean {
+    if (!expected || expected.length < 32) return false;
+    const provided = /^Bearer\s+(.+)$/i.exec(authorizationHeader ?? '')?.[1]?.trim() ?? '';
+    if (provided.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < expected.length; i++) diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
+    return diff === 0;
+}
