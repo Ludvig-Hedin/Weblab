@@ -13,6 +13,8 @@ import {
     IconFlexRow,
     IconGap,
     IconGrid,
+    IconGridColumns,
+    IconGridRows,
     IconMarginH,
     IconMarginV,
     IconNumberInput,
@@ -20,8 +22,19 @@ import {
     IconPadV,
     IconPerSide,
     IconPerSideDashed,
+    IconTrackSize,
+    LabeledTextInput,
     PerSidePopover,
 } from '../controls';
+import type { TrackKind } from '../hooks/grid-values';
+import {
+    computedTrackCount,
+    formatTracks,
+    parseTracks,
+    trackProperty,
+    trackValueFromClass,
+} from '../hooks/grid-values';
+import { useEffectiveClassValue } from '../hooks/use-source-scope';
 import { useStyleBatchSetter, useStyleSetter } from '../hooks/use-style-setter';
 import { useStyleValue } from '../hooks/use-style-value';
 import { Section } from './section';
@@ -45,6 +58,76 @@ function resolveFlowValue(display: string, direction: string): string {
 }
 
 const PAD_UNITS = ['px', 'rem', 'em', '%'] as const;
+const NO_UNITS: readonly string[] = [];
+
+const readColumnsClass = (utility: string) => trackValueFromClass(utility, 'columns');
+const readRowsClass = (utility: string) => trackValueFromClass(utility, 'rows');
+const PADDING_PROPS = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'] as const;
+const MARGIN_PROPS = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'] as const;
+const FLOW_PROPS = ['display', 'flex-direction'] as const;
+const GAP_PROPS = ['gap', 'row-gap', 'column-gap'] as const;
+const ALIGN_PROPS = ['justify-content', 'align-items'] as const;
+
+/**
+ * Columns or Rows of a grid: a count and the size of each track, Studio's
+ * Layout Grid vocabulary (`repeat(3, 1fr)`). A hand-written track list that is
+ * not a plain `repeat()` is shown and edited as text instead of being rewritten.
+ */
+const GridTrackRow = observer(function GridTrackRow({ kind }: { kind: TrackKind }) {
+    const t = useTranslations('editor.stylePanel');
+    const property = trackProperty(kind);
+    const computed = useStyleValue(property);
+    const setter = useStyleSetter(property);
+    const authored = useEffectiveClassValue(kind === 'rows' ? readRowsClass : readColumnsClass);
+    // The browser reports resolved pixels for a laid-out grid, so the authored
+    // class is the truth; without one (a stylesheet grid) count the tracks and
+    // assume equal `1fr` tracks.
+    const spec = authored !== null
+        ? parseTracks(authored)
+        : { count: computedTrackCount(computed.value), size: '1fr' };
+    const label = kind === 'rows' ? t('layout.rows') : t('layout.columns');
+    const glyph = kind === 'rows' ? <IconGridRows /> : <IconGridColumns />;
+
+    return (
+        <GroupShell label={label} marks={[property]} onReset={() => setter.set('')}>
+            {spec ? (
+                <div className="grid grid-cols-2 gap-1.5">
+                    <IconNumberInput
+                        glyph={glyph}
+                        value={spec.count > 0 ? String(spec.count) : ''}
+                        placeholder={t('layout.auto')}
+                        onCommit={(raw) => {
+                            const n = Number.parseInt(raw, 10);
+                            setter.set(formatTracks({ ...spec, count: Number.isNaN(n) ? 0 : Math.max(0, n) }));
+                        }}
+                        units={NO_UNITS}
+                        defaultUnit=""
+                        allowKeywords={false}
+                        hidePill
+                        aria-label={kind === 'rows' ? t('layout.numberOfRows') : t('layout.numberOfColumns')}
+                    />
+                    <LabeledTextInput
+                        glyph={<IconTrackSize />}
+                        value={spec.size}
+                        onCommit={(raw) =>
+                            setter.set(formatTracks({ count: Math.max(1, spec.count), size: raw.trim() || '1fr' }))
+                        }
+                        placeholder="1fr"
+                        aria-label={kind === 'rows' ? t('layout.rowSize') : t('layout.columnSize')}
+                    />
+                </div>
+            ) : (
+                <LabeledTextInput
+                    glyph={glyph}
+                    value={authored ?? ''}
+                    onCommit={(raw) => setter.set(raw.trim())}
+                    mono
+                    aria-label={kind === 'rows' ? t('layout.customRows') : t('layout.customColumns')}
+                />
+            )}
+        </GroupShell>
+    );
+});
 
 /**
  * Layout — v4 rewrite.
@@ -91,6 +174,7 @@ export const LayoutSection = observer(function LayoutSection() {
     // ── Derived state ─────────────────────────────────────────────────────
     const flowValue = resolveFlowValue(display.value, direction.value);
     const isFlex = display.value === 'flex' || display.value === 'inline-flex';
+    const isGrid = display.value === 'grid' || display.value === 'inline-grid';
 
     // setCount removed in v4 — section dot hidden per design brief.
 
@@ -182,7 +266,7 @@ export const LayoutSection = observer(function LayoutSection() {
         <Section id="layout" title={t('section.layout')}>
             <div className="flex flex-col gap-3 px-3 pb-3">
                 {/* 1. Flow */}
-                <GroupShell label={t('layout.flow')}>
+                <GroupShell label={t('layout.flow')} marks={FLOW_PROPS}>
                     <FlowSegment
                         value={flowValue}
                         options={FLOW_OPTIONS}
@@ -197,14 +281,14 @@ export const LayoutSection = observer(function LayoutSection() {
                         className="grid items-end gap-2"
                         style={{ gridTemplateColumns: '130px 1fr' }}
                     >
-                        <GroupShell label={t('layout.alignment')}>
+                        <GroupShell label={t('layout.alignment')} marks={ALIGN_PROPS}>
                             <AlignPad
                                 justify={justifyContent.value}
                                 align={alignItems.value}
                                 onCommit={commitAlign}
                             />
                         </GroupShell>
-                        <GroupShell label={t('layout.gap')}>
+                        <GroupShell label={t('layout.gap')} marks={GAP_PROPS}>
                             <IconNumberInput
                                 glyph={<IconGap />}
                                 value={gap.value}
@@ -218,9 +302,30 @@ export const LayoutSection = observer(function LayoutSection() {
                     </div>
                 )}
 
+                {/* 2b. Grid: columns, rows, gap */}
+                {isGrid && (
+                    <>
+                        <GridTrackRow kind="columns" />
+                        <GridTrackRow kind="rows" />
+                        <GroupShell label={t('layout.gap')} marks={GAP_PROPS}>
+                            <IconNumberInput
+                                glyph={<IconGap />}
+                                value={gap.value === 'normal' ? '' : gap.value}
+                                placeholder="0"
+                                onCommit={(v) => gapSetter.set(v)}
+                                units={PAD_UNITS}
+                                defaultUnit="px"
+                                aria-label={t('layout.gap')}
+                                mixed={gap.mixed}
+                            />
+                        </GroupShell>
+                    </>
+                )}
+
                 {/* 3. Padding */}
                 <GroupShell
                     label={t('layout.padding')}
+                    marks={PADDING_PROPS}
                     onReset={() =>
                         setMultiple([
                             { property: 'padding-top', value: '' },
@@ -269,6 +374,7 @@ export const LayoutSection = observer(function LayoutSection() {
                 {/* 4. Margin */}
                 <GroupShell
                     label={t('layout.margin')}
+                    marks={MARGIN_PROPS}
                     onReset={() =>
                         setMultiple([
                             { property: 'margin-top', value: '' },

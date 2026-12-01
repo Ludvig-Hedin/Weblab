@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 
 import { cn } from '@weblab/ui/utils';
 
+import { useSetHere } from '../hooks/use-source-scope';
 import { GROUP_LABEL_CLASSES } from './constants';
 
 export interface GroupShellProps {
@@ -26,6 +27,11 @@ export interface GroupShellProps {
      * "clear" semantic (e.g. clear all padding sides, reset W to auto).
      */
     onReset?: () => void;
+    /**
+     * CSS properties this group edits. When any of them is set for exactly
+     * the breakpoint being edited, the label shows the "set here" dot.
+     */
+    marks?: readonly string[];
 }
 
 /**
@@ -52,9 +58,24 @@ export function GroupShell({
     className,
     gap = 6,
     onReset,
+    marks,
 }: GroupShellProps) {
     const t = useTranslations('editor.stylePanel');
+    const setHere = useSetHere(marks);
     const showHead = label !== undefined || actions !== undefined;
+    const labelContent = (
+        <>
+            {setHere && (
+                <span
+                    aria-label={t('common.setHere')}
+                    title={t('common.setHere')}
+                    data-set-here=""
+                    className="bg-foreground-brand mr-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full align-middle"
+                />
+            )}
+            {label}
+        </>
+    );
     const handleLabelClick = (event: MouseEvent<HTMLButtonElement>) => {
         if (event.altKey && onReset) {
             event.preventDefault();
@@ -76,10 +97,10 @@ export function GroupShell({
                                 'hover:text-foreground-primary cursor-pointer text-left transition-colors',
                             )}
                         >
-                            {label}
+                            {labelContent}
                         </button>
                     ) : (
-                        <span className={GROUP_LABEL_CLASSES}>{label}</span>
+                        <span className={GROUP_LABEL_CLASSES}>{labelContent}</span>
                     )}
                     <div className="flex items-center gap-0.5">
                         {onReset && (

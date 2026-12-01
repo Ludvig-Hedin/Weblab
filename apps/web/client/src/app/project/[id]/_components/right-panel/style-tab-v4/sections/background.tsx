@@ -16,6 +16,8 @@ import {
     LabeledSelectInput,
     LabeledTextInput,
 } from '../controls';
+import { GradientEditor } from '../controls/gradient-editor';
+import { defaultGradient, formatGradient } from '../hooks/gradient-values';
 import { useStyleBatchSetter, useStyleSetter } from '../hooks/use-style-setter';
 import { useStyleValue } from '../hooks/use-style-value';
 import { Section } from './section';
@@ -149,8 +151,13 @@ export const BackgroundSection = observer(function BackgroundSection() {
                 { property: 'background-image', value: '' },
             ]);
         } else if (t === 'gradient') {
-            // Clear color; leave image for future gradient editor.
-            setMultiple([{ property: 'background-color', value: '' }]);
+            // Start from the current colour so the switch keeps the look
+            // close, then fade to black; a gradient already there is kept.
+            if (detectType(bgImage.value, '') === 'gradient') return;
+            setMultiple([
+                { property: 'background-color', value: '' },
+                { property: 'background-image', value: formatGradient(defaultGradient(bgColor.value)) },
+            ]);
         }
     };
 
@@ -180,7 +187,10 @@ export const BackgroundSection = observer(function BackgroundSection() {
         <Section id="background" title={t('section.background')}>
             <div className="flex flex-col gap-3 px-3 pb-3">
                 {/* Type selector */}
-                <GroupShell label={t('background.type')}>
+                <GroupShell
+                    label={t('background.type')}
+                    marks={['background-color', 'background-image']}
+                >
                     <FlowSegment
                         ariaLabel={t('background.backgroundType')}
                         value={type}
@@ -191,7 +201,7 @@ export const BackgroundSection = observer(function BackgroundSection() {
 
                 {/* Solid — color row */}
                 {type === 'solid' && (
-                    <GroupShell label={t('background.color')}>
+                    <GroupShell label={t('background.color')} marks={['background-color']}>
                         <BoundColorRow
                             property="background-color"
                             value={bgColor.value}
@@ -204,7 +214,7 @@ export const BackgroundSection = observer(function BackgroundSection() {
                 {/* Image — URL + size + repeat */}
                 {type === 'image' && (
                     <>
-                        <GroupShell label={t('background.image')}>
+                        <GroupShell label={t('background.image')} marks={['background-image']}>
                             <LabeledTextInput
                                 glyph={<IconBgImage size={14} />}
                                 value={imageUrlValue}
@@ -230,11 +240,13 @@ export const BackgroundSection = observer(function BackgroundSection() {
                     </>
                 )}
 
-                {/* Gradient — placeholder */}
+                {/* Gradient — preview, type, angle and stops */}
                 {type === 'gradient' && (
-                    <p className="text-muted-foreground text-mini px-1 py-2">
-                        {t('background.gradientComingSoon')}
-                    </p>
+                    <GradientEditor
+                        value={bgImage.value}
+                        seedColor={bgColor.value}
+                        onCommit={(css) => bgImageSetter.set(css)}
+                    />
                 )}
             </div>
         </Section>

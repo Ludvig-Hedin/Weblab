@@ -23,7 +23,9 @@ export function addTailwindToRequest(
     for (const [property, style] of Object.entries(styles)) {
         const clear = style.type === StyleChangeType.Remove || !style.value.trim();
         const previous = original[property];
-        const probe = previous?.value.trim() ? previous : { value: '0px', type: StyleChangeType.Value };
+        const probe = previous?.value.trim()
+            ? previous
+            : { value: probeValueFor(property), type: StyleChangeType.Value };
         const classes = writableClasses(request.oid, property, clear ? probe : style);
         if (!classes.length) throw new RejectedSourceEdit(`No writable Tailwind class for ${property}.`);
         if (clear) {
@@ -46,6 +48,25 @@ export function addTailwindToRequest(
         }
     }
     request.attributes.className = twMerge(request.attributes.className || '', newClasses);
+}
+
+const COLOR_PROPERTY = /color$|^fill$|^stroke$/;
+
+/**
+ * A sample value of the right type for a property, used to find the class
+ * family that writes it (to clear it, or to tell whether it is set). A length
+ * is right for most properties, but a colour probed with `0px` would find
+ * `text-[0px]` (font size) and a gradient would find a background position.
+ */
+export function probeValueFor(property: string): string {
+    if (COLOR_PROPERTY.test(property)) return '#123456';
+    if (property === 'background-image') return 'linear-gradient(90deg, #000 0%, #fff 100%)';
+    if (property === 'grid-template-columns' || property === 'grid-template-rows') return 'repeat(3, 1fr)';
+    if (property === 'grid-column' || property === 'grid-row') return 'span 2 / span 2';
+    if (property === 'display') return 'grid';
+    if (property === 'font-weight') return '600';
+    if (property === 'opacity' || property === 'flex-grow' || property === 'z-index') return '7';
+    return '0px';
 }
 
 /**
