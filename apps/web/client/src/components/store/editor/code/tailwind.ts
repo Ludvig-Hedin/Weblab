@@ -24,16 +24,62 @@ export function addTailwindToRequest(
         const clear = style.type === StyleChangeType.Remove || !style.value.trim();
         const previous = original[property];
         const probe = previous?.value.trim() ? previous : { value: '0px', type: StyleChangeType.Value };
-        const classes = getTailwindClasses(request.oid, { [property]: clear ? probe : style }).filter(Boolean);
+        const classes = writableClasses(request.oid, property, clear ? probe : style);
         if (!classes.length) throw new RejectedSourceEdit(`No writable Tailwind class for ${property}.`);
         if (clear) {
             request.classRemovals ??= [];
             request.classRemovals.push(...classes.map(probeClass => ({ prefix, probeClass })));
         } else {
+            // Rare-CSS values can be written by several class shapes (an
+            // older `rotate-12`, `touch-pan-x` next to `touch-pan-y`,
+            // `filter blur-xs` next to `[filter:…]`) that tailwind-merge
+            // keeps side by side. Remove whatever wrote the previous value
+            // first so the new class is the only one left.
+            if (RARE_CSS_PROPERTIES.has(property) || property.startsWith('--')) {
+                const before = previous?.value.trim() ? writableClasses(request.oid, property, previous) : [];
+                if (before.length) {
+                    request.classRemovals ??= [];
+                    request.classRemovals.push(...before.map(probeClass => ({ prefix, probeClass })));
+                }
+            }
             newClasses.push(...classes.map(cls => `${prefix}${cls}`));
         }
     }
     request.attributes.className = twMerge(request.attributes.className || '', newClasses);
+}
+
+/**
+ * Properties written by the style panel's rare-CSS sections (Effects,
+ * Transitions, Transforms, Cursor, Advanced, rotate/flip, text shadow,
+ * grow/overflow). When the translator has no utility for one of their
+ * values, the value is written exactly as a Tailwind arbitrary property.
+ */
+export const RARE_CSS_PROPERTIES: ReadonlySet<string> = new Set([
+    'mix-blend-mode', 'outline-style', 'outline-width', 'outline-color', 'outline-offset',
+    'box-shadow', 'filter', 'backdrop-filter',
+    'transition', 'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay',
+    'perspective', 'rotate', 'transform', 'transform-origin', 'perspective-origin', 'transform-style',
+    'backface-visibility',
+    'cursor', 'pointer-events', 'user-select', 'touch-action',
+    'text-shadow', 'float', 'clear', 'flex-grow', 'overflow',
+]);
+
+/**
+ * `[property:value]`, with spaces written as `_`. Values that already hold an
+ * underscore or a bracket are refused: Tailwind would read `_` as a space and
+ * the JSX writer cannot keep its escape.
+ */
+export function arbitraryPropertyClass(property: string, value: string): string | null {
+    const trimmed = value.trim();
+    if (!trimmed || /[[\]_]/.test(trimmed)) return null;
+    return `[${property}:${trimmed.replace(/\s+/g, '_')}]`;
+}
+
+function writableClasses(oid: string, property: string, style: StyleChange): string[] {
+    const classes = getTailwindClasses(oid, { [property]: style }).filter(Boolean);
+    if (classes.length || !RARE_CSS_PROPERTIES.has(property) || style.type === StyleChangeType.Custom) return classes;
+    const fallback = arbitraryPropertyClass(property, style.value);
+    return fallback ? [fallback] : [];
 }
 
 export function getTailwindClasses(oid: string, styles: Record<string, StyleChange>): string[] {
@@ -50,8 +96,8 @@ export function getTailwindClasses(oid: string, styles: Record<string, StyleChan
     // write them as Tailwind arbitrary properties.
     const customPropertyClasses = Object.entries(styles)
         .filter(([key, style]) => key.startsWith('--') && style.type !== StyleChangeType.Custom)
-        .map(([key, style]) => `[${key}:${style.value.trim().replace(/\s+/g, '_')}]`)
-        .filter(cls => !cls.endsWith(':]'));
+        .map(([key, style]) => arbitraryPropertyClass(key, style.value))
+        .filter((cls): cls is string => !!cls);
     const normalColors = Object.entries(styles).reduce(
         (acc, [key, style]) => {
             if (style.type !== StyleChangeType.Custom && !key.startsWith('--')) {

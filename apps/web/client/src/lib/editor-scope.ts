@@ -43,6 +43,12 @@ export const EDITOR_SCOPE = {
      * `code/advanced-css-roundtrip.test.ts` and must declare the same CSS.
      */
     advancedCss: true,
+    /**
+     * Custom properties list in Advanced. Off until the preload reads rules
+     * inside `@layer utilities`; until then a saved `[--x:…]` disappears from
+     * the list after a reload and cannot be edited or removed there.
+     */
+    customProperties: false,
     /** Grid display option. Off until the panel can edit grid tracks. */
     gridLayout: false,
     /** Gradient background type. Off until the gradient editor replaces the stub. */

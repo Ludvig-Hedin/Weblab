@@ -17,6 +17,7 @@ import {
 } from '../controls';
 import { useStyleBatchSetter, useStyleSetter } from '../hooks/use-style-setter';
 import { useStyleValue } from '../hooks/use-style-value';
+import { readFlip, toggleFlip } from '../hooks/transform-values';
 import { Section } from './section';
 
 // POSITION_OPTIONS defined inside PositionSection to use translations
@@ -79,34 +80,19 @@ export const PositionSection = observer(function PositionSection() {
 
     // ── Flip helpers ─────────────────────────────────────────────────────
 
-    const rawTransform = transform.value;
+    // The browser reports `none` or a matrix, never the authored
+    // `scaleX(-1)`, so flip state is read from the matrix and a toggle
+    // mirrors it (see hooks/transform-values.ts).
+    const flip = readFlip(transform.value);
+    const isFlippedH = flip.horizontal;
+    const isFlippedV = flip.vertical;
 
-    const isFlippedH = rawTransform.includes('scaleX(-1)');
-    const isFlippedV = rawTransform.includes('scaleY(-1)');
-
-    const handleFlipH = () => {
-        // Simple toggle: inject or remove scaleX(-1).
-        // TODO (v4.1): use @weblab/parser transform composition helper so
-        // flip composes cleanly with rotate and translate instead of
-        // overwriting them.
-        if (isFlippedH) {
-            const next = rawTransform.replace(/\s*scaleX\(-1\)/g, '').trim();
-            transformSetter.set(next || '');
-        } else {
-            const base = rawTransform.trim();
-            transformSetter.set(base ? `${base} scaleX(-1)` : 'scaleX(-1)');
-        }
+    const handleFlip = (axis: 'horizontal' | 'vertical') => {
+        const next = toggleFlip(transform.value, axis);
+        if (next !== null) transformSetter.set(next);
     };
-
-    const handleFlipV = () => {
-        if (isFlippedV) {
-            const next = rawTransform.replace(/\s*scaleY\(-1\)/g, '').trim();
-            transformSetter.set(next || '');
-        } else {
-            const base = rawTransform.trim();
-            transformSetter.set(base ? `${base} scaleY(-1)` : 'scaleY(-1)');
-        }
-    };
+    const handleFlipH = () => handleFlip('horizontal');
+    const handleFlipV = () => handleFlip('vertical');
 
     // ── Rotate helper ────────────────────────────────────────────────────
 

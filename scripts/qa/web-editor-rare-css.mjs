@@ -13,7 +13,7 @@
  * DEV ONLY: `+clerk_test` emails verify with OTP 424242 on pk_test keys.
  * PROJECT_DIR must be a throwaway site; the editor writes to a private copy.
  */
-import { _electron as electron } from 'playwright';
+import { _electron as electron, chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -54,19 +54,39 @@ const app = await electron.launch({
     args: ['--no-sandbox', desktopDir],
     env: { ...process.env, NEXT_PUBLIC_SITE_URL: BASE_URL },
     timeout: 90_000,
-    recordVideo: { dir: path.join(OUT_DIR, `video-${tag}`), size: { width: WIDTH, height: HEIGHT } },
+    ...(process.env.RECORD === '1'
+        ? { recordVideo: { dir: path.join(OUT_DIR, `video-${tag}`), size: { width: WIDTH, height: HEIGHT } } }
+        : {}),
 });
 await app.evaluate(({ dialog, nativeTheme }, { dir, theme }) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
     nativeTheme.themeSource = theme;
 }, { dir: PROJECT_DIR, theme: THEME });
 
-const page = await app.firstWindow();
+// Development builds also open a DevTools window; drive the app window.
+async function appWindow() {
+    for (let i = 0; i < 120; i++) {
+        const hrefs = await app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().map((w) => w.webContents.getURL()));
+        if (i % 10 === 0) log('windows', JSON.stringify(hrefs), app.windows().length);
+        if (hrefs.some((h) => h.startsWith(BASE_URL) || h.startsWith('chrome-error:'))) {
+            for (const w of app.windows()) {
+                if (w.url().startsWith('devtools:')) continue;
+                if (w.url().startsWith('chrome-error:')) await w.goto(`${BASE_URL}/sign-in?native=1`, { waitUntil: 'commit' });
+                return w;
+            }
+        }
+        await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error(`no app window; windows: ${app.windows().map((w) => w.url()).join(' | ')}`);
+}
+const page = await appWindow();
 await app.evaluate(({ BrowserWindow }, { w, h }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    win.setContentSize(w, h);
+    for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.closeDevTools();
+        win.setContentSize(w, h);
+    }
 }, { w: WIDTH, h: HEIGHT });
-await page.emulateMedia({ colorScheme: THEME });
 page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text().slice(0, 400));
 });
@@ -151,18 +171,51 @@ async function sourceHeadingClass() {
 
 const runners = {
     async open() {
-        await page.waitForLoadState('domcontentloaded');
-        if (!/sign-in/.test(page.url())) await page.goto(`${BASE_URL}/sign-in?native=1`);
-        await page.waitForTimeout(3000);
+        mark('app window', { url: page.url() });
+        if (!page.url().startsWith(`${BASE_URL}/sign-in`)) {
+            await page.goto(`${BASE_URL}/sign-in?native=1`, { waitUntil: 'commit', timeout: 120_000 });
+        }
+        await page.waitForTimeout(5000);
+        await shot('0-sign-in');
+        mark('sign-in page', { url: page.url() });
         if (!/\/projects/.test(page.url())) {
+            // The desktop shell signs in through the system browser and a
+            // weblab:// deep link. Capture the browser hand-off, finish it in a
+            // headless browser with the test account, and deliver the link.
+            await app.evaluate(({ shell }) => {
+                globalThis.__weblabOpened = [];
+                shell.openExternal = async (url) => { globalThis.__weblabOpened.push(url); };
+            });
             await page.locator('input[type="email"]').first().fill(QA_EMAIL, { timeout: 120_000 });
             await page.keyboard.press('Enter');
-            const otp = page.locator('input[data-input-otp="true"]').first();
+            let handoff = null;
+            for (let i = 0; i < 60 && !handoff; i++) {
+                await page.waitForTimeout(500);
+                handoff = (await app.evaluate(() => globalThis.__weblabOpened ?? []))[0] ?? null;
+            }
+            if (!handoff) throw new Error('desktop sign-in did not hand off to the browser');
+            mark('browser hand-off', { url: handoff.replace(/state=[a-f0-9]+/, 'state=…') });
+            const browser = await chromium.launch({ headless: true });
+            const bpage = await browser.newPage();
+            const deepLink = new Promise((resolve) => {
+                bpage.on('request', (r) => { if (r.url().startsWith('weblab://')) resolve(r.url()); });
+                bpage.on('framenavigated', (f) => { if (f.url().startsWith('weblab://')) resolve(f.url()); });
+            });
+            await bpage.goto(handoff, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+            const email = bpage.locator('input[type="email"]').first();
+            await email.waitFor({ state: 'visible', timeout: 60_000 });
+            if (!(await email.inputValue())) await email.fill(QA_EMAIL);
+            await bpage.keyboard.press('Enter');
+            const otp = bpage.locator('input[data-input-otp="true"]').first();
             await otp.waitFor({ state: 'visible', timeout: 60_000 });
             await otp.fill(QA_OTP);
-            const verify = page.getByRole('button', { name: /^Verify$/ });
+            const verify = bpage.getByRole('button', { name: /^Verify$/ });
             if (await verify.count()) await verify.first().click().catch(() => {});
-            await page.waitForURL(/\/projects/, { timeout: 90_000 });
+            const link = await Promise.race([deepLink, new Promise((_, rej) => setTimeout(() => rej(new Error('no weblab:// link from the browser')), 90_000))]);
+            await browser.close();
+            mark('deep link received');
+            await app.evaluate(({ app: electronApp }, url) => electronApp.emit('second-instance', {}, ['weblab', url], process.cwd()), link);
+            await page.waitForURL(/\/projects/, { timeout: 120_000 });
         }
         mark('signed in');
         await clickButton('Open folder', 120_000);

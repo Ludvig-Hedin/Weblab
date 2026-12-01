@@ -11,6 +11,7 @@ import { toast } from '@weblab/ui/sonner';
 import { cn } from '@weblab/ui/utils';
 
 import { useEditorEngine } from '@/components/store/editor';
+import { EDITOR_SCOPE } from '@/lib/editor-scope';
 import { CustomExpander, GroupShell, LabeledSelectInput, TextField } from '../controls';
 import { FIELD_BASE_CLASSES } from '../controls/constants';
 import { useStyleSetter } from '../hooks/use-style-setter';
@@ -97,6 +98,7 @@ export const AdvancedSection = observer(function AdvancedSection() {
                     </GroupShell>
                 </CustomExpander>
 
+                {EDITOR_SCOPE.customProperties && (
                 <CustomExpander
                     open={variablesOpen}
                     onOpenChange={setVariablesOpen}
@@ -160,6 +162,7 @@ export const AdvancedSection = observer(function AdvancedSection() {
                         </Button>
                     </div>
                 </CustomExpander>
+                )}
             </div>
         </Section>
     );

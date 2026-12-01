@@ -47,7 +47,9 @@ later without re-discovering the context.
   2. Grid display (`EDITOR_SCOPE.gridLayout`) and gradient backgrounds (`gradientBackground`) stay off: the panel has no track editor and the gradient type is a "coming soon" stub (`background.tsx:234-237`). Studio has both (#37).
   3. The rest of the CSS translator still carries Tailwind v3 presets that are not checked against v4 (shadow sizes, rounded sizes, some spacing presets). This slice fixed only the values the rare-CSS controls send (blur scale, drop-shadow presets, ease keywords, transforms, touch-action, custom properties).
   4. `transform-origin: top left` saves as `origin-top-left`, which compiles to `0 0`; the browser reports both as `0px 0px`, so the panel shows pixels after a save.
-  5. Typecheck on a fresh install reports three errors in files this slice does not touch (`convex/lib/sanityBlogReader.ts:55,58`, `packages/utility/test/frame.ts:9`).
+  5. **The panel cannot see Tailwind v4 utilities as "set".** `apps/web/preload/script/api/elements/style.ts:48-76` walks only top-level stylesheet rules; v4 puts utilities inside `@layer utilities`. After a reload, `isSet`, section dots and "N set" counts read false for saved values (all sections, not only rare CSS), and Advanced's custom-properties list would lose saved `[--x:…]` rows, so that list stays off (`EDITOR_SCOPE.customProperties`). Fix: recurse into `CSSGroupingRule.cssRules` as `font-faces.ts:70` does, then rebuild and commit the preload artifact and bump the jsDelivr pin (memory: preload artifact must be committed).
+  6. Values with `_` or brackets in the arbitrary-property fallback are refused with "No writable Tailwind class" (the JSX writer cannot keep Tailwind's `\_` escape).
+  7. Typecheck on a fresh install reports three errors in files this slice does not touch (`convex/lib/sanityBlogReader.ts:55,58`, `packages/utility/test/frame.ts:9`).
 - **Next step:** decide the project-authorization design for cloud sandboxes (or route web parity through the cloud editor), then build the grid track and gradient editors from Studio's (#37).
 - **Tags:** `#editor` `#test-gap` `#tech-debt`
 

@@ -1803,7 +1803,8 @@ export const propertyMap: Map<
     [
         'outline-style',
         {
-            none: 'outline-[none]',
+            // `outline-[none]` is an outline *colour* in Tailwind v4.
+            none: 'outline-none',
             dotted: 'outline-dotted',
             dashed: 'outline-dashed',
             solid: '[outline-style:solid]',
@@ -2059,7 +2060,8 @@ export const propertyMap: Map<
                 : '';
         },
     ],
-    ['rotate', (val) => `[rotate:${getCustomVal(val)}]`],
+    // `rotate-[…]` (not `[rotate:…]`) so tailwind-merge replaces an older `rotate-12`.
+    ['rotate', (val) => `rotate-[${getCustomVal(val)}]`],
     ['row-gap', (val) => ({ '0': 'gap-y-0' })[val] ?? (isUnit(val) ? `gap-y-[${val}]` : '')],
     ['scroll-snap-align', (val) => `[scroll-snap-align:${getCustomVal(val)}]`],
     ['scroll-snap-stop', (val) => `[scroll-snap-stop:${getCustomVal(val)}]`],
@@ -2259,7 +2261,7 @@ export const propertyMap: Map<
         // Tailwind v4 scale/rotate/translate utilities write the separate
         // `scale`/`rotate`/`translate` properties, so a decomposed transform
         // reads back as `transform: none` after reload. Keep it exact.
-        (val) => (val === 'none' ? 'transform-none' : `[transform:${getCustomVal(val)}]`),
+        (val) => (val === 'none' ? 'transform-none' : `transform-[${getCustomVal(val)}]`),
     ],
     [
         'transform-origin',
