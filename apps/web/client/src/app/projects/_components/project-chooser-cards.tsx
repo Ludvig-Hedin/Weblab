@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@convex/_generated/api';
-import { useQuery } from 'convex/react';
+import { useConvex } from 'convex/react';
 import { useTranslations } from 'next-intl';
 
 import { Button } from '@weblab/ui/button';
@@ -68,6 +68,34 @@ function ActionButton({
     );
 }
 
+/**
+ * Whether this deployment creates blank cloud projects (Convex
+ * `projects.cloudBlankAvailable`, on where `WEBLAB_CLOUD_SANDBOX_ENABLED` is
+ * set). `null` while asking. Any error, including a backend that does not
+ * have the query yet, reads as unavailable: the entry stays hidden instead of
+ * taking the page down.
+ */
+function useCloudBlankAvailable(enabled: boolean): boolean | null {
+    const convex = useConvex();
+    const [available, setAvailable] = useState<boolean | null>(null);
+    useEffect(() => {
+        if (!enabled) return;
+        let cancelled = false;
+        convex.query(api.projects.cloudBlankAvailable, {}).then(
+            (value) => {
+                if (!cancelled) setAvailable(value === true);
+            },
+            () => {
+                if (!cancelled) setAvailable(false);
+            },
+        );
+        return () => {
+            cancelled = true;
+        };
+    }, [convex, enabled]);
+    return available;
+}
+
 interface ProjectChooserCardsProps {
     /** When the AI prompt is mid-creation; disables local actions. */
     aiBusy?: boolean;
@@ -90,11 +118,13 @@ export function ProjectChooserCards({
     const [mounted, setMounted] = useState(false);
     useEffect(() => setMounted(true), []);
     const isBusy = aiBusy || isOpeningLocal;
-    // Blank cloud projects exist only where the deployment turns them on
-    // (Convex `WEBLAB_CLOUD_SANDBOX_ENABLED`); elsewhere the entry stays hidden.
-    const cloudBlankAvailable = useQuery(api.projects.cloudBlankAvailable) === true;
+    const cloudBlank = useCloudBlankAvailable(!isDesktop);
+    const cloudBlankAvailable = cloudBlank === true;
 
     if (!mounted) return null;
+    // Hold the browser row until the availability answer is in, so the
+    // download button does not jump when "Start blank project" appears.
+    if (!isDesktop && cloudBlank === null) return null;
 
     return (
         <div className="w-full">
