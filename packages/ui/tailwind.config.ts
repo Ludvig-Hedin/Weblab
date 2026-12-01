@@ -148,6 +148,7 @@ const config = {
                 input: 'var(--input)',
                 ring: 'var(--ring)',
             },
+            // House scale (2026-12-01): 24 / 16 / 14 / 12 (+13 dense, 11 micro).
             fontSize: {
                 title1: [
                     '2.25rem',
@@ -171,28 +172,28 @@ const config = {
                     },
                 ],
                 largePlus: [
-                    '1.125rem',
+                    '1rem',
                     {
                         lineHeight: '1.4',
                         fontWeight: '500',
                     },
                 ],
                 large: [
-                    '1.125rem',
+                    '1rem',
                     {
                         lineHeight: '1.4',
                         fontWeight: 'normal',
                     },
                 ],
                 regularPlus: [
-                    '0.9375rem',
+                    '0.875rem',
                     {
                         lineHeight: '1.4',
                         fontWeight: '500',
                     },
                 ],
                 regular: [
-                    '0.9375rem',
+                    '0.875rem',
                     {
                         lineHeight: '1.4',
                         fontWeight: 'normal',

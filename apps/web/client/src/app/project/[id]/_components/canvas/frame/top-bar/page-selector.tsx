@@ -272,7 +272,7 @@ export const PageSelector = observer(
                         </div>
 
                         {/* Search */}
-                        <div className="mx-2 mb-2 flex items-center gap-2 rounded-md border border-transparent bg-black/20 px-2 py-1.5 focus-within:border-white/10">
+                        <div className="border-border-input bg-background-input focus-within:border-border-active mx-2 mb-2 flex h-8 items-center gap-2 rounded-md border px-2">
                             <Icons.MagnifyingGlass className="text-foreground-tertiary h-3.5 w-3.5 shrink-0" />
                             <input
                                 type="text"
