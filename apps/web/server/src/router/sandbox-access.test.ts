@@ -39,8 +39,8 @@ beforeEach(() => {
 });
 afterEach(() => setSandboxAuthorizerForTests(null));
 
-const caller = (userId: string | null) =>
-    appRouter.createCaller({ userId } as unknown as Parameters<typeof appRouter.createCaller>[0]);
+const caller = (userId: string | null, tokenExpiresAt: number | null = Date.now() + 60_000) =>
+    appRouter.createCaller({ userId, tokenExpiresAt } as unknown as Parameters<typeof appRouter.createCaller>[0]);
 
 async function expectRefused(promise: Promise<unknown>, code: 'FORBIDDEN' | 'UNAUTHORIZED') {
     const error = await promise.then(() => null, (e: unknown) => e as { code?: string; message?: string });
@@ -91,6 +91,13 @@ describe('sandbox calls check project access on the server', () => {
         const c = caller(null);
         await expectRefused(c.sandbox.fileRead({ sandboxId: OWNED, path: 'a.ts' }), 'UNAUTHORIZED');
         await expectRefused(c.sandbox.fileWrite({ sandboxId: OWNED, path: 'a.ts', content: 'y' }), 'UNAUTHORIZED');
+        expect(reached).toEqual([]);
+    });
+
+    it('refuses a connection whose token has expired, even for the owner', async () => {
+        const c = caller('user_owner', Date.now() - 1);
+        await expectRefused(c.sandbox.fileRead({ sandboxId: OWNED, path: 'a.ts' }), 'UNAUTHORIZED');
+        await expectRefused(caller('user_owner', null).sandbox.fileRead({ sandboxId: OWNED, path: 'a.ts' }), 'UNAUTHORIZED');
         expect(reached).toEqual([]);
     });
 
@@ -149,6 +156,19 @@ describe('Convex-backed authorizer', () => {
             const f = fakeFetch(answer as () => Response);
             expect(await createConvexSandboxAuthorizer({ siteUrl: site, secret, fetchImpl: f.impl })('u', OWNED, 'read')).toBe(false);
         }
+    });
+
+    it('limits how many uncached checks one user can make', async () => {
+        let now = 0;
+        const f = fakeFetch(() => Response.json({ allowed: false }));
+        const authorize = createConvexSandboxAuthorizer({ siteUrl: site, secret, fetchImpl: f.impl, now: () => now, missLimit: 3, missWindowMs: 10_000 });
+        for (let i = 0; i < 5; i++) await authorize('u', `sbx_random${i}`, 'read');
+        expect(f.calls.length).toBe(3);
+        await authorize('someone-else', 'sbx_x', 'read');
+        expect(f.calls.length).toBe(4);
+        now += 11_000;
+        await authorize('u', 'sbx_later', 'read');
+        expect(f.calls.length).toBe(5);
     });
 
     it('reuses an answer for a few seconds, then asks again', async () => {

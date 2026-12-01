@@ -24,17 +24,33 @@ export function isPlausibleSandboxId(sandboxId: string): boolean {
 
 /**
  * Decide from the branches that claim this sandbox id and the caller's
- * capabilities on their project. Exactly one cloud branch must claim it;
- * an unknown id, a duplicate claim, a local branch or a missing capability
- * all give the same answer so the caller learns nothing about other projects.
+ * capabilities on their project. Exactly one plain cloud branch must claim
+ * it. Refused, with the same answer each time so the caller learns nothing
+ * about other projects:
+ * - an unknown id, or one claimed by more than one branch;
+ * - a local branch;
+ * - a cloud-editor branch (its sandbox is fed from checked Convex storage,
+ *   has its own roles and runs the preview gateway; it is never reachable
+ *   through the sandbox server);
+ * - a branch whose stored runtime is not a plain Vercel sandbox;
+ * - a missing capability.
  */
 export function sandboxAccessAllowed(input: {
-    claims: ReadonlyArray<{ runtimeType: string }>;
+    claims: ReadonlyArray<{ runtimeType: string; runtimeMetadata?: unknown }>;
+    cloudEditorManaged?: boolean;
     capabilities: readonly Capability[];
     access: SandboxAccess;
 }): boolean {
     if (input.claims.length !== 1) return false;
-    if (input.claims[0]!.runtimeType !== 'cloud') return false;
+    if (input.cloudEditorManaged) return false;
+    const claim = input.claims[0]!;
+    if (claim.runtimeType !== 'cloud') return false;
+    const cloud =
+        claim.runtimeMetadata && typeof claim.runtimeMetadata === 'object'
+            ? ((claim.runtimeMetadata as Record<string, unknown>).cloud as Record<string, unknown> | undefined)
+            : undefined;
+    if (!cloud || cloud.provider !== 'vercel_sandbox') return false;
+    if (cloud.sourceVersion !== undefined) return false;
     return input.capabilities.includes(SANDBOX_ACCESS_CAPABILITY[input.access]);
 }
 
@@ -68,4 +84,20 @@ export function sandboxServerSecretMatches(
     let diff = 0;
     for (let i = 0; i < expected.length; i++) diff |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
     return diff === 0;
+}
+
+/**
+ * `runtimeMetadata.cloud` (sandbox id, snapshot, provider, port, dev command,
+ * preview URL) is written only by provisioning and restore. Public updates
+ * may change other runtime fields, but the stored `cloud` subtree always wins:
+ * a client-sent snapshot id would let an editor restore another project's
+ * snapshot into their own sandbox.
+ */
+export function keepServerOwnedRuntime(existing: unknown, incoming: unknown): unknown {
+    const stored = existing && typeof existing === 'object' ? (existing as Record<string, unknown>).cloud : undefined;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+        return stored === undefined ? incoming : { cloud: stored };
+    }
+    const { cloud: _ignored, ...rest } = incoming as Record<string, unknown>;
+    return stored === undefined ? rest : { ...rest, cloud: stored };
 }

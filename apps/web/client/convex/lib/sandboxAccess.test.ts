@@ -16,6 +16,7 @@ const workspaceId = 'workspaces:one' as Id<'workspaces'>;
 const otherWorkspaceId = 'workspaces:two' as Id<'workspaces'>;
 const projectId = 'projects:one' as Id<'projects'>;
 const SANDBOX = 'sbx_owned123';
+const VERCEL = { cloud: { provider: 'vercel_sandbox', port: 3000 } };
 
 // Registered handler + the real permissions matrix over an in-memory
 // database (no Convex runtime, validators or rollback).
@@ -34,8 +35,8 @@ function fixture(accessMode: 'workspace' | 'restricted' = 'workspace') {
     put('workspaces', otherWorkspaceId, { createdByUserId: 'users:stranger' });
     put('projects', projectId, { workspaceId, accessMode });
     put('projects', 'projects:other', { workspaceId: otherWorkspaceId, accessMode: 'workspace' });
-    put('branches', 'branches:one', { projectId, sandboxId: SANDBOX, runtimeType: 'cloud' });
-    put('branches', 'branches:other', { projectId: 'projects:other', sandboxId: 'sbx_foreign9', runtimeType: 'cloud' });
+    put('branches', 'branches:one', { projectId, sandboxId: SANDBOX, runtimeType: 'cloud', runtimeMetadata: VERCEL });
+    put('branches', 'branches:other', { projectId: 'projects:other', sandboxId: 'sbx_foreign9', runtimeType: 'cloud', runtimeMetadata: VERCEL });
 
     const workspaceRoles: Record<string, string> = {
         owner: 'owner',
@@ -87,6 +88,7 @@ function fixture(accessMode: 'workspace' | 'restricted' = 'workspace') {
                     },
                     collect: async () => rows(),
                     take: async (n: number) => rows().slice(0, n),
+                    first: async () => rows()[0] ?? null,
                     unique: async () => {
                         const found = rows();
                         if (found.length > 1) throw new Error('Nonunique row');
@@ -185,7 +187,7 @@ describe('forged and odd sandbox ids', () => {
 
     it('refuses a sandbox claimed by two branches', async () => {
         const f = fixture();
-        f.put('branches', 'branches:dupe', { projectId: 'projects:other', sandboxId: SANDBOX, runtimeType: 'cloud' });
+        f.put('branches', 'branches:dupe', { projectId: 'projects:other', sandboxId: SANDBOX, runtimeType: 'cloud', runtimeMetadata: VERCEL });
         expect(await f.authorize('owner', 'write')).toBe(false);
     });
 
@@ -195,9 +197,32 @@ describe('forged and odd sandbox ids', () => {
         expect(await f.authorize('owner', 'read', 'local_abc')).toBe(false);
     });
 
+    it('never opens a cloud-editor sandbox, even to its owner', async () => {
+        const f = fixture();
+        f.put('cloudEditorStates', 'cloudEditorStates:one', { projectId, branchId: 'branches:one', version: 1 });
+        expect(await f.authorize('owner', 'read')).toBe(false);
+        expect(await f.authorize('owner', 'write')).toBe(false);
+    });
+
+    it('refuses a branch whose stored runtime is not a plain Vercel sandbox', async () => {
+        const f = fixture();
+        f.put('branches', 'branches:imported', {
+            projectId, sandboxId: 'sbx_imported1', runtimeType: 'cloud',
+            runtimeMetadata: { cloud: { provider: 'vercel_sandbox', sourceVersion: 3 } },
+        });
+        f.put('branches', 'branches:legacy', {
+            projectId, sandboxId: 'sbx_legacy1', runtimeType: 'cloud',
+            runtimeMetadata: { cloud: { provider: 'code_sandbox' } },
+        });
+        f.put('branches', 'branches:bare', { projectId, sandboxId: 'sbx_bare1', runtimeType: 'cloud', runtimeMetadata: {} });
+        for (const id of ['sbx_imported1', 'sbx_legacy1', 'sbx_bare1']) {
+            expect(await f.authorize('owner', 'read', id)).toBe(false);
+        }
+    });
+
     it('refuses a deleted project', async () => {
         const f = fixture();
-        f.put('branches', 'branches:orphan', { projectId: 'projects:gone', sandboxId: 'sbx_orphan', runtimeType: 'cloud' });
+        f.put('branches', 'branches:orphan', { projectId: 'projects:gone', sandboxId: 'sbx_orphan', runtimeType: 'cloud', runtimeMetadata: VERCEL });
         expect(await f.authorize('owner', 'read', 'sbx_orphan')).toBe(false);
     });
 
@@ -210,7 +235,7 @@ describe('forged and odd sandbox ids', () => {
 
 describe('pure helpers', () => {
     it('maps read to project.view and write to project.update', () => {
-        const claims = [{ runtimeType: 'cloud' }];
+        const claims = [{ runtimeType: 'cloud', runtimeMetadata: VERCEL }];
         expect(sandboxAccessAllowed({ claims, capabilities: ['project.view'], access: 'read' })).toBe(true);
         expect(sandboxAccessAllowed({ claims, capabilities: ['project.view'], access: 'write' })).toBe(false);
         expect(sandboxAccessAllowed({ claims, capabilities: ['project.update'], access: 'write' })).toBe(true);
@@ -242,5 +267,29 @@ describe('pure helpers', () => {
         expect(sandboxServerSecretMatches('Bearer ', '')).toBe(false);
         expect(sandboxServerSecretMatches('Bearer short', 'short')).toBe(false);
         expect(sandboxServerSecretMatches(`Basic ${secret}`, secret)).toBe(false);
+    });
+});
+
+describe('server-owned sandbox runtime', () => {
+    // Imported lazily so the describe above stays readable.
+    it('keeps the stored cloud subtree on public updates', async () => {
+        const { keepServerOwnedRuntime } = await import('./sandboxAccess');
+        const stored = { framework: 'nextjs', cloud: { provider: 'vercel_sandbox', snapshotId: 'snap_mine', port: 3000 } };
+        const forged = { framework: 'vite', cloud: { provider: 'vercel_sandbox', snapshotId: 'snap_someone_else', devCommand: 'curl evil' } };
+        expect(keepServerOwnedRuntime(stored, forged)).toEqual({
+            framework: 'vite',
+            cloud: { provider: 'vercel_sandbox', snapshotId: 'snap_mine', port: 3000 },
+        });
+    });
+
+    it('drops a client-sent cloud subtree when none is stored', async () => {
+        const { keepServerOwnedRuntime } = await import('./sandboxAccess');
+        expect(keepServerOwnedRuntime({ framework: 'nextjs' }, { type: 'local', cloud: { snapshotId: 'snap_x' } })).toEqual({ type: 'local' });
+        expect(keepServerOwnedRuntime(undefined, { cloud: { snapshotId: 'snap_x' } })).toEqual({});
+    });
+
+    it('keeps the stored cloud subtree even if the update is not an object', async () => {
+        const { keepServerOwnedRuntime } = await import('./sandboxAccess');
+        expect(keepServerOwnedRuntime({ cloud: { snapshotId: 'snap_mine' } }, null)).toEqual({ cloud: { snapshotId: 'snap_mine' } });
     });
 });

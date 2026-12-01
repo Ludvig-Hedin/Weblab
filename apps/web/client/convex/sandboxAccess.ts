@@ -38,13 +38,20 @@ export const _authorize = internalQuery({
             .query('branches')
             .withIndex('by_sandbox', (q) => q.eq('sandboxId', args.sandboxId))
             .take(2);
-        const claim = claims[0];
-        const capabilities =
-            claims.length === 1 && claim
-                ? await getCapabilitiesForUser(ctx, user, { projectId: claim.projectId })
-                : [];
+        const claim = claims.length === 1 ? claims[0] : undefined;
+        if (!claim) return denied;
+        const cloudEditorState = await ctx.db
+            .query('cloudEditorStates')
+            .withIndex('by_branchId', (q) => q.eq('branchId', claim._id))
+            .first();
+        const capabilities = await getCapabilitiesForUser(ctx, user, { projectId: claim.projectId });
         return {
-            allowed: sandboxAccessAllowed({ claims, capabilities, access: args.access }),
+            allowed: sandboxAccessAllowed({
+                claims,
+                cloudEditorManaged: cloudEditorState !== null,
+                capabilities,
+                access: args.access,
+            }),
         };
     },
 });

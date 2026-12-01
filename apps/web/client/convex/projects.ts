@@ -7,6 +7,7 @@ import { internalMutation, internalQuery, mutation, query } from './_generated/s
 import { audit } from './lib/audit';
 import { vProjectAccessMode } from './lib/enums';
 import { getOptionalUser, requireCap, requireUser } from './lib/permissions';
+import { keepServerOwnedRuntime } from './lib/sandboxAccess';
 import { resolvePersonalWorkspaceId } from './lib/personalWorkspace';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -1162,7 +1163,7 @@ export const update = mutation({
             const existing = await ctx.db.get(projectId);
             const existingMeta = (existing?.runtimeMetadata ?? {}) as Record<string, unknown>;
             const incoming = (rest.runtimeMetadata ?? {}) as Record<string, unknown>;
-            runtimeMetadataPatch = { ...existingMeta, ...incoming };
+            runtimeMetadataPatch = keepServerOwnedRuntime(existingMeta, { ...existingMeta, ...incoming });
             delete (rest as Record<string, unknown>).runtimeMetadata;
         }
 

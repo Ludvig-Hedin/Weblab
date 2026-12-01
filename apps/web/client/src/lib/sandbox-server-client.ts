@@ -22,10 +22,16 @@ import superjson from 'superjson';
 import type { AppRouter } from '@weblab/web-server/src/router';
 
 import { env } from '@/env';
+import { tokenExpiry } from './sandbox-token';
 
 let cachedClient: ReturnType<typeof createTRPCClient<AppRouter>> | null = null;
 let cachedWsClient: ReturnType<typeof createWSClient> | null = null;
 let cachedTokenFetcher: (() => Promise<string | null>) | null = null;
+// The sandbox server verifies the token once per connection and refuses calls
+// after it expires, so reconnect with a fresh token a little before that.
+let connectionExpiresAt: number | null = null;
+const RECONNECT_MARGIN_MS = 15_000;
+
 let resolveAuthReady: (() => void) | null = null;
 const authReadyPromise = new Promise<void>((resolve) => {
     resolveAuthReady = resolve;
@@ -83,6 +89,12 @@ function resolveServerUrl(): string {
 }
 
 export function getSandboxServerClient() {
+    if (cachedClient && connectionExpiresAt !== null && Date.now() > connectionExpiresAt - RECONNECT_MARGIN_MS) {
+        void cachedWsClient?.close();
+        cachedWsClient = null;
+        cachedClient = null;
+        connectionExpiresAt = null;
+    }
     if (cachedClient) return cachedClient;
     const wsClient = createWSClient({
         url: resolveServerUrl(),
@@ -91,6 +103,7 @@ export function getSandboxServerClient() {
         connectionParams: async () => {
             await waitForAuthReady();
             const token = cachedTokenFetcher ? await cachedTokenFetcher() : null;
+            connectionExpiresAt = tokenExpiry(token);
             return { token: token ?? '' };
         },
         // Reconnect with exponential backoff up to 30s. Editor sessions

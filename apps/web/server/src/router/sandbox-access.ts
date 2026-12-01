@@ -37,6 +37,8 @@ interface AuthorizerOptions {
     /** How long one answer is reused for the same user, sandbox and access. */
     ttlMs?: number;
     timeoutMs?: number;
+    missLimit?: number;
+    missWindowMs?: number;
 }
 
 export function createConvexSandboxAuthorizer(options: AuthorizerOptions): SandboxAuthorizer {
@@ -45,6 +47,11 @@ export function createConvexSandboxAuthorizer(options: AuthorizerOptions): Sandb
     const ttlMs = options.ttlMs ?? 5_000;
     const timeoutMs = options.timeoutMs ?? 5_000;
     const cache = new Map<string, { allowed: boolean; expiresAt: number }>();
+    // At most `missLimit` uncached checks per user per `missWindowMs`, so one
+    // account cannot flood Convex with random sandbox ids.
+    const missLimit = options.missLimit ?? 60;
+    const missWindowMs = options.missWindowMs ?? 10_000;
+    const misses = new Map<string, number[]>();
     const endpoint = options.siteUrl
         ? `${options.siteUrl.replace(/\/$/, '')}/sandbox-access/v1/authorize`
         : null;
@@ -55,6 +62,11 @@ export function createConvexSandboxAuthorizer(options: AuthorizerOptions): Sandb
         const cached = cache.get(key);
         if (cached && cached.expiresAt > now()) return cached.allowed;
         cache.delete(key);
+        const recent = (misses.get(clerkUserId) ?? []).filter((t) => t > now() - missWindowMs);
+        if (recent.length >= missLimit) return false;
+        recent.push(now());
+        if (misses.size > 5_000) misses.clear();
+        misses.set(clerkUserId, recent);
         try {
             const response = await fetchImpl(endpoint, {
                 method: 'POST',
@@ -106,14 +118,15 @@ export function setSandboxAuthorizerForTests(next: SandboxAuthorizer | null): vo
  * with one fixed message.
  */
 export async function requireSandboxAccess(
-    ctx: Pick<Context, 'userId'>,
+    ctx: Pick<Context, 'userId' | 'tokenExpiresAt'>,
     sandboxId: string,
     access: SandboxAccess,
+    now: () => number = Date.now,
 ): Promise<string> {
-    if (!ctx.userId) {
+    if (!ctx.userId || !ctx.tokenExpiresAt || now() >= ctx.tokenExpiresAt) {
         throw new TRPCError({
             code: 'UNAUTHORIZED',
-            message: 'UNAUTHORIZED: a valid Clerk session token is required.',
+            message: 'UNAUTHORIZED: a valid, unexpired Clerk session token is required.',
         });
     }
     const allowed = await currentAuthorizer()(ctx.userId, sandboxId, access);

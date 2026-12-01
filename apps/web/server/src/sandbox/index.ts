@@ -156,6 +156,8 @@ export async function fileList(
     sandboxId: string,
     path: string,
 ): Promise<{ files: SandboxFileEntry[] }> {
+    // Reads stay inside the project too (no absolute paths, no `..`).
+    assertSafeSandboxPath(path);
     const entries = await withSandbox(sandboxId, (sandbox) =>
         sandbox.fs.readdir(path, { withFileTypes: true }),
     );
@@ -178,6 +180,8 @@ export async function fileRead(
     // bytes (invalid sequences become U+FFFD). Detect binary by extension /
     // null-byte sniff, read as a Buffer, and return base64 with `type:
     // 'binary'` so the provider can decode it losslessly.
+    // Reads stay inside the project too (no absolute paths, no `..`).
+    assertSafeSandboxPath(path);
     const content = await withSandbox(sandboxId, (sandbox) => sandbox.fs.readFile(path, 'utf8'));
     return { path, type: 'text', content };
 }
@@ -219,6 +223,8 @@ export async function fileStat(
     sandboxId: string,
     path: string,
 ): Promise<{ type: 'file' | 'directory'; size: number }> {
+    // Reads stay inside the project too (no absolute paths, no `..`).
+    assertSafeSandboxPath(path);
     const stats = await withSandbox(sandboxId, (sandbox) => sandbox.fs.stat(path));
     return { type: stats.isDirectory() ? 'directory' : 'file', size: stats.size };
 }
