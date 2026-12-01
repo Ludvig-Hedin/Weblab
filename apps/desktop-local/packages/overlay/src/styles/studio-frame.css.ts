@@ -371,6 +371,17 @@ ${S} .${P}-bar-save-busy { background: var(--ap-button-primary-pressed); }
 ${S} .${P}-bar-save > .${P}-dot { background: #fff; }
 /* A focused field always shows where you type, even under the pointer. */
 ${S} .${P}-ctl-num:focus-within { border-color: var(--ap-input-focus-border); }
+/* Every control filled with the blue (canvas labels, the save menu, toasts,
+   frame-menu actions, segmented "on" cells, checked boxes) uses the button
+   blue with a white label in both themes. In dark, --ap-primary is the
+   lighter link blue, which is for text only. */
+[data-studio-theme] :is(.${P}-box-label, .${P}-fc-menu-go, .${P}-save-go, .${P}-toast, .${P}-ctl-seg-on) {
+  background: var(--ap-button-primary); color: #fff;
+}
+[data-studio-theme] :is(.${P}-fc-menu-go, .${P}-save-go, .${P}-ctl-seg-on):hover { background: var(--ap-button-primary-hover); }
+[data-studio-theme] .${P}-check[aria-checked="true"] .${P}-check-box {
+  background: var(--ap-button-primary); border-color: var(--ap-button-primary); color: #fff;
+}
 /* House type floor: the component tag reads at 12 px. */
 ${S} .${P}-cmp-tag { font-size: 12px; line-height: 16px; }
 

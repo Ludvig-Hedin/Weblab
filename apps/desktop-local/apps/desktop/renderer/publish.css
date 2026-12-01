@@ -1136,7 +1136,7 @@ html[data-studio] .pub-panel .pub-btn.solid {
   background: var(--active);
 }
 html[data-studio] .pub-panel .pub-btn.solid:hover {
-  background: var(--line);
+  background: color-mix(in srgb, var(--active), var(--text) 8%);
 }
 /* One disabled look in both themes: the outline, faded, no fill. */
 html[data-studio] .pub-panel .pub-btn:disabled {
