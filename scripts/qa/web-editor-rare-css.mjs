@@ -432,8 +432,26 @@ const runners = {
     },
 };
 
+// Frame-grab recording (Playwright's recordVideo stalls the Electron window).
+// Frames are joined into an mp4 with ffmpeg afterwards.
+let recording = null;
+let frameNo = 0;
+async function startRecording() {
+    if (process.env.RECORD !== 'frames') return;
+    const dir = path.join(OUT_DIR, `frames-${tag}`);
+    await mkdir(dir, { recursive: true });
+    let busy = false;
+    recording = setInterval(() => {
+        if (busy) return;
+        busy = true;
+        const file = path.join(dir, `${String(frameNo++).padStart(5, '0')}.jpg`);
+        page.screenshot({ path: file, type: 'jpeg', quality: 80 }).catch(() => {}).finally(() => { busy = false; });
+    }, 250);
+}
+
 let failed = null;
 for (const phase of PHASES) {
+    if (phase === 'edit') await startRecording();
     try {
         await runners[phase]();
     } catch (err) {
@@ -443,6 +461,7 @@ for (const phase of PHASES) {
     }
 }
 
+if (recording) clearInterval(recording);
 await writeFile(path.join(OUT_DIR, `${tag}-console-errors.txt`), consoleErrors.join('\n'));
 await writeFile(path.join(OUT_DIR, `${tag}-timeline.json`), JSON.stringify({ timeline, checks }, null, 2));
 const failedChecks = checks.filter((c) => !c.ok).length;
