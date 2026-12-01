@@ -204,10 +204,14 @@ const runners = {
             await bpage.goto(handoff, { waitUntil: 'domcontentloaded', timeout: 120_000 });
             const email = bpage.locator('input[type="email"]').first();
             await email.waitFor({ state: 'visible', timeout: 60_000 });
-            if (!(await email.inputValue())) await email.fill(QA_EMAIL);
-            await bpage.keyboard.press('Enter');
+            await email.fill(QA_EMAIL);
+            await email.press('Enter');
             const otp = bpage.locator('input[data-input-otp="true"]').first();
-            await otp.waitFor({ state: 'visible', timeout: 60_000 });
+            await otp.waitFor({ state: 'visible', timeout: 60_000 }).catch(async (err) => {
+                await bpage.screenshot({ path: path.join(OUT_DIR, `${tag}-browser-sign-in-failed.png`) }).catch(() => {});
+                mark('browser sign-in stuck', { url: bpage.url() });
+                throw err;
+            });
             await otp.fill(QA_OTP);
             const verify = bpage.getByRole('button', { name: /^Verify$/ });
             if (await verify.count()) await verify.first().click().catch(() => {});
