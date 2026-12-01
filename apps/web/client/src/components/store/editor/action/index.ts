@@ -6,7 +6,7 @@ import { readContentImageTarget, replaceContentImageTarget } from '@weblab/parse
 import { plainTextExpectedIdentity } from '../sandbox/cloud-source';
 import { readContentTextTarget } from '@weblab/parser/src/code-edit/content-target';
 import { validCloudTextApproval, cloudTextRenderer, freezeCloudTextApproval, cloudTextIdentity, matchesCloudTextElement } from '../sandbox/cloud-source';
-import { cloneDeep, debounce } from 'lodash';
+import { debounce } from 'lodash';
 import { isCloudEditorRuntime } from '@convex/lib/cloudEditor';
 import { EditorAttributes } from '@weblab/constants';
 import { parse, t, type T } from '@weblab/parser/src/packages';
