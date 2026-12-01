@@ -33,6 +33,8 @@ const OWNER = process.env.QA_EMAIL ?? 'weblab.qa+clerk_test@example.com';
 const OUTSIDER = process.env.QA_OUTSIDER_EMAIL ?? 'weblab.qa.outsider+clerk_test@example.com';
 const OTP = '424242';
 const COLOR = '1E40AF';
+// The blank cloud starter page shows this heading.
+const TARGET_TEXT = 'Hello from Weblab';
 const tag = `${WIDTH}-${THEME}`;
 if (!CONVEX_URL) throw new Error('CONVEX_URL is required');
 await mkdir(OUT_DIR, { recursive: true });
@@ -52,6 +54,7 @@ const check = (name, ok, detail) => {
 
 const browser = await chromium.launch({ headless: true });
 const consoleErrors = [];
+const openSessions = [];
 
 async function newSession(label) {
     const context = await browser.newContext({
@@ -63,6 +66,7 @@ async function newSession(label) {
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${label}: ${m.text().slice(0, 300)}`); });
     page.on('pageerror', (e) => consoleErrors.push(`${label} pageerror: ${e.message.slice(0, 300)}`));
     page.on('dialog', (d) => d.accept().catch(() => {}));
+    openSessions.push({ label, context, page });
     return { context, page };
 }
 
@@ -139,7 +143,7 @@ async function waitPreview(page, timeout = 420_000) {
     const end = Date.now() + timeout;
     while (Date.now() < end) {
         const f = canvasFrame(page);
-        if (f && (await f.locator('main').count().catch(() => 0)) > 0) return f;
+        if (f && (await f.getByText(TARGET_TEXT).count().catch(() => 0)) > 0) return f;
         await page.waitForTimeout(3000);
     }
     throw new Error(`preview never loaded; frames: ${page.frames().map((f) => f.url()).join(' | ')}`);
@@ -149,9 +153,12 @@ async function selectMain(page) {
     const f = await waitPreview(page);
     await page.waitForTimeout(1500);
     const frameBox = await (await f.frameElement()).boundingBox();
-    const vw = await f.evaluate(() => window.innerWidth);
-    const scale = frameBox.width / vw;
-    await page.mouse.click(frameBox.x + 200 * scale, frameBox.y + 120 * scale);
+    const inner = await f.getByText(TARGET_TEXT).first().evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, vw: window.innerWidth };
+    });
+    const scale = frameBox.width / inner.vw;
+    await page.mouse.click(frameBox.x + inner.x * scale, frameBox.y + inner.y * scale);
     await page.waitForTimeout(1500);
     return f;
 }
@@ -160,12 +167,25 @@ async function mainBackground(page) {
     for (let i = 0; i < 5; i++) {
         const f = await waitPreview(page);
         try {
-            return await f.locator('main').first().evaluate((el) => ({ className: el.className, bg: getComputedStyle(el).backgroundColor }));
+            return await f.getByText(TARGET_TEXT).first().evaluate((el) => ({
+                tag: el.tagName,
+                className: el.className,
+                bg: getComputedStyle(el).backgroundColor,
+            }));
         } catch {
             await page.waitForTimeout(1500);
         }
     }
     return null;
+}
+
+/** The starter page's source file (src/app or app router root). */
+async function pageFile(client, sandboxId) {
+    for (const candidate of ['src/app/page.tsx', 'app/page.tsx', 'src/app/page.jsx', 'app/page.jsx']) {
+        const r = await outcome(client.sandbox.fileRead.query({ sandboxId, path: candidate }));
+        if (r.ok && JSON.stringify(r.value).includes(TARGET_TEXT)) return candidate;
+    }
+    return 'app/page.tsx';
 }
 
 let failed = null;
@@ -177,17 +197,18 @@ try {
     const owner = await newSession('owner');
     const p = owner.page;
     await signIn(p, OWNER, 'owner');
-    await p.goto(`${BASE_URL}/projects/new`, { waitUntil: 'commit', timeout: 180_000 });
-    await p.waitForTimeout(4000);
-    await shot(p, '1-new-project');
-    await p.getByText('Start blank', { exact: true }).first().click({ timeout: 120_000 });
-    await p.waitForTimeout(2000);
-    await shot(p, '2-start-blank');
-    // A stack picker may follow; keep the default Next.js, cloud.
-    for (const name of [/^Next\.?js/i, /^Cloud/i, /^Create/i, /^Continue/i]) {
-        const b = p.getByRole('button', { name }).first();
-        if (await b.isVisible().catch(() => false)) { await b.click().catch(() => {}); await p.waitForTimeout(1500); }
-    }
+    // The browser app has no visible "Start blank" entry on main (the hero
+    // component is not mounted); create the project through the same Convex
+    // action that button calls, as the signed-in owner, then open it.
+    const createToken = await convexToken(p);
+    const created = await fetch(`${CONVEX_URL}/api/action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${createToken}` },
+        body: JSON.stringify({ path: 'projectActions:createBlank', args: { framework: 'nextjs' }, format: 'json' }),
+    }).then((r) => r.json());
+    mark('createBlank as owner', { status: created.status, value: created.value, error: created.errorMessage?.slice(0, 200) });
+    if (created.status !== 'success') throw new Error(`createBlank failed: ${created.errorMessage}`);
+    await p.goto(`${BASE_URL}/project/${created.value.projectId}`, { waitUntil: 'commit', timeout: 180_000 });
     await p.waitForURL(/\/project\/[a-z0-9]+/, { timeout: 300_000 });
     projectId = /\/project\/([a-z0-9]+)/.exec(p.url())[1];
     mark('blank cloud project created', { projectId });
@@ -219,7 +240,9 @@ try {
     check('canvas shows the new background', after?.bg === 'rgb(30, 64, 175)', after);
 
     const sc = sandboxClient(ownerToken);
-    const saved = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: 'src/app/page.tsx' }));
+    const FILE = await pageFile(sc.client, sandboxId);
+    mark('page file', { FILE });
+    const saved = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
     const savedText = JSON.stringify(saved.value ?? saved).slice(0, 600);
     mark('owner reads saved file', { ok: saved.ok, file: savedText });
     check('saved file has the background class', saved.ok && /bg-\[#1e40af\]|bg-\[#1E40AF\]/i.test(savedText), savedText);
@@ -233,7 +256,7 @@ try {
     await selectMain(p);
     await p.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 10_000 }).catch(() => p.keyboard.press('Control+z'));
     await p.waitForTimeout(8000);
-    const undone = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: 'src/app/page.tsx' }));
+    const undone = await outcome(sc.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
     const undoneText = JSON.stringify(undone.value ?? undone).slice(0, 600);
     check('Undo removes the class from the saved file', undone.ok && !/1e40af/i.test(undoneText), undoneText);
     const afterUndo = await mainBackground(p);
@@ -258,10 +281,10 @@ try {
     const viaConvex = await convexQuery(outsiderToken, 'branches:getByProjectId', { projectId });
     check('Convex refuses the outsider', viaConvex.status === 'error', viaConvex.errorMessage?.slice(0, 120));
     const oc = sandboxClient(outsiderToken);
-    const read = await outcome(oc.client.sandbox.fileRead.query({ sandboxId, path: 'src/app/page.tsx' }));
-    const write = await outcome(oc.client.sandbox.fileWrite.mutate({ sandboxId, path: 'src/app/page.tsx', content: 'pwned' }));
+    const read = await outcome(oc.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
+    const write = await outcome(oc.client.sandbox.fileWrite.mutate({ sandboxId, path: FILE, content: 'pwned' }));
     const cmd = await outcome(oc.client.sandbox.commandRun.mutate({ sandboxId, command: 'cat src/app/page.tsx' }));
-    const forged = await outcome(oc.client.sandbox.fileRead.query({ sandboxId: 'sbx_forged0000', path: 'src/app/page.tsx' }));
+    const forged = await outcome(oc.client.sandbox.fileRead.query({ sandboxId: 'sbx_forged0000', path: FILE }));
     mark('outsider direct requests', { read, write, cmd, forged });
     check('sandbox server refuses outsider read', !read.ok && read.code === 'FORBIDDEN', read);
     check('sandbox server refuses outsider write', !write.ok && write.code === 'FORBIDDEN', write);
@@ -271,19 +294,25 @@ try {
     await outsider.context.close();
 
     const anon = sandboxClient(null);
-    const anonRead = await outcome(anon.client.sandbox.fileRead.query({ sandboxId, path: 'src/app/page.tsx' }));
+    const anonRead = await outcome(anon.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
     check('signed-out request is refused', !anonRead.ok && anonRead.code === 'UNAUTHORIZED', anonRead);
     anon.close();
 
     // The owner's file is untouched by the outsider's attempts.
     const oc2 = sandboxClient(ownerToken);
-    const final = await outcome(oc2.client.sandbox.fileRead.query({ sandboxId, path: 'src/app/page.tsx' }));
+    const final = await outcome(oc2.client.sandbox.fileRead.query({ sandboxId, path: FILE }));
     check('owner file unchanged by the outsider', final.ok && !JSON.stringify(final.value).includes('pwned'));
     oc2.close();
 } catch (err) {
     failed = err.message.split('\n')[0];
     log('FAILED', failed);
+    for (const s of openSessions) {
+        await s.page.screenshot({ path: path.join(OUT_DIR, `${tag}-failed-${s.label}.png`) }).catch(() => {});
+        log('failed page text', s.label, (await s.page.locator('body').innerText().catch(() => '')).slice(0, 300));
+    }
 }
+// Close every context so its video is written out.
+for (const s of openSessions) await s.context.close().catch(() => {});
 
 await writeFile(path.join(OUT_DIR, `${tag}-timeline.json`), JSON.stringify({ projectId, sandboxId, timeline, checks }, null, 2));
 await writeFile(path.join(OUT_DIR, `${tag}-console-errors.txt`), consoleErrors.join('\n'));
