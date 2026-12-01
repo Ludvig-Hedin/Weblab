@@ -28,9 +28,9 @@ const Page = () => {
                     backgroundImage: `url(${backgroundUrl})`,
                 }}
             >
-                <div className="mx-auto flex w-full max-w-4xl flex-1 items-center justify-center gap-6 overflow-hidden p-6 select-none">
+                <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-stretch justify-center gap-4 overflow-y-auto p-4 select-none sm:flex-row sm:items-center sm:gap-6 sm:p-6">
                     <Card
-                        className={`bg-background/80 border-foreground-tertiary/50 h-64 w-full cursor-pointer border-[0.5px] backdrop-blur-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg`}
+                        className={`bg-background/80 border-foreground-tertiary/50 hover:bg-background min-h-40 w-full cursor-pointer border-[0.5px] backdrop-blur-xl transition-colors duration-150 sm:h-64`}
                         onClick={() => handleCardClick('local')}
                         tabIndex={0}
                         role="button"
@@ -50,7 +50,7 @@ const Page = () => {
                     </Card>
                     <Card
                         className={
-                            'bg-background/80 border-foreground-tertiary/50 h-64 w-full cursor-pointer border-[0.5px] backdrop-blur-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg'
+                            'bg-background/80 border-foreground-tertiary/50 hover:bg-background min-h-40 w-full cursor-pointer border-[0.5px] backdrop-blur-xl transition-colors duration-150 sm:h-64'
                         }
                         onClick={() => handleCardClick('github')}
                         tabIndex={0}
@@ -70,7 +70,7 @@ const Page = () => {
                         </CardHeader>
                     </Card>
                     <Card
-                        className="bg-background/80 border-foreground-tertiary/50 h-64 w-full cursor-pointer border-[0.5px] backdrop-blur-xl transition-all duration-200 hover:scale-[1.02] hover:shadow-lg"
+                        className="bg-background/80 border-foreground-tertiary/50 hover:bg-background min-h-40 w-full cursor-pointer border-[0.5px] backdrop-blur-xl transition-colors duration-150 sm:h-64"
                         onClick={() => handleCardClick('figma')}
                         tabIndex={0}
                         role="button"
