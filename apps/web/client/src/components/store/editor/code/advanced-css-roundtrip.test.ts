@@ -57,7 +57,7 @@ async function save(startClasses: string, property: string, value: string, previ
     transformAst(ast, new Map([['element', target]]));
     const output = await getContentFromAst(ast, source);
     const match = /className="([^"]*)"/.exec(output);
-    return match ? match[1].trim() : '';
+    return match?.[1]?.trim() ?? '';
 }
 
 // The option lists the rare-CSS menus offer (sections/cursor.tsx,

@@ -14,7 +14,7 @@ function parseTransform(value: string): Matrix | null {
     const v = value.trim();
     if (!v || v === 'none') return [1, 0, 0, 1, 0, 0];
     const m = /^matrix\(([^)]+)\)$/.exec(v);
-    if (m) {
+    if (m?.[1]) {
         const parts = m[1].split(',').map((p) => Number(p.trim()));
         return parts.length === 6 && parts.every(Number.isFinite) ? (parts as Matrix) : null;
     }
@@ -23,8 +23,8 @@ function parseTransform(value: string): Matrix | null {
     if (fns.length === 0 || v.replace(/(scaleX|scaleY|scale)\([^)]+\)/g, '').trim()) return null;
     let a = 1;
     let d = 1;
-    for (const [, fn, arg] of fns) {
-        const [x, y] = arg.split(',').map((p) => Number(p.trim()));
+    for (const [, fn, arg = ''] of fns) {
+        const [x = Number.NaN, y] = arg.split(',').map((p) => Number(p.trim()));
         if (fn === 'scaleX') a *= x;
         else if (fn === 'scaleY') d *= x;
         else {
