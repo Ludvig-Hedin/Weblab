@@ -41,7 +41,7 @@ export function SettingsNav({ slug, canUpdate, canManageMembers, canInvite }: Se
                                 'flex h-8 shrink-0 items-center rounded-md px-2.5 text-sm whitespace-nowrap transition-colors duration-150',
                                 active
                                     ? 'bg-background-sidebar-active text-foreground font-medium'
-                                    : 'text-foreground-secondary hover:text-foreground hover:bg-background-hover',
+                                    : 'text-foreground-secondary hover:text-foreground hover:bg-background-hover/60',
                             )}
                         >
                             {item.label}

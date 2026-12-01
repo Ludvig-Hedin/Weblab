@@ -51,7 +51,7 @@ function NavRow({
                 '[&_svg]:size-4 [&_svg]:shrink-0',
                 active
                     ? 'bg-background-sidebar-active text-foreground font-medium'
-                    : 'text-foreground-secondary hover:bg-background-hover hover:text-foreground',
+                    : 'text-foreground-secondary hover:bg-background-hover/60 hover:text-foreground',
             )}
         >
             {icon}
@@ -82,7 +82,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
             <Link
                 href={Routes.NEW_PROJECT}
                 onClick={onNavigate}
-                className="text-foreground-secondary hover:text-foreground hover:bg-background-hover flex h-8 items-center gap-2.5 rounded-[10px] px-2.5 text-sm transition-colors duration-150"
+                className="text-foreground-secondary hover:text-foreground hover:bg-background-hover/60 flex h-8 items-center gap-2.5 rounded-[10px] px-2.5 text-sm transition-colors duration-150"
             >
                 <Icons.FilePlus className="size-4 shrink-0" />
                 <span className="truncate">{t('createFirst')}</span>
@@ -97,7 +97,7 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
                     key={project._id}
                     href={`${Routes.PROJECT}/${project._id}`}
                     onClick={onNavigate}
-                    className="text-foreground-secondary hover:text-foreground hover:bg-background-hover flex h-8 items-center rounded-[10px] px-2.5 text-sm transition-colors duration-150"
+                    className="text-foreground-secondary hover:text-foreground hover:bg-background-hover/60 flex h-8 items-center rounded-[10px] px-2.5 text-sm transition-colors duration-150"
                 >
                     <span className="truncate">{project.name}</span>
                 </Link>
@@ -151,7 +151,9 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     const { workspace, pending, inherited } = useSidebarWorkspace();
     const base = workspace ? `/w/${workspace.slug}` : '';
     const projectsHref = workspace ? `${base}/projects` : Routes.PROJECTS;
-    const settingsHref = workspace ? `${base}/settings/general` : null;
+    // `/settings` resolves the workspace server-side, so the row can render before the
+    // workspace is known (no row popping in while the sidebar loads).
+    const settingsHref = workspace ? `${base}/settings/general` : '/settings';
 
     return (
         <div className="flex h-full min-h-0 flex-col">
@@ -193,15 +195,13 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
                     onNavigate={onNavigate}
                     active={pathname.startsWith(Routes.MARKETPLACE)}
                 />
-                {settingsHref ? (
-                    <NavRow
-                        href={settingsHref}
-                        icon={<Icons.Gear />}
-                        label={t('settings')}
-                        onNavigate={onNavigate}
-                        active={pathname.startsWith(`${base}/settings`)}
-                    />
-                ) : null}
+                <NavRow
+                    href={settingsHref}
+                    icon={<Icons.Gear />}
+                    label={t('settings')}
+                    onNavigate={onNavigate}
+                    active={pathname.startsWith(`${base}/settings`)}
+                />
             </nav>
 
             <div className="mt-5 flex min-h-0 flex-1 flex-col px-2">
