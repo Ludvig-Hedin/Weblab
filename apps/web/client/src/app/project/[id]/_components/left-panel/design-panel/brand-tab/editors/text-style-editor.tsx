@@ -82,7 +82,7 @@ function ClassSelect({
             <select
                 value={current}
                 onChange={(e) => onChange(e.target.value)}
-                className="border-input bg-background text-mini h-7 min-w-0 flex-1 rounded-md border px-2"
+                className="border-border-input bg-background text-mini h-7 min-w-0 flex-1 rounded-md border px-2"
             >
                 <option value="">—</option>
                 {options.map((option) => (

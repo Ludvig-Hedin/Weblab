@@ -244,7 +244,7 @@ export const SEMANTIC_TOKENS: ColorTokenData[] = [
         cssVar: '--input',
         value: '12 6.5% 15.1%',
         description: 'Border + subtle fill for form inputs.',
-        usage: 'border-input — Input, Textarea, Select trigger.',
+        usage: 'border-border-input — Input, Textarea, Select trigger.',
     },
     {
         name: 'ring',
@@ -438,7 +438,7 @@ export const SEMANTIC_TOKENS: ColorTokenData[] = [
         usage: 'border-border-card — Card component outline.',
     },
     {
-        name: 'border-input',
+        name: 'border-border-input',
         cssVar: '--border-input',
         value: '#1c1c1c',
         description: 'Input outline (matches fill, near-invisible).',

@@ -57,7 +57,7 @@ function DialogContent({
             >
                 {children}
                 <DialogPrimitive.Close
-                    className="data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                    className="text-foreground-secondary hover:text-foreground hover:bg-background-hover absolute top-3 right-3 flex size-7 items-center justify-center rounded-sm transition-colors focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
                     data-oid="b4e4094ccb"
                 >
                     <XIcon data-oid="6e39bcc3ae" />

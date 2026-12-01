@@ -272,7 +272,7 @@ export default function MembersPage() {
                                     </SelectContent>
                                 </Select>
                             ) : (
-                                <span className="text-foreground-secondary text-mini uppercase">
+                                <span className="text-foreground-secondary text-mini capitalize">
                                     {m.role}
                                 </span>
                             )}

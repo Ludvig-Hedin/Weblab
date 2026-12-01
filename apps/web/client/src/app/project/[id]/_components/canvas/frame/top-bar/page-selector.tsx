@@ -30,10 +30,12 @@ function flattenPages(pages: PageNode[]): PageNode[] {
 }
 
 function concretePages(pages: PageNode[]): PageNode[] {
-    return pages.filter(page => !/[\[\]]/.test(page.path)).map(page => ({
-        ...page,
-        ...(page.children ? { children: concretePages(page.children) } : {}),
-    }));
+    return pages
+        .filter((page) => !/[\[\]]/.test(page.path))
+        .map((page) => ({
+            ...page,
+            ...(page.children ? { children: concretePages(page.children) } : {}),
+        }));
 }
 
 interface PageSelectorProps {
@@ -67,8 +69,11 @@ export const PageSelector = observer(
             [frame.url],
         );
 
-        const pageTree = useMemo(() => canManagePages ? editorEngine.pages.tree : concretePages(editorEngine.pages.tree),
-            [editorEngine.pages.tree, canManagePages]);
+        const pageTree = useMemo(
+            () =>
+                canManagePages ? editorEngine.pages.tree : concretePages(editorEngine.pages.tree),
+            [editorEngine.pages.tree, canManagePages],
+        );
         const allPages = useMemo(() => flattenPages(pageTree), [pageTree]);
 
         const currentPage = useMemo(() => {
@@ -220,7 +225,7 @@ export const PageSelector = observer(
 
                     <PopoverContent
                         align="start"
-                        className="bg-background-overlay border-border-bar w-64 p-0 shadow-lg"
+                        className="bg-popover border-border-popover w-64 p-0"
                         onClick={(e) => e.stopPropagation()}
                         onMouseDown={(e) => e.stopPropagation()}
                     >
@@ -229,19 +234,21 @@ export const PageSelector = observer(
                             <span className="text-foreground-tertiary text-xs font-medium">
                                 {t('currentPage')}
                             </span>
-                            {canManagePages && <Button
-                                variant="ghost"
-                                size="icon"
-                                disabled={!editorEngine.canUseDesign}
-                                className="text-foreground-tertiary hover:text-foreground-primary h-5 w-5 rounded"
-                                onClick={() => {
-                                    setShowCreateModal(true);
-                                    setIsOpen(false);
-                                }}
-                                title={t('newPage')}
-                            >
-                                <Icons.Plus className="h-3.5 w-3.5" />
-                            </Button>}
+                            {canManagePages && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    disabled={!editorEngine.canUseDesign}
+                                    className="text-foreground-tertiary hover:text-foreground-primary h-5 w-5 rounded"
+                                    onClick={() => {
+                                        setShowCreateModal(true);
+                                        setIsOpen(false);
+                                    }}
+                                    title={t('newPage')}
+                                >
+                                    <Icons.Plus className="h-3.5 w-3.5" />
+                                </Button>
+                            )}
                         </div>
 
                         {/* Current page row */}
@@ -250,16 +257,18 @@ export const PageSelector = observer(
                             <span className="text-foreground-primary min-w-0 flex-1 truncate text-sm">
                                 {displayCurrentPage.name}
                             </span>
-                            {canManagePages && <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-foreground-tertiary hover:text-foreground-primary h-5 w-5 shrink-0 rounded"
-                                onClick={handleManagePages}
-                                disabled={!editorEngine.canUseDesign}
-                                title={t('pageSettings')}
-                            >
-                                <Icons.Gear className="h-3 w-3" />
-                            </Button>}
+                            {canManagePages && (
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="text-foreground-tertiary hover:text-foreground-primary h-5 w-5 shrink-0 rounded"
+                                    onClick={handleManagePages}
+                                    disabled={!editorEngine.canUseDesign}
+                                    title={t('pageSettings')}
+                                >
+                                    <Icons.Gear className="h-3 w-3" />
+                                </Button>
+                            )}
                         </div>
 
                         {/* Search */}
@@ -341,26 +350,34 @@ export const PageSelector = observer(
                             )}
                         </div>
 
-                        {canManagePages && <>
-                        <Separator className="mt-1 opacity-30" />
+                        {canManagePages && (
+                            <>
+                                <Separator className="mt-1 opacity-30" />
 
-                        {/* Footer */}
-                        <div className="p-1">
-                            <button
-                                type="button"
-                                onClick={handleManagePages}
-                                disabled={!editorEngine.canUseDesign}
-                                className="text-foreground-secondary hover:bg-background-bar-active hover:text-foreground-primary flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-sm transition-colors"
-                            >
-                                <Icons.Gear className="h-3.5 w-3.5 shrink-0 opacity-60" />
-                                <span>{t('manageAllPages')}</span>
-                            </button>
-                        </div>
-                        </>}
+                                {/* Footer */}
+                                <div className="p-1">
+                                    <button
+                                        type="button"
+                                        onClick={handleManagePages}
+                                        disabled={!editorEngine.canUseDesign}
+                                        className="text-foreground-secondary hover:bg-background-bar-active hover:text-foreground-primary flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-sm transition-colors"
+                                    >
+                                        <Icons.Gear className="h-3.5 w-3.5 shrink-0 opacity-60" />
+                                        <span>{t('manageAllPages')}</span>
+                                    </button>
+                                </div>
+                            </>
+                        )}
                     </PopoverContent>
                 </Popover>
 
-                {canManagePages && <PageModal mode="create" open={showCreateModal} onOpenChange={setShowCreateModal} />}
+                {canManagePages && (
+                    <PageModal
+                        mode="create"
+                        open={showCreateModal}
+                        onOpenChange={setShowCreateModal}
+                    />
+                )}
             </>
         );
     },

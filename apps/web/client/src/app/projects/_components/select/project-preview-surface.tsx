@@ -168,7 +168,7 @@ export const ProjectPreviewSurface = ({
 
             {/* Hairline edge so a white page still reads as a tile on the
                 off-white dashboard (replaces the old grey bottom vignette). */}
-            <div className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--border)]" />
+            <div className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--border)] dark:shadow-none" />
         </div>
     );
 };

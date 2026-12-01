@@ -24,4 +24,4 @@ export const PROPERTY_LABEL_OFFSET_CLASS = 'pl-[84px]';
 // single Weblab accent. Border still goes to `--ring` so contrast is fine
 // even when brand opacity overlays look faint.
 export const FIELD_BASE_CLASSES =
-    'h-[30px] w-full rounded-sm border border-input bg-foreground/5 dark:bg-[rgb(43,43,43)] text-mini text-foreground-primary placeholder:text-muted-foreground hover:bg-foreground/[0.08] dark:hover:bg-[rgb(50,50,50)] focus-within:border-ring focus-within:ring-foreground-brand/30 focus-within:ring-[3px] focus-visible:border-ring focus-visible:ring-foreground-brand/30 focus-visible:ring-[3px] transition-colors outline-none px-[10px]';
+    'h-[30px] w-full rounded-sm border border-border-input bg-foreground/5 dark:bg-[rgb(43,43,43)] text-mini text-foreground-primary placeholder:text-muted-foreground hover:bg-foreground/[0.08] dark:hover:bg-[rgb(50,50,50)] focus-within:border-ring focus-within:ring-foreground-brand/30 focus-within:ring-[3px] focus-visible:border-ring focus-visible:ring-foreground-brand/30 focus-visible:ring-[3px] transition-colors outline-none px-[10px]';

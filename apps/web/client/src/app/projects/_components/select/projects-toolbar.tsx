@@ -177,7 +177,7 @@ export const ProjectsToolbar = ({
                         onFocus={() => setIsSearchFocused(true)}
                         onBlur={() => setIsSearchFocused(false)}
                         placeholder={tNav('searchProjects')}
-                        className="bg-foreground/4 border-foreground/8 hover:border-foreground/12 focus-visible:border-foreground/20 h-9 w-full rounded-md pr-7 pl-9 text-sm focus-visible:ring-0"
+                        className="bg-foreground/4 border-foreground/8 hover:border-foreground/12 focus-visible:border-foreground/20 h-8 w-full rounded-md pr-7 pl-9 text-sm focus-visible:ring-0"
                         aria-label={tNav('searchProjects')}
                     />
                     {searchQuery && (
@@ -201,7 +201,7 @@ export const ProjectsToolbar = ({
                             variant="ghost"
                             size="sm"
                             className={cn(
-                                'text-foreground-tertiary hover:text-foreground hover:bg-foreground/6 h-8 gap-1.5 text-xs font-normal',
+                                'text-foreground-tertiary hover:text-foreground hover:bg-foreground/6 h-8 gap-1.5 rounded-md text-sm font-normal',
                                 activeFilterCount > 0 && 'text-foreground bg-foreground/6',
                             )}
                         >
@@ -336,7 +336,7 @@ export const ProjectsToolbar = ({
                         <Button
                             variant="ghost"
                             size="sm"
-                            className="text-foreground-tertiary hover:text-foreground hover:bg-foreground/6 h-8 gap-1.5 text-xs font-normal"
+                            className="text-foreground-tertiary hover:text-foreground hover:bg-foreground/6 h-8 gap-1.5 rounded-md text-sm font-normal"
                         >
                             <Icons.MixerVertical className="h-3.5 w-3.5" />
                             <span>
@@ -405,13 +405,18 @@ export const ProjectsToolbar = ({
                     variant="ghost"
                     size="sm"
                     onClick={onCreateFolder}
-                    className="text-foreground-tertiary hover:text-foreground hover:border-foreground/10 hover:bg-foreground/6 h-8 gap-1.5 border border-transparent text-xs font-normal"
+                    className="text-foreground-tertiary hover:text-foreground hover:border-foreground/10 hover:bg-foreground/6 h-8 gap-1.5 rounded-md border border-transparent text-sm font-normal"
                 >
                     <Icons.DirectoryPlus className="h-4 w-4" />
                     {t('createFolder')}
                 </Button>
 
-                <Button variant="default" size="sm" asChild className="h-8 gap-1 text-xs">
+                <Button
+                    variant="default"
+                    size="sm"
+                    asChild
+                    className="h-8 gap-1 rounded-md text-sm"
+                >
                     <Link href={Routes.NEW_PROJECT}>
                         <Icons.Plus className="h-4 w-4" />
                         <span>{tNav('newProject')}</span>

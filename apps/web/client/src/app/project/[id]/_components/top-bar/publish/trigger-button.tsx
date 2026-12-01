@@ -42,7 +42,7 @@ export const TriggerButton = observer(() => {
     wasDeployingRef.current = isDeploying;
 
     let colorClasses =
-        'border-input bg-background hover:bg-background-weblab text-foreground-primary';
+        'border-border-input bg-background hover:bg-background-weblab text-foreground-primary';
     let icon: React.ReactNode | null = <Icons.Globe className="h-4 w-4" />;
     let text = 'Publish';
 
@@ -64,7 +64,7 @@ export const TriggerButton = observer(() => {
         icon = <Icons.ExclamationTriangle className="h-4 w-4" />;
     } else {
         colorClasses =
-            'border-input bg-background hover:bg-background-weblab text-foreground-primary hover:border-foreground-primary';
+            'border-border-input bg-background hover:bg-background-weblab text-foreground-primary hover:border-foreground-primary';
     }
 
     return (

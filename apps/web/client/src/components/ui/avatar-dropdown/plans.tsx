@@ -114,7 +114,8 @@ export const UsageSection = observer((_props: { open: boolean }) => {
             <Progress value={isLoading ? 0 : usagePercent} className="w-full" />
             {!isPro && (
                 <Button
-                    className="flex w-full items-center justify-center gap-2 bg-blue-400 text-white hover:bg-blue-500"
+                    variant="accent"
+                    className="flex w-full items-center justify-center gap-2"
                     onClick={handleGetMoreCredits}
                 >
                     <Icons.Sparkles className="mr-1 h-4 w-4" /> Get more Credits

@@ -205,7 +205,7 @@ export function MenusDemo() {
                         </DropdownMenuItem>
                         <DropdownMenuItem>
                             <Icons.Cube className="mr-2 h-4 w-4" /> Inspect
-                            <span className="bg-background-success text-foreground-success ml-auto rounded px-1.5 py-0.5 text-tiny font-medium">
+                            <span className="bg-background-success text-foreground-success text-tiny ml-auto rounded px-1.5 py-0.5 font-medium">
                                 Beta
                             </span>
                         </DropdownMenuItem>
@@ -355,7 +355,7 @@ export function MenusDemo() {
                                 value={filter}
                                 onChange={(e) => setFilter(e.target.value)}
                                 placeholder="Filter projects…"
-                                className="hover:border-input focus:border-input h-7 border-transparent bg-transparent px-2 text-xs shadow-none focus-visible:ring-0"
+                                className="hover:border-border-input focus:border-border-input h-7 border-transparent bg-transparent px-2 text-xs shadow-none focus-visible:ring-0"
                             />
                         </div>
                         <div className="max-h-72 overflow-y-auto">
@@ -469,7 +469,7 @@ export function MenusDemo() {
                             <DropdownMenuItem>Customize</DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    <div className="border-input bg-background inline-flex items-center overflow-hidden rounded-full border shadow-xs">
+                    <div className="border-border-input bg-background inline-flex items-center overflow-hidden rounded-full border shadow-xs">
                         <Button variant="ghost" className="rounded-none rounded-l-full">
                             <Icons.Play className="mr-1 h-3.5 w-3.5" /> Run
                         </Button>

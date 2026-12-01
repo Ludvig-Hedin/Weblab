@@ -398,13 +398,13 @@ export const GitActionsButton = observer(() => {
 
     const activeRuntime = editorEngine.branches.activeBranch?.runtime;
     if (activeRuntime?.type === 'local') {
-        return (
-            activeRuntime.local?.rootPath
-                ? <div key={activeRuntime.local.rootPath} className="flex items-center gap-1">
-                    <LocalPreviewSettings rootPath={activeRuntime.local.rootPath} />
-                    <LocalGitHandoff rootPath={activeRuntime.local.rootPath} />
-                </div>
-                : <span className="text-foreground-secondary text-mini">{t('localGitHandoff')}</span>
+        return activeRuntime.local?.rootPath ? (
+            <div key={activeRuntime.local.rootPath} className="flex items-center gap-1">
+                <LocalPreviewSettings rootPath={activeRuntime.local.rootPath} />
+                <LocalGitHandoff rootPath={activeRuntime.local.rootPath} />
+            </div>
+        ) : (
+            <span className="text-foreground-secondary text-mini">{t('localGitHandoff')}</span>
         );
     }
 
@@ -430,7 +430,7 @@ export const GitActionsButton = observer(() => {
 
     return (
         <>
-            <div className="border-input flex h-9 items-center overflow-hidden rounded-md border">
+            <div className="border-border-input flex h-9 items-center overflow-hidden rounded-lg border">
                 <Button
                     variant="ghost"
                     size="sm"
@@ -438,7 +438,7 @@ export const GitActionsButton = observer(() => {
                     // label from sitting flush against the divider, giving
                     // the caret on the other side visual breathing room
                     // and reducing mis-clicks between the two halves.
-                    className="border-input text-mini flex h-full items-center gap-1.5 rounded-none border-r pr-3 pl-2.5 hover:rounded-none"
+                    className="border-border-input text-mini flex h-full items-center gap-1.5 rounded-none border-r pr-3 pl-2.5 hover:rounded-none"
                     onClick={() => openModal('commit')}
                 >
                     <Icons.Cube className="h-3.5 w-3.5" />

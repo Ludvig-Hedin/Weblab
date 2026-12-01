@@ -54,7 +54,7 @@ export default async function WorkspaceSettingsLayout({ children, params }: Sett
     return (
         <WorkspaceShell>
             <div className="h-full overflow-y-auto">
-                <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:flex-row md:gap-10 md:px-8 md:py-10">
+                <div className="flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:flex-row md:gap-10 md:px-8 md:py-10">
                     <SettingsNav
                         slug={slug}
                         canUpdate={canUpdate}

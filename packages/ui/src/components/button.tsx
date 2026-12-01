@@ -49,7 +49,7 @@ function ButtonSpinner({ className }: { className?: string }) {
  *   ghost · link · destructive · danger · accent (blue) · warning · chip
  */
 const BUTTON_BASE =
-    'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive font-medium tracking-[-0.006em] inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none active:translate-y-px disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg]:shrink-0';
+    'aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive font-medium tracking-[-0.006em] inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg whitespace-nowrap transition-[color,background-color,border-color,opacity] duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] outline-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0';
 
 const buttonVariants = cva(BUTTON_BASE, {
     variants: {

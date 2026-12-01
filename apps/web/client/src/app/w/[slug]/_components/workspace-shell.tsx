@@ -8,15 +8,21 @@ import { api } from '@convex/_generated/api';
 import { useQuery } from 'convex/react';
 import { useTranslations } from 'next-intl';
 
+import type { WorkspaceKind, WorkspaceRole } from '@weblab/models';
 import { BrandLogo } from '@weblab/ui/brand';
 import { Button } from '@weblab/ui/button';
 import { Icons } from '@weblab/ui/icons';
 import { Sheet, SheetContent, SheetTitle } from '@weblab/ui/sheet';
 import { cn } from '@weblab/ui/utils';
 
+import type { ActiveWorkspace } from './workspace-context';
 import { CurrentUserAvatar } from '@/components/ui/avatar-dropdown';
 import { Routes } from '@/utils/constants';
-import { useActiveWorkspaceMaybe } from './workspace-context';
+import {
+    LAST_WORKSPACE_SLUG_COOKIE,
+    useActiveWorkspaceMaybe,
+    WorkspaceProvider,
+} from './workspace-context';
 import { WorkspaceSwitcher } from './workspace-switcher';
 
 /** How many recent projects the sidebar lists (same as the old top-bar menu). */
@@ -100,10 +106,49 @@ function RecentProjects({ onNavigate }: { onNavigate?: () => void }) {
     );
 }
 
+function readLastWorkspaceSlug(): string | null {
+    if (typeof document === 'undefined') return null;
+    const hit = document.cookie
+        .split('; ')
+        .find((c) => c.startsWith(`${LAST_WORKSPACE_SLUG_COOKIE}=`));
+    return hit ? decodeURIComponent(hit.split('=').slice(1).join('=')) : null;
+}
+
+/**
+ * Pages outside `/w/[slug]` (Templates) have no active workspace. Fall back to
+ * the last workspace the user was in (same rule as the legacy `/projects`
+ * redirect), else the first one, so the sidebar shows the same rows everywhere.
+ */
+function useSidebarWorkspace(): {
+    workspace: ActiveWorkspace | null;
+    pending: boolean;
+    inherited: boolean;
+} {
+    const active = useActiveWorkspaceMaybe();
+    const list = useQuery(api.workspaces.list, active ? 'skip' : {});
+    if (active) return { workspace: active, pending: false, inherited: true };
+    if (list === undefined) return { workspace: null, pending: true, inherited: false };
+    const lastSlug = readLastWorkspaceSlug();
+    const ws = list.find((w) => w.slug === lastSlug) ?? list[0];
+    if (!ws) return { workspace: null, pending: false, inherited: false };
+    return {
+        workspace: {
+            id: ws._id,
+            slug: ws.slug,
+            name: ws.name,
+            kind: ws.kind as WorkspaceKind,
+            avatarUrl: ws.avatarUrl ?? null,
+            viewerRole: ws.viewerRole as WorkspaceRole,
+        },
+        pending: false,
+        inherited: false,
+    };
+}
+
 function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
     const t = useTranslations('projectsTopBar');
     const pathname = usePathname();
-    const workspace = useActiveWorkspaceMaybe();
+    const { workspace, pending, inherited } = useSidebarWorkspace();
     const base = workspace ? `/w/${workspace.slug}` : '';
     const projectsHref = workspace ? `${base}/projects` : Routes.PROJECTS;
     const settingsHref = workspace ? `${base}/settings/general` : null;
@@ -119,7 +164,17 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
 
             {workspace ? (
                 <div className="px-2 pb-2 [&_button]:w-full [&_button]:max-w-none [&_button]:justify-between [&_button]:px-2.5">
-                    <WorkspaceSwitcher />
+                    {inherited ? (
+                        <WorkspaceSwitcher />
+                    ) : (
+                        <WorkspaceProvider workspace={workspace}>
+                            <WorkspaceSwitcher />
+                        </WorkspaceProvider>
+                    )}
+                </div>
+            ) : pending ? (
+                <div className="px-2 pb-2" aria-hidden>
+                    <div className="bg-background-secondary h-9 rounded-lg" />
                 </div>
             ) : null}
 
@@ -200,7 +255,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </div>
 
             <Sheet open={open} onOpenChange={setOpen}>
-                <SheetContent side="left" className="w-72 gap-0 p-0">
+                <SheetContent
+                    side="left"
+                    className="w-72 gap-0 p-0"
+                    // Focus the sheet itself, not the workspace switcher: focusing
+                    // the switcher popped its tooltip over the Projects row.
+                    onOpenAutoFocus={(e) => {
+                        e.preventDefault();
+                        (e.currentTarget as HTMLElement | null)?.focus();
+                    }}
+                >
                     <SheetTitle className="sr-only">{t('projects')}</SheetTitle>
                     <SidebarBody onNavigate={() => setOpen(false)} />
                 </SheetContent>
