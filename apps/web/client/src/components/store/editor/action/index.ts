@@ -39,6 +39,11 @@ import type { FrameData } from '../frames';
 import { hasUnsupportedResponsiveStyleValue } from '../style/local-style-writer';
 import type { CloudAttributeApproval, CloudAttributeField, CloudAttributeWrite, CloudImagePrepared, CloudImagePrepareTarget, CloudImagePrepareCallback } from '../sandbox/cloud-source';
 
+/** A plain-data copy that can cross postMessage (no MobX proxies, no functions). */
+function plainCopy<T>(value: T): T {
+    return JSON.parse(JSON.stringify(value)) as T;
+}
+
 export interface ApprovedAttributeEdit {
     branchId: string;
     path: string;
@@ -850,13 +855,16 @@ export class ActionManager {
                 console.error('Failed to get frameView');
                 continue;
             }
-            // cloneDeep BEFORE the Custom-color conversion below: the
+            // Copy BEFORE the Custom-color conversion below: the
             // StyleChange objects in `target.change` are the same references
             // stored in the undo stack, so mutating them in place would
             // corrupt the recorded action. Cloning here (instead of at the
             // updateStyle call) also still keeps observable values from
             // failing to pass through the webview.
-            const change = cloneDeep({
+            // Plain JSON copies: history replays (Undo/Redo) hand us MobX
+            // observables, and anything that is not plain data fails to
+            // cross penpal's postMessage ("could not be cloned").
+            const change = plainCopy({
                 original: target.change.original,
                 updated: target.change.updated,
             });
@@ -884,7 +892,7 @@ export class ActionManager {
             const domEl = await frameData.view.updateStyle(
                 target.domId,
                 change,
-                target.breakpoint,
+                target.breakpoint ? plainCopy(target.breakpoint) : target.breakpoint,
                 target.oid ?? null,
             );
             if (!domEl) {

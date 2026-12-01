@@ -83,7 +83,9 @@ export class OverlayManager {
                 continue;
             }
             if (!el) {
-                console.error('Element not found');
+                // Expected after a save or Undo reloads the preview: the old
+                // node is gone until the selection is re-resolved. Not an error.
+                console.warn('Overlay refresh: selected element is no longer in the frame', selectedElement.domId);
                 continue;
             }
             const adaptedRect = adaptRectToCanvas(el.rect, view);

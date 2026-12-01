@@ -93,7 +93,7 @@ await app.evaluate(({ BrowserWindow }, { w, h }) => {
 page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text().slice(0, 400));
 });
-page.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message.slice(0, 400)}`));
+page.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message.slice(0, 400)}\n    ${(err.stack ?? '').split('\n').slice(1, 9).join('\n    ')}`));
 page.on('dialog', (dialog) => {
     mark('dialog', { type: dialog.type(), message: dialog.message().slice(0, 200) });
     dialog.accept().catch(() => {});
