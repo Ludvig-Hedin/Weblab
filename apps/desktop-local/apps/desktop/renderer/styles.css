@@ -1113,14 +1113,15 @@ html[data-flavor="studio"] {
   --bg: #141414;
   --panel: #1c1c1c;
   --raised: #1c1c1c;
+  --plate: #383838;
   --hover: #202020;
   --active: #262626;
   --line: #262626;
   --line-strong: #333333;
   --field: #202020;
   --text: #f5f5f5;
-  --text-2: #c2c2c2;
-  --text-3: #8c8c8c;
+  --text-2: #d0d0d0;
+  --text-3: #ababab;
   --accent: #1b75db;
   --accent-hover: #1868c2;
   --danger: #f0605c;
@@ -1136,6 +1137,7 @@ html[data-flavor="studio"] {
     --bg: #fbfbfa;
     --panel: #f1f1ef;
     --raised: #ffffff;
+    --plate: #ffffff;
     --hover: #f3f3f1;
     --active: #efeeec;
     --line: #e9e8e5;
@@ -1172,6 +1174,7 @@ html[data-flavor="studio"] .topbar h1 {
 }
 /* One soft outline for secondary buttons, the blue fill for the one action. */
 html[data-flavor="studio"] .btn {
+  padding: 0 12px;
   border: 0;
   box-shadow: inset 0 0 0 1px var(--line-strong);
   transition: background-color 150ms var(--ease);
@@ -1193,9 +1196,6 @@ html[data-flavor="studio"] .dash-head {
   flex-wrap: wrap;
   row-gap: 12px;
   padding-bottom: 20px;
-}
-html[data-flavor="studio"] .dash {
-  max-width: 1120px;
 }
 /* The page title keeps its whole word; the actions wrap below it first. */
 html[data-flavor="studio"] .sites-breadcrumb {
@@ -1241,4 +1241,7 @@ html[data-flavor="studio"] input[type="text"],
 html[data-flavor="studio"] input[type="password"] {
   background: var(--field);
   border-color: var(--line-strong);
+}
+html[data-flavor="studio"] input:focus {
+  border-color: var(--accent);
 }

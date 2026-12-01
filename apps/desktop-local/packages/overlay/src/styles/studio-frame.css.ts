@@ -107,7 +107,7 @@ ${S} .${P}-sf-seg-btn[aria-checked="true"] { color: var(--ap-icon-primary); }
 ${S} .${P}-sf-seg-btn[aria-disabled="true"] { opacity: 0.4; }
 ${S} .${P}-sf-plate {
   position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 2px; width: 0; border-radius: 8px;
-  background: var(--ap-studio-raised); box-shadow: var(--ap-shadow-xs);
+  background: var(--ap-studio-plate); box-shadow: var(--ap-shadow-xs);
   pointer-events: none; transition: transform 200ms var(--ap-studio-ease), width 200ms var(--ap-studio-ease), opacity 150ms var(--ap-studio-ease);
 }
 
@@ -255,11 +255,11 @@ ${S} .${P}-sh-menu { width: 24px; height: 24px; display: grid; place-items: cent
 ${S} .${P}-sh-menu:hover { background: var(--ap-surface-hover); color: var(--ap-icon-primary); }
 ${S} .${P}-sh-seg { display: flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--ap-surface-active); }
 ${S} .${P}-sh-seg-btn {
-  flex: 1 1 auto; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--ap-text-secondary);
+  flex: 1 1 auto; height: 28px; padding: 0 8px; border-radius: 8px; color: var(--ap-text-tertiary);
   font-weight: 500; white-space: nowrap; transition: background-color 150ms var(--ap-studio-ease), color 150ms var(--ap-studio-ease);
 }
-${S} .${P}-sh-seg-btn:hover { color: var(--ap-text-primary); }
-${S} .${P}-sh-seg-btn[aria-checked="true"] { background: var(--ap-studio-raised); color: var(--ap-text-primary); box-shadow: var(--ap-shadow-xs); }
+${S} .${P}-sh-seg-btn:hover { color: var(--ap-text-secondary); }
+${S} .${P}-sh-seg-btn[aria-checked="true"] { background: var(--ap-studio-plate); color: var(--ap-text-primary); box-shadow: var(--ap-shadow-xs); }
 ${S} .${P}-sh-seg-btn.${P}-sh-seg-state[aria-checked="true"] { color: var(--ap-studio-mark); }
 ${S} .${P}-sh-dest { display: flex; align-items: flex-start; gap: 6px; color: var(--ap-text-secondary); font-size: 12px; line-height: 1.45; }
 ${S} .${P}-sh-dest b { color: var(--ap-text-primary); font-weight: 600; }
@@ -363,6 +363,16 @@ ${S} .${P}-studio-changed input, ${S} .${P}-studio-changed .${P}-ctl-input { col
 
 /* A dark colour swatch keeps a visible edge on the dark panels. */
 ${S}[data-studio-theme="dark"] :is(.${P}-vars-swatch, .${P}-sf-swatch):not(:hover) { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18); }
+
+/* The canvas save button is the one blue action: white label on the fill. */
+${S} .${P}-bar-save { background: var(--ap-button-primary); color: #fff; }
+${S} .${P}-bar-save:hover:not(:disabled) { background: var(--ap-button-primary-hover); }
+${S} .${P}-bar-save-busy { background: var(--ap-button-primary-pressed); }
+${S} .${P}-bar-save > .${P}-dot { background: #fff; }
+/* A focused field always shows where you type, even under the pointer. */
+${S} .${P}-ctl-num:focus-within { border-color: var(--ap-input-focus-border); }
+/* House type floor: the component tag reads at 12 px. */
+${S} .${P}-cmp-tag { font-size: 12px; line-height: 16px; }
 
 /* Menus, dialogs, the palette and the shortcuts sheet float on the raised
    surface (white in light, a step up from the panels in dark), with the

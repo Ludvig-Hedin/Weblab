@@ -38,6 +38,19 @@ later without re-discovering the context.
 
 ## Open
 
+### Weblab Studio: polish left after the design overhaul
+
+- **Discovered:** 2026-12-01, Studio design overhaul (`feat/weblab-studio-design-overhaul`), independent designer review.
+- **Where:** `apps/desktop-local/apps/desktop/renderer/{publish.js,publish.css,index.html}`, `apps/desktop-local/packages/overlay/src/studio/frame.ts`.
+- **Symptom / next step:**
+  - Publish opens as a small "Checking Vercel…" box and then grows to full height (a visible jump). Show a grey skeleton shaped like the panel while it checks.
+  - Publish uses the browser's own `<select>` (`.pub-select`) and Site settings a native checkbox; the house style asks for custom controls. Needs a matching dropdown/switch, which is new UI, so it waits for an owner yes.
+  - The Forms tab can show a raw technical error ("Error while decrypting the ciphertext provided to safeStorage.decryptString") when a profile's saved key cannot be read. Replace with what happened and the way out.
+  - Side by side at a narrow window (1024 px) leaves the Tablet and Phone frames off-canvas behind the right panel; zoom to fit or a scroll hint would help.
+  - Light muted text `#8F8E8A` (owner's house value) is about 3.2:1 on the page colour at 12 px; owner to decide whether hints may go a step darker.
+- **Risk if ignored:** small visual roughness; no data or behaviour risk.
+- **Tags:** `#ux` `#studio`
+
 ### Safe cloud saving: limits after the first slice
 
 - **Discovered:** 2026-12-01, web editor cloud saving (F-500).
