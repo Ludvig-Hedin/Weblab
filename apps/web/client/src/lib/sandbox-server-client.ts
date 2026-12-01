@@ -31,6 +31,7 @@ let cachedTokenFetcher: (() => Promise<string | null>) | null = null;
 // after it expires, so reconnect with a fresh token a little before that.
 let connectionExpiresAt: number | null = null;
 const RECONNECT_MARGIN_MS = 15_000;
+const DRAIN_OLD_CONNECTION_MS = 120_000;
 
 let resolveAuthReady: (() => void) | null = null;
 const authReadyPromise = new Promise<void>((resolve) => {
@@ -90,7 +91,11 @@ function resolveServerUrl(): string {
 
 export function getSandboxServerClient() {
     if (cachedClient && connectionExpiresAt !== null && Date.now() > connectionExpiresAt - RECONNECT_MARGIN_MS) {
-        void cachedWsClient?.close();
+        // New calls go over a fresh connection. The old one stays open long
+        // enough for calls already running on it (dev-server setup, installs)
+        // to finish; the server authorized them before the token expired.
+        const draining = cachedWsClient;
+        setTimeout(() => void draining?.close(), DRAIN_OLD_CONNECTION_MS);
         cachedWsClient = null;
         cachedClient = null;
         connectionExpiresAt = null;

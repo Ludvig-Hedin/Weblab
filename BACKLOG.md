@@ -38,6 +38,20 @@ later without re-discovering the context.
 
 ## Open
 
+### Safe cloud saving: limits after the first slice
+
+- **Discovered:** 2026-12-01, web editor cloud saving (F-500).
+- **Where:** `apps/web/server/src/router/sandbox-access.ts`, `apps/web/client/convex/sandboxAccess.ts`, `convex/projectActions.ts`.
+- **Limits:**
+  1. Only blank cloud projects are open (`createBlank`, provisioning, `restoreSandbox`, behind `WEBLAB_CLOUD_SANDBOX_ENABLED`, set on DEV only). Imports, prompt create, GitHub, website clone, Figma, folder upload (`createEmptySandbox` → `projects.create` with a caller-supplied sandbox id) and forks stay refused until each path is checked the same way.
+  2. Access answers are cached for 5 s on the sandbox server, so removing someone takes up to 5 s to bite. Uncached checks are limited to 60 per user per 10 s; over the limit the caller gets the normal "no access" answer, not "slow down".
+  3. Editors can run any command in their own sandbox (`commandRun`, `setup` dev command). By design for `project.update`; check that Weblab-created sandboxes carry no Vercel OIDC or credential env vars, and consider a cost cap on long-running processes.
+  4. Viewers can still see a branch's `runtimeMetadata.cloud.snapshotId` through `branches.getByProjectId`. Harmless now that public updates cannot set it, but it could be hidden from non-editors.
+  5. The Vercel preview URL itself is public (unguessable) and not covered by these checks.
+  6. The sandbox server is not deployed on Railway yet (memory "Sandbox server not deployed"); production also needs `WEBLAB_SANDBOX_SERVER_SECRET` on Convex and the server, and `CONVEX_SITE_URL` on the server. Production Convex stays frozen until the owner releases main.
+  7. `_authorize` checks the sign-in allowlist with the stored user email only (fails closed for users without an email row).
+  8. A dev Convex env listing during this work printed the DEV GitHub App private key into one agent session log (no other destination). Rotate it if that log may be shared.
+
 ### Web editor: Webflow-parity limits after the rare-CSS slice
 
 - **Discovered:** 2026-12-01, web editor parity audit and first slice (F-264).
