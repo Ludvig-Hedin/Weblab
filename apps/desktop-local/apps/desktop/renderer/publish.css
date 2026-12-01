@@ -1095,48 +1095,76 @@ html[data-studio] .pub-panel {
   top: 62px;
 }
 
-/* Weblab Studio: the panel's actions read as buttons in both themes. */
+/* Weblab Studio: the panel takes the window's Studio theme (styles.css,
+   light or dark with the Mac), so it never opens dark over a light editor.
+   Its own status colours are the house pastels. */
+html[data-flavor="studio"] {
+  --pub-ok: #40ae83;
+  --pub-ok-bg: rgba(64, 174, 131, 0.12);
+  --pub-warn: #e0a63a;
+  --pub-warn-bg: rgba(224, 166, 58, 0.12);
+  --pub-danger-bg: rgba(240, 96, 92, 0.12);
+  --pub-accent-bg: rgba(27, 117, 219, 0.16);
+  --pub-line-strong: #333333;
+}
+@media (prefers-color-scheme: light) {
+  html[data-flavor="studio"] {
+    --pub-ok: #1e802c;
+    --pub-ok-bg: #e8f6e8;
+    --pub-warn: #c18100;
+    --pub-warn-bg: #fdf4cc;
+    --pub-danger-bg: #fbeceb;
+    --pub-accent-bg: rgba(0, 112, 235, 0.08);
+    --pub-line-strong: #dddcd8;
+  }
+}
+html[data-studio] .pub-panel {
+  background: var(--raised);
+  border-color: var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-overlay);
+}
+html[data-studio] .pub-scrim {
+  background: var(--scrim);
+}
+/* Actions read as buttons: one soft outline, never outline and fill. */
 html[data-studio] .pub-panel .pub-btn:not(.primary),
 html[data-studio] .pub-panel .pub-btn.primary:disabled {
   box-shadow: inset 0 0 0 1px var(--pub-line-strong);
 }
-
-/* Weblab Studio follows the Mac's appearance. In light mode its Publish
-   panel takes the editor's light theme (the values of `studioLight` in
-   @airship/editor-tokens), so it no longer opens dark over a light editor.
-   The public flavor keeps the window's dark styling. */
-@media (prefers-color-scheme: light) {
-  html[data-studio] .pub-panel {
-    --bg: #f7f7f7;
-    --panel: #ffffff;
-    --hover: #ebebeb;
-    --line: #dedede;
-    --text: #0d0d0d;
-    --text-2: #5c5c5c;
-    --text-3: #8a8a8a;
-    --accent: #007be5;
-    --accent-hover: #0064bc;
-    --danger: #d1242f;
-    --pub-ok: #0b953f;
-    --pub-ok-bg: rgba(11, 149, 63, 0.08);
-    --pub-warn: #c2410c;
-    --pub-warn-bg: rgba(194, 65, 12, 0.08);
-    --pub-danger-bg: rgba(209, 36, 47, 0.08);
-    --pub-accent-bg: rgba(0, 123, 229, 0.09);
-    --pub-line-strong: #e4e4e4;
-    color-scheme: light;
-    box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.05),
-      0 12px 32px rgba(0, 0, 0, 0.12);
-  }
-  /* Actions read as buttons on a white panel, as Studio's own do. */
-  html[data-studio] .pub-panel .pub-btn.solid {
-    background: #f4f4f4;
-  }
-  html[data-studio] .pub-panel .pub-btn.solid:hover {
-    background: #ebebeb;
-  }
-  html[data-studio] .pub-scrim {
-    background: rgba(0, 0, 0, 0.18);
-  }
+html[data-studio] .pub-panel .pub-btn.solid {
+  background: transparent;
+}
+html[data-studio] .pub-panel .pub-btn.solid:hover {
+  background: var(--hover);
+}
+/* House sizes: 28 px controls with 8 px corners, 14 px section titles. */
+html[data-studio] .pub-panel .pub-btn {
+  height: 28px;
+  border-radius: 8px;
+}
+html[data-studio] .pub-panel :is(.pub-head h2, .pub-result h2, .pub-choice b) {
+  font-size: 14px;
+}
+/* Tabs: a soft plate with the raised surface for the chosen one. */
+html[data-studio] .pub-panel .pub-tabs {
+  padding: 2px;
+  background: var(--active);
+  border-radius: 10px;
+  box-shadow: 0 -12px 0 var(--raised);
+}
+html[data-studio] .pub-panel .pub-tab {
+  height: 28px;
+  border-radius: 8px;
+}
+html[data-studio] .pub-panel .pub-tab[aria-selected="true"] {
+  background: var(--raised);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+html[data-studio] .pub-panel .pub-seg {
+  background: var(--active);
+}
+html[data-studio] .pub-panel .pub-seg-btn[aria-pressed="true"] {
+  background: var(--raised);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
 }

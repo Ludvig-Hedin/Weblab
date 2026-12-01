@@ -44,6 +44,9 @@ async function harness(
     inlineSettled: (session: unknown) => void;
   };
   const reset = vi.fn((session: unknown) => pending.delete(session));
+  const nativeTheme = Object.assign(new EventEmitter(), {
+    shouldUseDarkColors: false,
+  });
   const showMessageBox = vi.fn(async () => ({
     response: responses.shift() ?? 0,
   }));
@@ -58,9 +61,14 @@ async function harness(
     });
     contentView = { addChildView() {}, removeChildView() {} };
     destroyed = false;
-    constructor() {
+    backgroundColor: string;
+    constructor(options: { backgroundColor: string }) {
       super();
+      this.backgroundColor = options.backgroundColor;
       windows.push(this);
+    }
+    setBackgroundColor(color: string) {
+      this.backgroundColor = color;
     }
     loadFile() {}
     show() {}
@@ -143,6 +151,7 @@ async function harness(
       },
     },
     nativeImage: { createFromPath() {} },
+    nativeTheme,
     shell: { openExternal() {}, showItemInFolder() {} },
     WebContentsView: class {
       state = { closed: false, reloads: 0 };
@@ -269,6 +278,7 @@ async function harness(
   return {
     app,
     handlers,
+    nativeTheme,
     pending,
     reload: () =>
       menu
@@ -481,6 +491,16 @@ test("Studio selects its own profile before opening a window", async () => {
       "/isolated/app-data/Weblab Studio"
     );
   }
+});
+
+test("Studio's window opens on the page colour of the Mac's theme and follows it", async () => {
+  const studio = await harness(true);
+  expect(studio.windows[0].backgroundColor).toBe("#FBFBFA");
+  studio.nativeTheme.shouldUseDarkColors = true;
+  studio.nativeTheme.emit("updated");
+  expect(studio.windows[0].backgroundColor).toBe("#141414");
+  const publicApp = await harness(false);
+  expect(publicApp.windows[0].backgroundColor).toBe("#1E1E1E");
 });
 
 test("Save through agent is off by default and persists in the isolated Studio profile", async () => {

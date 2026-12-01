@@ -1103,3 +1103,142 @@ button:disabled,
   position: relative;
   z-index: 2;
 }
+
+/* Weblab Studio's window: the same warm app look as its editor, following
+   the Mac's appearance (light or dark). The attribute is set by the preload
+   before the first paint, so the public flavor keeps its dark window and
+   Studio never flashes the wrong theme. Values match `studioLight` and
+   `studioDark` in @airship/editor-tokens. */
+html[data-flavor="studio"] {
+  --bg: #141414;
+  --panel: #1c1c1c;
+  --raised: #1c1c1c;
+  --hover: #202020;
+  --active: #262626;
+  --line: #262626;
+  --line-strong: #333333;
+  --field: #202020;
+  --text: #f5f5f5;
+  --text-2: #c2c2c2;
+  --text-3: #8c8c8c;
+  --accent: #1b75db;
+  --accent-hover: #1868c2;
+  --danger: #f0605c;
+  --scrim: rgba(0, 0, 0, 0.5);
+  --shadow-overlay:
+    0 1px 2px rgba(0, 0, 0, 0.4), 0 24px 64px rgba(0, 0, 0, 0.55);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --radius: 10px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  html[data-flavor="studio"] {
+    --bg: #fbfbfa;
+    --panel: #f1f1ef;
+    --raised: #ffffff;
+    --hover: #f3f3f1;
+    --active: #efeeec;
+    --line: #e9e8e5;
+    --line-strong: #dddcd8;
+    --field: #ffffff;
+    --text: #2c2b28;
+    --text-2: #62615d;
+    --text-3: #8f8e8a;
+    --accent: #0070eb;
+    --accent-hover: #0063cf;
+    --danger: #b3261e;
+    --scrim: rgba(44, 43, 40, 0.18);
+    --shadow-overlay:
+      0 1px 2px rgba(44, 43, 40, 0.05), 0 24px 64px rgba(44, 43, 40, 0.16);
+    color-scheme: light;
+  }
+}
+html[data-flavor="studio"] body {
+  font-size: 14px;
+}
+html[data-flavor="studio"] h1 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+html[data-flavor="studio"] h2 {
+  font-size: 16px;
+}
+html[data-flavor="studio"] .topbar h1 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+  letter-spacing: 0;
+}
+/* One soft outline for secondary buttons, the blue fill for the one action. */
+html[data-flavor="studio"] .btn {
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  transition: background-color 150ms var(--ease);
+}
+html[data-flavor="studio"] .btn.primary {
+  box-shadow: none;
+}
+html[data-flavor="studio"] .btn:active {
+  transform: translateY(1px);
+}
+html[data-flavor="studio"] .view-toggle button {
+  color: var(--text-3);
+}
+html[data-flavor="studio"] .view-toggle button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--active);
+}
+html[data-flavor="studio"] .dash-head {
+  flex-wrap: wrap;
+  row-gap: 12px;
+  padding-bottom: 20px;
+}
+html[data-flavor="studio"] .dash {
+  max-width: 1120px;
+}
+/* The page title keeps its whole word; the actions wrap below it first. */
+html[data-flavor="studio"] .sites-breadcrumb {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+/* Rows: hover changes the background only; cards: the picture's hairline
+   darkens a step. */
+html[data-flavor="studio"] .site:hover {
+  background: var(--hover);
+}
+html[data-flavor="studio"] .sites.grid .site:hover {
+  background: none;
+}
+html[data-flavor="studio"] .site-thumb {
+  border-radius: 8px;
+}
+html[data-flavor="studio"] .sites.grid .site-thumb {
+  border-radius: 12px;
+  transition: border-color 150ms var(--ease);
+}
+html[data-flavor="studio"] .sites.grid .site:hover .site-thumb {
+  border-color: var(--line-strong);
+}
+html[data-flavor="studio"] .site-icon {
+  background: var(--active);
+  border-radius: 6px;
+}
+html[data-flavor="studio"] .site-name {
+  color: var(--text);
+}
+/* Dialogs: the raised surface, the overlay corner and a soft shadow. */
+html[data-flavor="studio"] .scrim {
+  background: var(--scrim);
+}
+html[data-flavor="studio"] .dialog {
+  background: var(--raised);
+  border-radius: 16px;
+  box-shadow: var(--shadow-overlay);
+}
+html[data-flavor="studio"] .dialog input,
+html[data-flavor="studio"] input[type="text"],
+html[data-flavor="studio"] input[type="password"] {
+  background: var(--field);
+  border-color: var(--line-strong);
+}

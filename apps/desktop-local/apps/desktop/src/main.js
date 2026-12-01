@@ -9,6 +9,7 @@ const {
   shell,
   Menu,
   nativeImage,
+  nativeTheme,
 } = require("electron");
 const { join } = require("node:path");
 const sites = require("./sites");
@@ -60,6 +61,32 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 const windows = new Map();
+
+/**
+ * What shows behind a page before it paints. Weblab Studio follows the Mac's
+ * appearance, so its window and editor view take the page colour of the
+ * current theme; before, a light Studio opened on a dark grey that flashed
+ * behind the editor while it loaded. The public flavor stays dark.
+ */
+function backdrop() {
+  if (!studio) {
+    return BG;
+  }
+  return nativeTheme.shouldUseDarkColors ? "#141414" : "#FBFBFA";
+}
+if (studio) {
+  nativeTheme.on("updated", () => {
+    for (const [win, session] of windows) {
+      if (!win.isDestroyed()) {
+        win.setBackgroundColor(backdrop());
+      }
+      const view = session.editorView;
+      if (view && !view.webContents.isDestroyed()) {
+        view.setBackgroundColor(backdrop());
+      }
+    }
+  });
+}
 sites.setOpenChecker((id) =>
   [...windows.values()].some(
     (session) =>
@@ -258,7 +285,7 @@ function showEditor(session, url, onShown) {
       sandbox: true,
     },
   });
-  session.editorView.setBackgroundColor(BG);
+  session.editorView.setBackgroundColor(backdrop());
   const { origin } = new URL(url);
   session.editorView.webContents.setWindowOpenHandler(({ url: target }) => {
     if (WEB_LINK.test(target)) {
@@ -368,7 +395,7 @@ function createWindow(siteId = null) {
   };
   session.runner = new SiteRunner((event) => onRunnerEvent(session, event));
   const win = new BrowserWindow({
-    backgroundColor: BG,
+    backgroundColor: backdrop(),
     height: 820,
     minHeight: 560,
     minWidth: 820,
