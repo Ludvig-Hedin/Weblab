@@ -123,7 +123,7 @@ export const PositionSection = observer(function PositionSection() {
                     <>
                         {/* Pin-pad offsets */}
                         <GroupShell
-                            label={t('position.offsets')}
+                            label={t('position.offsets')} marks={['top', 'right', 'bottom', 'left']}
                             onReset={() =>
                                 setMultiple([
                                     { property: 'top', value: '' },

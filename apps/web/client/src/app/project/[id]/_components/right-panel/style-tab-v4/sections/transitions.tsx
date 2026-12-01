@@ -43,7 +43,7 @@ export const TransitionsSection = observer(function TransitionsSection() {
     return (
         <Section id="transitions" title={t('section.transitions')}>
             <div className="flex flex-col gap-3 px-3 pb-3">
-                <GroupShell label={t('transitions.shorthand')} onReset={() => transitionSetter.set('')}>
+                <GroupShell label={t('transitions.shorthand')} marks={['transition']} onReset={() => transitionSetter.set('')}>
                     <LabeledTextInput
                         label={t('transitions.value')}
                         value={shorthandTimesInMs(transition.value)}
@@ -52,7 +52,7 @@ export const TransitionsSection = observer(function TransitionsSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('transitions.property')} onReset={() => transitionPropertySetter.set('')}>
+                <GroupShell label={t('transitions.property')} marks={['transition-property']} onReset={() => transitionPropertySetter.set('')}>
                     <LabeledTextInput
                         label={t('transitions.prop')}
                         value={transitionProperty.value}
@@ -61,7 +61,7 @@ export const TransitionsSection = observer(function TransitionsSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('transitions.duration')} onReset={() => transitionDurationSetter.set('')}>
+                <GroupShell label={t('transitions.duration')} marks={['transition-duration']} onReset={() => transitionDurationSetter.set('')}>
                     <IconNumberInput
                         value={timeInMs(transitionDuration.value)}
                         onCommit={transitionDurationSetter.set}
@@ -72,7 +72,7 @@ export const TransitionsSection = observer(function TransitionsSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('transitions.easing')} onReset={() => transitionTimingSetter.set('')}>
+                <GroupShell label={t('transitions.easing')} marks={['transition-timing-function']} onReset={() => transitionTimingSetter.set('')}>
                     <LabeledSelectInput
                         label={t('transitions.ease')}
                         value={transitionTiming.value}
@@ -81,7 +81,7 @@ export const TransitionsSection = observer(function TransitionsSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('transitions.delay')} onReset={() => transitionDelaySetter.set('')}>
+                <GroupShell label={t('transitions.delay')} marks={['transition-delay']} onReset={() => transitionDelaySetter.set('')}>
                     <IconNumberInput
                         value={timeInMs(transitionDelay.value)}
                         onCommit={transitionDelaySetter.set}

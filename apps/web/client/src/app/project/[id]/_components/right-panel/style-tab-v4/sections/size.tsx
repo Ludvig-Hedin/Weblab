@@ -205,7 +205,7 @@ export const SizeSection = observer(function SizeSection() {
             <div className="flex flex-col gap-3 px-3 pb-3">
                 {/* ── Dimensions ─────────────────────────────────────── */}
                 <GroupShell
-                    label={t('size.dimensions')}
+                    label={t('size.dimensions')} marks={['width', 'height']}
                     onReset={() =>
                         setMultiple([
                             { property: 'width', value: '' },
@@ -243,7 +243,7 @@ export const SizeSection = observer(function SizeSection() {
 
                 {/* ── Constraints ────────────────────────────────────── */}
                 <GroupShell
-                    label={t('size.constraints')}
+                    label={t('size.constraints')} marks={['min-width', 'max-width', 'min-height', 'max-height']}
                     onReset={() =>
                         setMultiple([
                             { property: 'min-width', value: '' },
@@ -298,7 +298,7 @@ export const SizeSection = observer(function SizeSection() {
                 </GroupShell>
 
                 {/* ── Aspect & Fit ────────────────────────────────────── */}
-                <GroupShell label={t('size.aspectFit')}>
+                <GroupShell label={t('size.aspectFit')} marks={['aspect-ratio', 'object-fit']}>
                     <div className="grid grid-cols-2 gap-1.5">
                         {/*
                          * aspect-ratio accepts free text: `16/9`, `4/3`, `1.5`.
@@ -337,7 +337,7 @@ export const SizeSection = observer(function SizeSection() {
 
                 {/* ── Behavior ───────────────────────────────────────── */}
                 {EDITOR_SCOPE.advancedCss && (
-                <GroupShell label={t('size.behavior')}>
+                <GroupShell label={t('size.behavior')} marks={['flex-grow', 'overflow']}>
                     <div className="grid grid-cols-2 gap-1.5">
                         <LabeledNumberInput
                             label={t('size.grow')}

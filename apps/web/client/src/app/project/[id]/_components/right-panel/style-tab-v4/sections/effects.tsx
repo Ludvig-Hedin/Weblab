@@ -218,11 +218,11 @@ export const EffectsSection = observer(function EffectsSection() {
                     onOpenChange={setCustomOpen}
                     summary={advancedSetCount > 0 ? `${advancedSetCount} set` : undefined}
                 >
-                    <GroupShell label={t('effects.shadow')} onReset={() => boxShadowSetter.set('')}>
+                    <GroupShell label={t('effects.shadow')} marks={['box-shadow']} onReset={() => boxShadowSetter.set('')}>
                         <ShadowField value={boxShadow.value} onCommit={boxShadowSetter.set} />
                     </GroupShell>
 
-                    <GroupShell label={t('effects.filter')} onReset={() => filterSetter.set('')}>
+                    <GroupShell label={t('effects.filter')} marks={['filter']} onReset={() => filterSetter.set('')}>
                         <TextField
                             value={filter.value}
                             onCommit={filterSetter.set}
@@ -231,7 +231,7 @@ export const EffectsSection = observer(function EffectsSection() {
                     </GroupShell>
 
                     <GroupShell
-                        label={t('effects.backdropFilter')}
+                        label={t('effects.backdropFilter')} marks={['backdrop-filter']}
                         onReset={() => backdropFilterSetter.set('')}
                     >
                         <TextField
@@ -241,7 +241,7 @@ export const EffectsSection = observer(function EffectsSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('effects.blendMode')} onReset={() => blendModeSetter.set('')}>
+                    <GroupShell label={t('effects.blendMode')} marks={['mix-blend-mode']} onReset={() => blendModeSetter.set('')}>
                         <LabeledSelectInput
                             label={t('effects.mode')}
                             value={blendMode.value}
@@ -250,7 +250,7 @@ export const EffectsSection = observer(function EffectsSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('effects.outlineStyle')} onReset={() => outlineStyleSetter.set('')}>
+                    <GroupShell label={t('effects.outlineStyle')} marks={['outline-style']} onReset={() => outlineStyleSetter.set('')}>
                         <LabeledSelectInput
                             label={t('transforms.transformStyle')}
                             value={outlineStyle.value}
@@ -259,11 +259,11 @@ export const EffectsSection = observer(function EffectsSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('effects.outlineWidth')} onReset={() => outlineWidthSetter.set('')}>
+                    <GroupShell label={t('effects.outlineWidth')} marks={['outline-width']} onReset={() => outlineWidthSetter.set('')}>
                         <NumberField value={outlineWidth.value} onCommit={outlineWidthSetter.set} />
                     </GroupShell>
 
-                    <GroupShell label={t('effects.outlineColor')} onReset={() => outlineColorSetter.set('')}>
+                    <GroupShell label={t('effects.outlineColor')} marks={['outline-color']} onReset={() => outlineColorSetter.set('')}>
                         <ColorRow
                             value={outlineColor.value}
                             onCommit={outlineColorSetter.set}
@@ -276,7 +276,7 @@ export const EffectsSection = observer(function EffectsSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('effects.outlineOffset')} onReset={() => outlineOffsetSetter.set('')}>
+                    <GroupShell label={t('effects.outlineOffset')} marks={['outline-offset']} onReset={() => outlineOffsetSetter.set('')}>
                         <NumberField
                             value={outlineOffset.value}
                             onCommit={outlineOffsetSetter.set}

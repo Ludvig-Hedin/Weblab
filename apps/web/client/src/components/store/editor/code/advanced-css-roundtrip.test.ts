@@ -8,7 +8,7 @@ import { StyleChangeType } from '@weblab/models/style';
 import { getAstFromContent, getContentFromAst, transformAst } from '@weblab/parser';
 import { compile } from 'tailwindcss';
 
-import { addTailwindToRequest } from './tailwind';
+import { addTailwindToRequest, getTailwindClasses, probeValueFor } from './tailwind';
 
 const require = createRequire(import.meta.url);
 const tailwindDir = dirname(require.resolve('tailwindcss/package.json'));
@@ -294,5 +294,47 @@ describe('grid and gradient values save CSS that Tailwind v4 compiles back to th
         const output = await getContentFromAst(ast, source);
         expect(output).toContain('grid-cols-[repeat(2,_1fr)]');
         expect(output).toContain('[@media(min-width:1440px)]:grid-cols-[repeat(4,_1fr)]');
+    });
+});
+
+// Every property a style panel group marks as "set here" (style-tab-v4
+// sections, `marks`) must have a probe value the translator turns into a class
+// for that property, or the mark can never light and clearing it would miss.
+const MARKED_PROPERTIES = [
+    'display', 'flex-direction', 'justify-content', 'align-items', 'gap', 'row-gap', 'column-gap',
+    'padding-top', 'padding-left', 'margin-top', 'margin-right',
+    'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row',
+    'background-color', 'background-image',
+    'top', 'left', 'width', 'height', 'min-width', 'max-height', 'aspect-ratio', 'object-fit', 'flex-grow', 'overflow',
+    'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'text-decoration-line', 'text-shadow',
+    'border-top-width', 'border-color', 'border-style', 'border-top-left-radius',
+    'box-shadow', 'filter', 'backdrop-filter', 'mix-blend-mode', 'outline-style', 'outline-width', 'outline-color', 'outline-offset',
+    'perspective', 'rotate', 'transform', 'transform-origin', 'perspective-origin', 'transform-style', 'backface-visibility',
+    'transition', 'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay',
+    'cursor', 'pointer-events', 'user-select', 'touch-action', 'float', 'clear',
+];
+
+describe('every marked property has a probe class for its own property', () => {
+    for (const property of MARKED_PROPERTIES) {
+        test(property, async () => {
+            const classes = getTailwindClasses('probe', {
+                [property]: { type: StyleChangeType.Value, value: probeValueFor(property) },
+            }).filter(Boolean);
+            expect(classes.length, `${property} → ${probeValueFor(property)}`).toBeGreaterThan(0);
+            const css = await compileClasses(classes);
+            const declared = css.includes(`${property}:`) || css.includes(`${property.replace(/-(top|left|right|bottom)(-|$)/, '$2')}:`) || /--tw-/.test(css);
+            expect(declared, `${property}: ${classes.join(' ')} → ${css.slice(0, 200)}`).toBe(true);
+        });
+    }
+});
+
+describe('switching Flow back to Block clears the flex classes the panel could not read', () => {
+    test('flex-col, justify and items are removed with empty previous values', async () => {
+        let classes = 'flex flex-col justify-center items-center gap-4 p-2';
+        for (const property of ['flex-direction', 'justify-content', 'align-items', 'gap']) {
+            classes = await save(classes, property, '');
+        }
+        classes = await save(classes, 'display', 'block');
+        expect(classes.split(' ').sort()).toEqual(['block', 'p-2']);
     });
 });
