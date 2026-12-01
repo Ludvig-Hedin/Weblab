@@ -26,7 +26,7 @@ const THEME = process.env.THEME ?? 'light';
 const OUT_DIR = process.env.OUT_DIR ?? path.join(process.env.TMPDIR ?? '/tmp', 'weblab-rare-css-qa');
 const QA_EMAIL = process.env.QA_EMAIL ?? 'weblab.qa+clerk_test@example.com';
 const QA_OTP = process.env.QA_OTP ?? '424242';
-const PHASES = (process.env.PHASES ?? 'open,prepare,install,preview,edit,undo,redo,reload').split(',');
+const PHASES = (process.env.PHASES ?? 'open,prepare,install,preview,edit,undo,redo,reload,control').split(',');
 const desktopDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../apps/desktop');
 const tag = `${WIDTH}-${THEME}`;
 
@@ -148,6 +148,22 @@ async function selectHeading() {
     await page.mouse.click(frameBox.x + (inner.x + inner.w / 2) * scale, frameBox.y + (inner.y + inner.h / 2) * scale);
     await page.waitForTimeout(1200);
     return f;
+}
+
+/** Rows in the style panel that are wider than the panel (layout overflow). */
+async function panelOverflow() {
+    return page.evaluate(() => {
+        const viewports = [...document.querySelectorAll('[data-radix-scroll-area-viewport]')];
+        const vp = viewports.find((v) => v.textContent?.includes('Effects') && v.getBoundingClientRect().left > window.innerWidth / 2);
+        if (!vp) return { found: false };
+        const vr = vp.getBoundingClientRect();
+        const inner = vp.firstElementChild;
+        const wide = [...vp.querySelectorAll('*')]
+            .filter((el) => el.getBoundingClientRect().right > vr.right + 0.5 && el.getBoundingClientRect().width > 0)
+            .slice(0, 8)
+            .map((el) => ({ tag: el.tagName, cls: String(el.className).slice(0, 90), w: Math.round(el.getBoundingClientRect().width), text: (el.textContent || '').slice(0, 30) }));
+        return { found: true, viewport: Math.round(vr.width), content: inner ? Math.round(inner.getBoundingClientRect().width) : null, display: inner ? getComputedStyle(inner).display : null, wide };
+    });
 }
 
 // A save reloads the local preview, which drops the selection; select the
@@ -364,6 +380,9 @@ const runners = {
         await commitInput(filter, 'blur(1px)');
         mark('filter blur(1px)');
         await shot('4-effects');
+        const overflow = await panelOverflow();
+        mark('panel overflow after effects', overflow);
+        check('style panel keeps its width', overflow.found && overflow.content <= overflow.viewport && overflow.wide.length === 0, overflow);
 
         await reselect();
         await openSection('Cursor');
@@ -418,6 +437,24 @@ const runners = {
         mark('source after undo', source);
         check('undo restores the original classes', source.className === 'text-5xl font-semibold tracking-tight', source.className);
         await shot('6-after-undo');
+        await openSection('Transitions').catch(() => {});
+        const durationAfterUndo = await page.getByLabel('Transition duration').first().inputValue().catch(() => null);
+        mark('panel duration after undo', { durationAfterUndo });
+        check('panel shows the undone duration', !/300/.test(durationAfterUndo ?? ''), durationAfterUndo);
+    },
+    async control() {
+        // Same undo read-back check on an older control (Layout padding), to
+        // tell whether a stale panel after undo is specific to these sections.
+        await reselect();
+        await openSection('Layout');
+        const paddingInput = sectionOf('Layout').locator('input').first();
+        await commitInput(paddingInput, '24');
+        mark('control padding 24');
+        await page.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 5_000 }).catch(() => page.keyboard.press('Control+z'));
+        await page.waitForTimeout(5000);
+        const paddingAfterUndo = await paddingInput.inputValue().catch(() => null);
+        mark('control padding after undo', { paddingAfterUndo });
+        await shot('7-control-padding-undo');
     },
     async redo() {
         for (let i = 0; i < 4; i++) {

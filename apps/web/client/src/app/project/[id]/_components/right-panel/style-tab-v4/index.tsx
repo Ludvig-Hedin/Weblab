@@ -107,7 +107,10 @@ export const StyleTabV4 = observer(function StyleTabV4() {
                     }
                 />
             </div>
-            <ScrollArea className="min-h-0 w-full min-w-0 flex-1 overflow-x-hidden">
+            {/* Radix lays the viewport's content out as a table, so one wide row
+                would stretch the whole panel past its right margin. Keep it a
+                block so rows take the panel's width. */}
+            <ScrollArea className="min-h-0 w-full min-w-0 flex-1 overflow-x-hidden [&>[data-radix-scroll-area-viewport]>div]:!block">
                 <Accordion
                     type="multiple"
                     value={open}

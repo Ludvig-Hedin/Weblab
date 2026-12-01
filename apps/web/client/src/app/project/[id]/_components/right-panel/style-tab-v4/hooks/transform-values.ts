@@ -79,3 +79,9 @@ export function timeInMs(value: string): string {
     if (!match) return v;
     return `${Number((Number(match[1]) * 1000).toFixed(3))}ms`;
 }
+
+/** Every time in a transition shorthand (`all 0.3s ease 0s`) in milliseconds. */
+export function shorthandTimesInMs(value: string): string {
+    return value.replace(/(^|[\s,(])(-?\d*\.?\d+)s(?=$|[\s,)])/g, (_m, lead: string, n: string) =>
+        `${lead}${Number((Number(n) * 1000).toFixed(3))}ms`);
+}

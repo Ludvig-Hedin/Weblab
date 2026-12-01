@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { GroupShell, IconNumberInput, LabeledSelectInput, LabeledTextInput } from '../controls';
 import { useStyleSetter } from '../hooks/use-style-setter';
 import { useStyleValue } from '../hooks/use-style-value';
-import { timeInMs } from '../hooks/transform-values';
+import { shorthandTimesInMs, timeInMs } from '../hooks/transform-values';
 import { Section } from './section';
 
 // TIMING_OPTIONS defined inside TransitionsSection to use translations
@@ -46,7 +46,7 @@ export const TransitionsSection = observer(function TransitionsSection() {
                 <GroupShell label={t('transitions.shorthand')} onReset={() => transitionSetter.set('')}>
                     <LabeledTextInput
                         label={t('transitions.value')}
-                        value={transition.value}
+                        value={shorthandTimesInMs(transition.value)}
                         onCommit={transitionSetter.set}
                         placeholder="all 200ms ease"
                     />

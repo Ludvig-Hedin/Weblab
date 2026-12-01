@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { readFlip, timeInMs, toggleFlip, withUnit } from './transform-values';
+import { readFlip, shorthandTimesInMs, timeInMs, toggleFlip, withUnit } from './transform-values';
 
 describe('flip reads the computed transform', () => {
     test('none and identity are not flipped', () => {
@@ -52,4 +52,11 @@ test('times read back in milliseconds', () => {
     expect(timeInMs('200ms')).toBe('200ms');
     expect(timeInMs('0.3s, 1s')).toBe('0.3s, 1s');
     expect(timeInMs('')).toBe('');
+});
+
+test('shorthand times read back in milliseconds', () => {
+    expect(shorthandTimesInMs('all 0.3s ease 0s')).toBe('all 300ms ease 0ms');
+    expect(shorthandTimesInMs('0.3s')).toBe('300ms');
+    expect(shorthandTimesInMs('opacity 200ms, transform 1s')).toBe('opacity 200ms, transform 1000ms');
+    expect(shorthandTimesInMs('all')).toBe('all');
 });
