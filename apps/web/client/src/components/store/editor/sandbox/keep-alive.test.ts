@@ -33,6 +33,7 @@ describe('startSandboxKeepAlive', () => {
         const listeners = new Map<string, () => void>();
         const doc = {
             visibilityState: 'visible',
+            activeElement: null as null | { tagName: string },
             addEventListener: (e: string, f: () => void) => listeners.set(`doc:${e}`, f),
             removeEventListener: (e: string) => listeners.delete(`doc:${e}`),
         };
@@ -50,6 +51,8 @@ describe('startSandboxKeepAlive', () => {
         };
         let sent = 0;
         const stop = startSandboxKeepAlive(async () => void sent++, { now: () => now, idleMs: 10_000 });
+        expect(sent).toBe(1); // beats at once on open
+        sent = 0;
         now = 5_000;
         tick!();
         expect(sent).toBe(1);
@@ -65,6 +68,10 @@ describe('startSandboxKeepAlive', () => {
         doc.visibilityState = 'visible';
         listeners.get('doc:visibilitychange')!(); // coming back beats at once
         expect(sent).toBe(3);
+        now = 60_000; // idle for a long time, but working inside the preview
+        doc.activeElement = { tagName: 'IFRAME' };
+        tick!();
+        expect(sent).toBe(4);
         stop();
         expect(tick).toBeNull();
         expect(listeners.size).toBe(0);

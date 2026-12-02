@@ -101,3 +101,45 @@ export function keepServerOwnedRuntime(existing: unknown, incoming: unknown): un
     const { cloud: _ignored, ...rest } = incoming as Record<string, unknown>;
     return stored === undefined ? rest : { ...rest, cloud: stored };
 }
+
+export interface SandboxCheckpointRequest {
+    sandboxId: string;
+    snapshotId: string;
+}
+
+/** Strict body check for `POST /sandbox-access/v1/checkpoint`. */
+export function readCheckpointRequest(body: unknown): SandboxCheckpointRequest | null {
+    if (!body || typeof body !== 'object') return null;
+    const { sandboxId, snapshotId } = body as Record<string, unknown>;
+    if (typeof sandboxId !== 'string' || !isPlausibleSandboxId(sandboxId)) return null;
+    if (typeof snapshotId !== 'string' || !isPlausibleSandboxId(snapshotId)) return null;
+    return { sandboxId, snapshotId };
+}
+
+/**
+ * The branch's runtime metadata with its Vercel Sandbox snapshot replaced by a
+ * newer checkpoint, or null when the branch is not a Vercel Sandbox cloud
+ * branch (nothing to record).
+ */
+export function withCheckpointSnapshot(runtimeMetadata: unknown, snapshotId: string): Record<string, unknown> | null {
+    if (!runtimeMetadata || typeof runtimeMetadata !== 'object' || Array.isArray(runtimeMetadata)) return null;
+    const metadata = runtimeMetadata as Record<string, unknown>;
+    const cloud = metadata.cloud;
+    if (!cloud || typeof cloud !== 'object' || Array.isArray(cloud)) return null;
+    if ((cloud as Record<string, unknown>).provider !== 'vercel_sandbox') return null;
+    return { ...metadata, cloud: { ...(cloud as Record<string, unknown>), snapshotId, snapshotIsCheckpoint: true } };
+}
+
+/**
+ * The snapshot a new checkpoint replaces, when it is safe to delete: an
+ * earlier checkpoint of this branch. Shared snapshots (the blank template a
+ * project was created from) are never returned.
+ */
+export function supersededCheckpoint(runtimeMetadata: unknown, nextSnapshotId: string): string | null {
+    if (!runtimeMetadata || typeof runtimeMetadata !== 'object') return null;
+    const cloud = (runtimeMetadata as Record<string, unknown>).cloud;
+    if (!cloud || typeof cloud !== 'object') return null;
+    const { snapshotId, snapshotIsCheckpoint } = cloud as Record<string, unknown>;
+    if (snapshotIsCheckpoint !== true || typeof snapshotId !== 'string' || snapshotId === nextSnapshotId) return null;
+    return snapshotId;
+}

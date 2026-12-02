@@ -18,6 +18,7 @@ export type { LocalHandoffFile, LocalHandoffPlan } from './providers/nodefs';
 // builds to `index.browser.ts`, which never sees this line.
 export { VercelSandboxProvider } from './providers/vercel-sandbox';
 export type { VercelSandboxProviderOptions } from './providers/vercel-sandbox';
+export { DEFAULT_TIMEOUT_MS, DEFAULT_VCPUS, timeoutMsFrom, vcpuCountFrom } from './providers/vercel-sandbox/limits';
 export * from './scaffold-templates';
 export * from './types';
 

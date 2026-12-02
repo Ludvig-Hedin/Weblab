@@ -90,7 +90,7 @@ export function createConvexSandboxAuthorizer(options: AuthorizerOptions): Sandb
     };
 }
 
-function convexSiteUrlFromEnv(): string | undefined {
+export function convexSiteUrlFromEnv(): string | undefined {
     const site = process.env.CONVEX_SITE_URL;
     if (site) return site;
     const cloud = process.env.CONVEX_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL;

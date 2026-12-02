@@ -62,6 +62,7 @@ import {
     ProviderTerminal,
 } from '../../types';
 import { timeoutMsFrom, vcpuCountFrom } from './limits';
+export { DEFAULT_TIMEOUT_MS, DEFAULT_VCPUS, timeoutMsFrom, vcpuCountFrom } from './limits';
 import { stopLateSandbox, withTimeout } from './sdk-timeout';
 import {
     instrumentScaffoldJsx,

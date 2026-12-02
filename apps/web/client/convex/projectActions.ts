@@ -3,7 +3,7 @@
 import { Sandbox } from '@vercel/sandbox';
 import { ConvexError, v } from 'convex/values';
 
-import { VercelSandboxProvider } from '@weblab/code-provider';
+import { timeoutMsFrom, vcpuCountFrom, VercelSandboxProvider } from '@weblab/code-provider';
 import { scaffoldFigmaProjectFiles } from '@weblab/figma';
 
 import type { Doc, Id } from './_generated/dataModel';
@@ -1262,9 +1262,10 @@ export const createEmptySandbox = action({
             const sandbox = await Sandbox.create({
                 ports: [port],
                 runtime,
-                // Generous: must outlive the browser file upload + npm install.
-                timeout: 1_800_000,
-                resources: { vcpus: 2 },
+                // Must outlive the browser file upload + npm install; the
+                // open editor's heartbeat extends it from there.
+                timeout: timeoutMsFrom(undefined, process.env.VERCEL_SANDBOX_TIMEOUT_MS),
+                resources: { vcpus: vcpuCountFrom(process.env.WEBLAB_VERCEL_VCPUS) },
                 teamId,
                 projectId,
                 token,
@@ -1371,8 +1372,8 @@ export const restoreSandbox = action({
         const sandbox = await Sandbox.create({
             source: { type: 'snapshot', snapshotId },
             ports: [port],
-            timeout: 1_800_000,
-            resources: { vcpus: 2 },
+            timeout: timeoutMsFrom(undefined, process.env.VERCEL_SANDBOX_TIMEOUT_MS),
+            resources: { vcpus: vcpuCountFrom(process.env.WEBLAB_VERCEL_VCPUS) },
             ...credentials,
         });
         const previewUrl = sandbox.domain(port);

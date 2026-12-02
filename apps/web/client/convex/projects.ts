@@ -1210,6 +1210,10 @@ export const _replaceBranchSandbox = internalMutation({
                 ? (branch.runtimeMetadata as Record<string, unknown>)
                 : {};
 
+        const previousCloud =
+            runtimeMetadata.cloud && typeof runtimeMetadata.cloud === 'object'
+                ? (runtimeMetadata.cloud as Record<string, unknown>)
+                : undefined;
         await ctx.db.patch(args.branchId, {
             updatedAt: now,
             sandboxId: args.sandboxId,
@@ -1223,6 +1227,11 @@ export const _replaceBranchSandbox = internalMutation({
                     port: args.port,
                     devCommand: args.devCommand,
                     runtime: args.runtime,
+                    // A restore keeps resuming the same checkpoint; keep its
+                    // mark so the next checkpoint can delete it.
+                    ...(previousCloud?.snapshotId === args.snapshotId && previousCloud?.snapshotIsCheckpoint === true
+                        ? { snapshotIsCheckpoint: true }
+                        : {}),
                 },
             },
         });

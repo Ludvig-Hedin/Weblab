@@ -41,7 +41,7 @@ export const env = createEnv({
         // vCPU count for Vercel sandboxes. Higher = faster cold compile
         // and dev-server warmup, more $$ per second. Range Vercel
         // supports: 1-8 (last verified Q2 2026). Default 4.
-        WEBLAB_VERCEL_VCPUS: z.coerce.number().int().min(1).max(8).default(4),
+        WEBLAB_VERCEL_VCPUS: z.coerce.number().int().min(1).max(8).default(2),
         // Size of pre-attached warm sandbox pool. When > 0, server
         // maintains N idle resumed sandboxes ready for instant attach.
         // Big speed win (cuts ~3-8s VM resume), continuous VM-hour

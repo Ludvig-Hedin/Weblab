@@ -40,6 +40,9 @@ export function startSandboxKeepAlive(
     };
     for (const event of ACTIVITY_EVENTS) window.addEventListener(event, markActive, { passive: true });
     const beat = () => {
+        // Working inside the preview (interact mode, a focused iframe) sends
+        // no events to this window; a focused iframe counts as activity.
+        if (document.activeElement?.tagName === 'IFRAME') markActive();
         if (!shouldSendHeartbeat({
             visible: document.visibilityState === 'visible',
             now: now(),
@@ -57,6 +60,9 @@ export function startSandboxKeepAlive(
     };
     document.addEventListener('visibilitychange', onVisible);
     const timer = window.setInterval(beat, options.intervalMs ?? HEARTBEAT_INTERVAL_MS);
+    // Beat at once: a sandbox reopened close to its end is topped up before
+    // the designer starts editing, not four minutes later.
+    beat();
     return () => {
         window.clearInterval(timer);
         document.removeEventListener('visibilitychange', onVisible);

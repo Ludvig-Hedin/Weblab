@@ -71,7 +71,7 @@ Active stack env vars:
 | Clerk | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | webhook signing key (for `convex/http.ts` clerk webhook) |
 | Convex | `NEXT_PUBLIC_CONVEX_URL`, `CONVEX_DEPLOYMENT` | — |
 | Convex deployment env | `CLERK_JWT_ISSUER_DOMAIN` (set via `bunx convex env set`, **not** in `.env.local`) | Stripe webhook secret, price IDs |
-| Vercel Sandbox | `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN` | `VERCEL_SANDBOX_TIMEOUT_MS` (default 45min), `VERCEL_BLANK_SNAPSHOT_ID`, `WEBLAB_VERCEL_VCPUS`, `WEBLAB_VERCEL_WARM_POOL_SIZE` |
+| Vercel Sandbox | `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TOKEN` | `VERCEL_SANDBOX_TIMEOUT_MS` (default 20 min, extended while an editor is open), `VERCEL_BLANK_SNAPSHOT_ID`, `WEBLAB_VERCEL_VCPUS`, `WEBLAB_VERCEL_WARM_POOL_SIZE` |
 | AI | `OPENROUTER_API_KEY` (or provider-specific key) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`, `MORPH_API_KEY`, `RELACE_API_KEY`, `FIRECRAWL_API_KEY`, `EXA_API_KEY`, `MEM0_API_KEY` |
 | Stripe | (prod only) `STRIPE_SECRET_KEY`, webhook secret | — |
 | Integrations | — | `GITHUB_*`, `FIGMA_*`, `POSTHOG_*`, `GLEAP_*`, `LANGFUSE_*`, `N8N_*`, `SENTRY_*` |

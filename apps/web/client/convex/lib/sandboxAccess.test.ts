@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { _authorize } from '../sandboxAccess';
+import { _authorize, _recordCheckpoint } from '../sandboxAccess';
 import {
     isPlausibleSandboxId,
+    readCheckpointRequest,
     readSandboxAccessRequest,
     sandboxAccessAllowed,
     sandboxServerSecretMatches,
+    supersededCheckpoint,
+    withCheckpointSnapshot,
 } from './sandboxAccess';
 
 type Row = Record<string, unknown> & { _id: string };
@@ -71,6 +74,10 @@ function fixture(accessMode: 'workspace' | 'restricted' = 'workspace') {
         auth: { getUserIdentity: async () => null },
         db: {
             get: async (id: string) => get(id),
+            patch: async (id: string, values: Record<string, unknown>) => {
+                const row = get(id);
+                if (row) Object.assign(row, values);
+            },
             query: (name: string) => {
                 const constraints: Array<[string, unknown]> = [];
                 const index = {
@@ -104,7 +111,11 @@ function fixture(accessMode: 'workspace' | 'restricted' = 'workspace') {
         (_authorize as unknown as { _handler: (c: QueryCtx, a: unknown) => Promise<{ allowed: boolean }> })
             ._handler(ctx, { clerkUserId: `user_${who}`, sandboxId, access })
             .then((r) => r.allowed);
-    return { authorize, put, get };
+    const record = (sandboxId: string, snapshotId: string) =>
+        (_recordCheckpoint as unknown as {
+            _handler: (c: QueryCtx, a: unknown) => Promise<{ recorded: boolean; supersededSnapshotId?: string }>;
+        })._handler(ctx, { sandboxId, snapshotId });
+    return { authorize, put, get, record };
 }
 
 const oldAllowlist = process.env.WEBLAB_SIGN_IN_ALLOWLIST;
@@ -291,5 +302,55 @@ describe('server-owned sandbox runtime', () => {
     it('keeps the stored cloud subtree even if the update is not an object', async () => {
         const { keepServerOwnedRuntime } = await import('./sandboxAccess');
         expect(keepServerOwnedRuntime({ cloud: { snapshotId: 'snap_mine' } }, null)).toEqual({ cloud: { snapshotId: 'snap_mine' } });
+    });
+});
+
+describe('checkpoints recorded before an idle sandbox stops', () => {
+    it('moves the branch to the new snapshot and marks it as a checkpoint', async () => {
+        const f = fixture();
+        expect(await f.record(SANDBOX, 'snap_new1')).toEqual({ recorded: true });
+        const branch = f.get('branches:one') as { runtimeMetadata: { cloud: Record<string, unknown> } };
+        expect(branch.runtimeMetadata.cloud).toEqual({ provider: 'vercel_sandbox', port: 3000, snapshotId: 'snap_new1', snapshotIsCheckpoint: true });
+    });
+
+    it('hands back the previous checkpoint to delete, never the template it started from', async () => {
+        const f = fixture();
+        f.put('branches', 'branches:one', {
+            projectId,
+            sandboxId: SANDBOX,
+            runtimeType: 'cloud',
+            runtimeMetadata: { cloud: { provider: 'vercel_sandbox', snapshotId: 'snap_template' } },
+        });
+        expect(await f.record(SANDBOX, 'snap_a')).toEqual({ recorded: true });
+        expect(await f.record(SANDBOX, 'snap_b')).toEqual({ recorded: true, supersededSnapshotId: 'snap_a' });
+        expect(await f.record(SANDBOX, 'snap_b')).toEqual({ recorded: true });
+    });
+
+    it('refuses unknown, foreign-shaped, duplicated, local and cloud-editor sandboxes', async () => {
+        const f = fixture();
+        expect(await f.record('sbx_unknown1', 'snap_x')).toEqual({ recorded: false });
+        expect(await f.record('../etc', 'snap_x')).toEqual({ recorded: false });
+        expect(await f.record(SANDBOX, 'bad id!')).toEqual({ recorded: false });
+        f.put('branches', 'branches:dupe', { projectId, sandboxId: 'sbx_dupe1', runtimeType: 'cloud', runtimeMetadata: VERCEL });
+        f.put('branches', 'branches:dupe2', { projectId, sandboxId: 'sbx_dupe1', runtimeType: 'cloud', runtimeMetadata: VERCEL });
+        expect(await f.record('sbx_dupe1', 'snap_x')).toEqual({ recorded: false });
+        f.put('branches', 'branches:local', { projectId, sandboxId: 'sbx_local1', runtimeType: 'local', runtimeMetadata: VERCEL });
+        expect(await f.record('sbx_local1', 'snap_x')).toEqual({ recorded: false });
+        f.put('branches', 'branches:ce', { projectId, sandboxId: 'sbx_ce1', runtimeType: 'cloud', runtimeMetadata: VERCEL });
+        f.put('cloudEditorStates', 'cloudEditorStates:ce', { branchId: 'branches:ce' });
+        expect(await f.record('sbx_ce1', 'snap_x')).toEqual({ recorded: false });
+        f.put('branches', 'branches:other-rt', { projectId, sandboxId: 'sbx_csb1', runtimeType: 'cloud', runtimeMetadata: { cloud: { provider: 'code_sandbox' } } });
+        expect(await f.record('sbx_csb1', 'snap_x')).toEqual({ recorded: false });
+    });
+
+    it('reads only well-formed checkpoint bodies', () => {
+        expect(readCheckpointRequest({ sandboxId: 'sbx_a1', snapshotId: 'snap_b2' })).toEqual({ sandboxId: 'sbx_a1', snapshotId: 'snap_b2' });
+        for (const body of [null, {}, { sandboxId: 'sbx_a1' }, { sandboxId: 'sbx a', snapshotId: 'snap' }, { sandboxId: 'sbx_a1', snapshotId: 5 }]) {
+            expect(readCheckpointRequest(body)).toBeNull();
+        }
+        expect(withCheckpointSnapshot({ cloud: { provider: 'other' } }, 'snap')).toBeNull();
+        expect(withCheckpointSnapshot(null, 'snap')).toBeNull();
+        expect(supersededCheckpoint({ cloud: { snapshotId: 'snap_t' } }, 'snap_n')).toBeNull();
+        expect(supersededCheckpoint({ cloud: { snapshotId: 'snap_c', snapshotIsCheckpoint: true } }, 'snap_n')).toBe('snap_c');
     });
 });
