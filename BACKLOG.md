@@ -38,6 +38,19 @@ later without re-discovering the context.
 
 ## Open
 
+### Weblab Studio: polish left after the design overhaul
+
+- **Discovered:** 2026-12-01, Studio design overhaul (`feat/weblab-studio-design-overhaul`), independent designer review.
+- **Where:** `apps/desktop-local/apps/desktop/renderer/{publish.js,publish.css,index.html}`, `apps/desktop-local/packages/overlay/src/studio/frame.ts`.
+- **Symptom / next step:**
+  - Publish opens as a small "Checking Vercel…" box and then grows to full height (a visible jump). Show a grey skeleton shaped like the panel while it checks.
+  - Publish uses the browser's own `<select>` (`.pub-select`) and Site settings a native checkbox; the house style asks for custom controls. Needs a matching dropdown/switch, which is new UI, so it waits for an owner yes.
+  - The Forms tab can show a raw technical error ("Error while decrypting the ciphertext provided to safeStorage.decryptString") when a profile's saved key cannot be read. Replace with what happened and the way out.
+  - Side by side at a narrow window (1024 px) leaves the Tablet and Phone frames off-canvas behind the right panel; zoom to fit or a scroll hint would help.
+  - Light muted text `#8F8E8A` (owner's house value) is about 3.2:1 on the page colour at 12 px; owner to decide whether hints may go a step darker.
+- **Risk if ignored:** small visual roughness; no data or behaviour risk.
+- **Tags:** `#ux` `#studio`
+
 ### Safe cloud saving: limits after the first slice
 
 - **Discovered:** 2026-12-01, web editor cloud saving (F-500).
@@ -52,7 +65,7 @@ later without re-discovering the context.
   7. `_authorize` checks the sign-in allowlist with the stored user email only (fails closed for users without an email row).
   8. A dev Convex env listing during this work printed the DEV GitHub App private key into one agent session log (no other destination). Rotate it if that log may be shared.
   9. **DEV Vercel token for sandboxes is revoked.** Convex DEV `VERCEL_TOKEN` (and the keychain copy) returns 403, and an agent cannot mint a new one. The live proof ran with a temporary token that was removed again afterwards, so blank cloud projects on DEV cannot start a sandbox until the owner creates a new Vercel token for the Weblab team and sets it on DEV Convex (`VERCEL_TOKEN`, `VERCEL_TEAM_ID`).
-  10. The browser app has no visible "Start blank" entry on `/projects/new` (the hero component that calls `createBlank` is not mounted). The live proof calls the same Convex action as the signed-in owner, then opens the project in the editor.
+  10. **(Fixed: "Start blank project" is back in the chooser where blank cloud projects are enabled, F-121 / T-916.)** The browser app has no visible "Start blank" entry on `/projects/new` (the hero component that calls `createBlank` is not mounted). The live proof calls the same Convex action as the signed-in owner, then opens the project in the editor.
   11. The second QA identity (`weblab.qa.outsider+clerk_test@example.com`) was created through the DEV Clerk Backend API: DEV Clerk shows a Turnstile check on sign-up that a headless run cannot pass.
 
 ### Web editor: Webflow-parity limits after the rare-CSS slice

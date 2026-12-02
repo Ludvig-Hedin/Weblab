@@ -4,6 +4,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const productName = api.studio ? "Weblab Studio" : "Weblab";
 if (api.studio) {
+  document.documentElement.dataset.flavor = "studio";
   document.title = productName;
   $("#title").textContent = productName;
   $("#opening-title").textContent = `Opening ${productName}…`;
