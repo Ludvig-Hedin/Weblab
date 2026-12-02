@@ -17,6 +17,7 @@ import {
 } from './lib/aiGuardAction';
 import { deriveRepoName } from './lib/repoName';
 import { mapSandboxProvisionError, type SandboxErrorData } from './lib/sandboxErrors';
+import { cloudSandboxReleaseEnabled } from './lib/cloudRelease';
 
 // Node-only actions for the projects domain. These wrap external SDK calls
 // (Firecrawl HTTP API, Vercel Sandbox SDK, sharp image compression,
@@ -87,16 +88,12 @@ function requireCloudSandboxRelease(): void {
 }
 
 /**
- * Blank cloud projects (create, provision, restore) are on only where the
- * deployment sets `WEBLAB_CLOUD_SANDBOX_ENABLED=true`. Their sandbox is then
- * reached through the sandbox server, which checks project access on every
- * call (`sandboxAccess.authorize`). Imports, prompts, clones, Figma and forks
- * stay behind `requireCloudSandboxRelease` until their own paths are checked.
+ * Blank cloud projects (create, provision, restore) are on only where
+ * `cloudSandboxReleaseEnabled()` says so. Their sandbox is then reached
+ * through the sandbox server, which checks project access on every call
+ * (`sandboxAccess.authorize`). Imports, prompts, clones, Figma and forks stay
+ * behind `requireCloudSandboxRelease` until their own paths are checked.
  */
-function cloudSandboxReleaseEnabled(): boolean {
-    return process.env.WEBLAB_CLOUD_SANDBOX_ENABLED === 'true';
-}
-
 function requireCloudBlankSandboxRelease(): void {
     if (!cloudSandboxReleaseEnabled()) {
         throw new ConvexError('Cloud sandbox projects are unavailable in the local release.');
