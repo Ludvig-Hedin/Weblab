@@ -884,15 +884,74 @@
   align-items: center;
   min-width: 0;
 }
-.pub-select select {
+/* The page picker: the app's own dropdown in place of the system menu. */
+.pub-dd {
+  position: relative;
+  min-width: 0;
+}
+.pub-dd-btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
   max-width: 170px;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 6px 0 8px;
   font-size: 12px;
   color: var(--text);
+  cursor: pointer;
   background: var(--bg);
   border: 1px solid var(--pub-line-strong);
   border-radius: 6px;
+}
+.pub-dd-btn:hover,
+.pub-dd-btn[aria-expanded="true"] {
+  background: var(--hover);
+}
+.pub-dd-btn svg {
+  flex: none;
+  color: var(--text-3);
+}
+.pub-dd-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub-dd-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 100%;
+  max-width: 240px;
+  max-height: 240px;
+  padding: 4px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--pub-line-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.pub-dd-list[hidden] {
+  display: none;
+}
+.pub-dd.up .pub-dd-list {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.pub-dd-opt {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 8px 4px 6px;
+}
+.pub-dd-opt[data-active] {
+  background: var(--hover);
+}
+.pub-dd-opt[aria-selected="true"] {
+  font-weight: 500;
 }
 .pub-seg {
   display: flex;
@@ -1187,4 +1246,34 @@ html[data-studio]
 }
 html[data-studio] .pub-panel .pub-domain-head {
   font-size: 14px;
+}
+
+/* Studio: the page picker matches the 28 px controls and raised menus. */
+html[data-studio] .pub-panel .pub-dd-btn {
+  height: 28px;
+  background: var(--field);
+  border-color: var(--line-strong);
+  border-radius: 8px;
+}
+html[data-studio] .pub-panel .pub-dd-btn:hover,
+html[data-studio] .pub-panel .pub-dd-btn[aria-expanded="true"] {
+  background: var(--hover);
+}
+html[data-studio] .pub-panel .pub-dd-list {
+  background: var(--raised);
+  border-color: var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-overlay);
+}
+html[data-studio] .pub-panel .pub-dd-opt {
+  border-radius: 6px;
+}
+html[data-studio] .pub-panel .pub-dd-opt[data-active] {
+  background: var(--active);
+}
+/* Publish opens at its final size: the panel keeps the window's height from
+   the first frame, so nothing grows while Vercel is checked. */
+html[data-studio] .pub-panel.wide {
+  height: calc(100vh - 74px);
+  max-height: none;
 }

@@ -89,7 +89,7 @@ export const studioLight: Readonly<Record<string, string>> = {
   "--ap-text-placeholder": "#A3A29E",
   "--ap-text-primary": "#2C2B28",
   "--ap-text-secondary": "#62615D",
-  "--ap-text-tertiary": "#8F8E8A",
+  "--ap-text-tertiary": "#767570",
 };
 
 export const studioDark: Readonly<Record<string, string>> = {
@@ -162,7 +162,7 @@ export const studioDark: Readonly<Record<string, string>> = {
   "--ap-text-placeholder": "#8C8C8C",
   "--ap-text-primary": "#F5F5F5",
   "--ap-text-secondary": "#D0D0D0",
-  "--ap-text-tertiary": "#ABABAB",
+  "--ap-text-tertiary": "#B8B8B8",
 };
 
 /** House type sizes and the 28 px control row, in both themes. */
