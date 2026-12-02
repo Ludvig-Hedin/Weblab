@@ -9,6 +9,7 @@
 // VERCEL_TEAM_ID, VERCEL_PROJECT_ID, VERCEL_TOKEN.
 
 import { Sandbox } from '@vercel/sandbox';
+import { createKeepAlive } from './keep-alive';
 
 const DEFAULT_PORT = 3000;
 
@@ -168,6 +169,27 @@ export async function fileList(
             isSymlink: d.isSymbolicLink(),
         })),
     };
+}
+
+const keepAliveTracker = createKeepAlive();
+
+/**
+ * Heartbeat from an open editor: top the sandbox's remaining life back up to
+ * about 12 minutes (see keep-alive.ts). A stopped sandbox is left alone; the
+ * editor restores it from its snapshot on the next open.
+ */
+export async function keepAlive(sandboxId: string): Promise<{ extendedByMs: number }> {
+    try {
+        const sandbox = await getSandbox(sandboxId);
+        const { extendedByMs } = await keepAliveTracker(sandboxId, sandbox);
+        return { extendedByMs };
+    } catch (err) {
+        if (isGoneSandboxError(err)) {
+            evictSandbox(sandboxId);
+            return { extendedByMs: 0 };
+        }
+        throw err;
+    }
 }
 
 export async function fileRead(

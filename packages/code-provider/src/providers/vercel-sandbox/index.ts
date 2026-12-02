@@ -61,6 +61,8 @@ import {
     ProviderTask,
     ProviderTerminal,
 } from '../../types';
+import { timeoutMsFrom, vcpuCountFrom } from './limits';
+import { stopLateSandbox, withTimeout } from './sdk-timeout';
 import {
     instrumentScaffoldJsx,
     NEXT_SCAFFOLD_LAYOUT_SRC,
@@ -69,7 +71,6 @@ import {
 
 const DEFAULT_PORT = 3000;
 const DEFAULT_RUNTIME = 'node24';
-const DEFAULT_TIMEOUT_MS = 45 * 60 * 1000;
 // Hard ceiling on any single Vercel SDK call. Vercel API rarely
 // stalls but when it does (network blip, region failover), we want
 // to throw fast and let our retry layer try again instead of hanging
@@ -114,41 +115,10 @@ const FRAMEWORK_RUNTIME: Record<VercelScaffoldFramework, FrameworkRuntime> = {
     'static-html': { port: STATIC_HTML_PORT, devCommand: STATIC_HTML_DEV_COMMAND },
 };
 
-// vCPU count for sandboxes. Reads WEBLAB_VERCEL_VCPUS at module
-// load so the value is stable per server process — Vercel SDK
-// rejects mid-flight changes anyway. Clamps to Vercel's 1-8 range
-// to avoid an unhelpful API error on a typo.
-function getVcpuCount(): number {
-    const raw = Number(process.env.WEBLAB_VERCEL_VCPUS);
-    if (Number.isFinite(raw) && raw >= 1 && raw <= 8) return Math.floor(raw);
-    return 4;
-}
-const VCPUS = getVcpuCount();
+// vCPU count for sandboxes (default 2; `limits.ts`). Read once at module load
+// so the value is stable per server process.
+const VCPUS = vcpuCountFrom(process.env.WEBLAB_VERCEL_VCPUS);
 
-// Race a promise against a timeout so we never hang forever on a
-// stalled Vercel SDK call. Caller layers (SessionManager.start,
-// sandbox.fork retry loop) already retry on rejection, so the
-// timeout failure becomes a fast retry instead of a wedged UI.
-// TODO(bug-hunt): losing the race only rejects locally — it does NOT abort the
-// underlying SDK call. A slow-but-successful `Sandbox.create` leaves an
-// orphaned paid VM running until its own `timeout` elapses. Thread an
-// AbortSignal into the SDK calls so a timeout actually cancels the request.
-async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-        return await Promise.race([
-            p,
-            new Promise<T>((_, reject) => {
-                timer = setTimeout(
-                    () => reject(new Error(`[VercelSandbox] ${label} timed out after ${ms}ms`)),
-                    ms,
-                );
-            }),
-        ]);
-    } finally {
-        if (timer) clearTimeout(timer);
-    }
-}
 const PROJECT_ROOT = '/vercel/sandbox';
 
 export interface VercelSandboxProviderOptions {
@@ -182,12 +152,7 @@ function getCredentials(): VercelCredentials {
 }
 
 function getTimeoutMs(input?: number | null) {
-    const fromEnv = Number(process.env.VERCEL_SANDBOX_TIMEOUT_MS);
-    // Guard `> 0`: a negative `input` is truthy + finite and would otherwise
-    // be returned verbatim as the sandbox lifetime.
-    if (typeof input === 'number' && Number.isFinite(input) && input > 0) return input;
-    if (Number.isFinite(fromEnv) && fromEnv > 0) return fromEnv;
-    return DEFAULT_TIMEOUT_MS;
+    return timeoutMsFrom(input, process.env.VERCEL_SANDBOX_TIMEOUT_MS);
 }
 
 function splitShellCommand(command: string) {
@@ -309,6 +274,7 @@ async function resumeFromSnapshot(snapshotId: string, port: number) {
         }),
         SDK_CALL_TIMEOUT_MS,
         'resumeFromSnapshot',
+        stopLateSandbox,
     );
 }
 
@@ -536,6 +502,7 @@ export class VercelSandboxProvider extends Provider {
                 }),
                 SDK_CALL_TIMEOUT_MS,
                 'Sandbox.create(initialize)',
+                stopLateSandbox,
             );
         }
         return {};
@@ -586,6 +553,7 @@ export class VercelSandboxProvider extends Provider {
             }),
             SDK_CALL_TIMEOUT_MS,
             'Sandbox.create(scaffold)',
+            stopLateSandbox,
         );
         await scaffoldByFramework(sandbox, framework);
         await runInstallOrThrow(sandbox);
@@ -609,7 +577,7 @@ export class VercelSandboxProvider extends Provider {
             (input.framework === 'static-html' ? runtime.devCommand : GIT_NEXT_DEV_COMMAND);
         // Git clone needs a longer ceiling than the snapshot path —
         // Vercel sandbox clones can take up to 5 minutes for large
-        // repos. Use the per-sandbox timeout (default 45min) rather
+        // repos. Use the per-sandbox timeout (default 20 min, `limits.ts`) rather
         // than the short SDK-call timeout.
         const sandbox = await Sandbox.create({
             source: {
