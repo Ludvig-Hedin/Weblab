@@ -12,4 +12,10 @@ export { editor } from "./editor";
 export type { Design } from "./generated/editor";
 export { design } from "./generated/editor";
 export type { StudioTheme } from "./studio";
-export { buildStudioCss, studioFrame, studioLight } from "./studio";
+export {
+  buildStudioCss,
+  studioDark,
+  studioFrame,
+  studioLight,
+  studioType,
+} from "./studio";
