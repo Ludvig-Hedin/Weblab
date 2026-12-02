@@ -141,7 +141,7 @@ export function useEditorStatePersistence(
             const frameData = editorEngine.frames.get(elementFrameId);
             if (!frameData?.view) return;
             try {
-                const el = await frameData.view.getElementByOid(oid, false);
+                const el = await frameData.view.getElementByOid(oid, true);
                 // Re-check after await: the effect may have torn down or the
                 // user may have manually clicked something else mid-flight.
                 if (cancelled) return;

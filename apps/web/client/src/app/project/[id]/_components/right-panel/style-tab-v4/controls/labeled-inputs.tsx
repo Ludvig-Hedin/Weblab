@@ -182,7 +182,8 @@ export function LabeledNumberInput({
 
     return (
         <div className={cn(FIELD_BASE_CLASSES, 'flex min-w-0 items-center gap-2', className)}>
-            <LabelInline>{label}</LabelInline>
+            {/* No label: the field is a plain number with its unit (e.g. a gradient stop's %). */}
+            {label ? <LabelInline>{label}</LabelInline> : null}
             <input
                 ref={inputRef}
                 type="text"
