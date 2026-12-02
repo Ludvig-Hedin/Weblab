@@ -144,7 +144,7 @@ export default function MembersPage() {
             </header>
 
             {isPersonal && (
-                <section className="bg-background-secondary/40 flex flex-col gap-2 rounded-md border p-4">
+                <section className="border-border flex flex-col gap-2 border-t pt-4">
                     <h2 className="text-foreground text-smallPlus">Personal workspaces are solo</h2>
                     <p className="text-foreground-tertiary text-mini">
                         Personal workspaces can&apos;t be shared. Create a team workspace to invite
@@ -159,7 +159,7 @@ export default function MembersPage() {
             )}
 
             {!isPersonal && canInvite && (
-                <section className="bg-background-secondary/40 flex flex-col gap-3 rounded-md border p-4">
+                <section className="border-border flex flex-col gap-3 border-t pt-4">
                     <header>
                         <h2 className="text-foreground text-smallPlus">
                             Invite to workspace: {workspace.name}
@@ -229,14 +229,14 @@ export default function MembersPage() {
                 </section>
             )}
 
-            <section className="flex flex-col gap-2">
+            <section className="border-border divide-border flex flex-col divide-y border-y">
                 {isLoading ? (
-                    <p className="text-foreground-tertiary text-small">Loading…</p>
+                    <p className="text-foreground-tertiary text-small py-3">Loading…</p>
                 ) : (
                     (members ?? []).map((m) => (
                         <div
                             key={m._id}
-                            className="border-border flex items-center gap-3 rounded-md border p-3"
+                            className="flex min-h-14 items-center gap-3 py-3"
                         >
                             <div className="flex flex-1 flex-col">
                                 <span className="text-foreground text-smallPlus">

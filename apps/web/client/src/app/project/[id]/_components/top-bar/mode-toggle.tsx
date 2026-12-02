@@ -133,7 +133,7 @@ export const ModeToggle = observer(() => {
                         <Button
                             variant="ghost"
                             size="compact"
-                            className="text-foreground-primary text-small"
+                            className="text-foreground-primary text-sm"
                         >
                             {activeLabel}
                             <Icons.ChevronDown className="h-3 w-3 opacity-60" />
@@ -145,7 +145,7 @@ export const ModeToggle = observer(() => {
                                 key={item.mode}
                                 onClick={() => editorEngine.state.setEditorMode(item.mode)}
                                 className={cn(
-                                    'text-small cursor-pointer',
+                                    'text-sm cursor-pointer',
                                     mode === item.mode && 'text-foreground-primary font-medium',
                                 )}
                             >
@@ -205,7 +205,7 @@ export const ModeToggle = observer(() => {
                                         value={item.mode}
                                         aria-label={item.hotkey.description}
                                         className={cn(
-                                            'text-small relative z-10 h-8 cursor-pointer rounded-md bg-transparent px-4 whitespace-nowrap transition-colors duration-150 ease-in-out',
+                                            'text-sm relative z-10 h-8 cursor-pointer rounded-md bg-transparent px-4 whitespace-nowrap transition-colors duration-150 ease-in-out',
                                             mode === item.mode
                                                 ? 'text-foreground-active hover:text-foreground-active hover:bg-transparent'
                                                 : 'text-foreground-tertiary hover:text-foreground-secondary hover:bg-transparent',

@@ -64,7 +64,7 @@ export const TopBar = observer(() => {
                 <ProjectBreadcrumb />
                 {EDITOR_SCOPE.branches && (
                     <>
-                        <span className="text-foreground-secondary/50 text-small">/</span>
+                        <span className="text-foreground-secondary/50 text-sm">/</span>
                         <BranchDisplay />
                     </>
                 )}

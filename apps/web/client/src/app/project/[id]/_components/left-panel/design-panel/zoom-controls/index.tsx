@@ -5,14 +5,21 @@ import { useTranslations } from 'next-intl';
 import { EditorAttributes } from '@weblab/constants';
 import { HotkeyLabel } from '@weblab/ui/hotkey-label';
 import { Input } from '@weblab/ui/input';
+import { Icons } from '@weblab/ui/icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@weblab/ui/popover';
 import { Tooltip, TooltipContent, TooltipPortal, TooltipTrigger } from '@weblab/ui/tooltip';
+import { cn } from '@weblab/ui/utils';
 
 import { Hotkey } from '@/components/hotkey';
 import { useEditorEngine } from '@/components/store/editor';
 import { transKeys } from '@/i18n/keys';
 
-export const ZoomControls = observer(() => {
+/**
+ * Zoom presets menu (type a value, in, out, fit, 100%, 200%).
+ * `toolbar` renders a small chevron next to the bottom toolbar's zoom value;
+ * the left rail used to show a second "56%" button for the same menu.
+ */
+export const ZoomControls = observer(({ placement = 'toolbar' }: { placement?: 'toolbar' | 'rail' }) => {
     const editorEngine = useEditorEngine();
     const scale = editorEngine.canvas.scale;
     const t = useTranslations();
@@ -124,16 +131,34 @@ export const ZoomControls = observer(() => {
                         className="flex h-full w-full items-center justify-center"
                         asChild
                     >
-                        <button className="text-mini text-foreground-tertiary hover:bg-background-bar-active hover:text-foreground-primary flex h-10 w-10 items-center justify-center rounded-md">
-                            <span>{Math.round(scale * 100)}%</span>
-                        </button>
+                        {placement === 'toolbar' ? (
+                            <button
+                                aria-label={t(transKeys.editor.zoom.level)}
+                                className="text-foreground-tertiary hover:bg-background-bar-active hover:text-foreground-primary flex h-9 w-5 items-center justify-center rounded-md transition-colors duration-150"
+                            >
+                                <Icons.ChevronDown className="h-3.5 w-3.5" />
+                            </button>
+                        ) : (
+                            <button className="text-mini text-foreground-tertiary hover:bg-background-bar-active hover:text-foreground-primary flex h-10 w-10 items-center justify-center rounded-md">
+                                <span>{Math.round(scale * 100)}%</span>
+                            </button>
+                        )}
                     </PopoverTrigger>
                 </TooltipTrigger>
                 <TooltipPortal>
-                    <TooltipContent side="right">{t(transKeys.editor.zoom.level)}</TooltipContent>
+                    <TooltipContent side={placement === 'toolbar' ? 'top' : 'right'}>
+                        {t(transKeys.editor.zoom.level)}
+                    </TooltipContent>
                 </TooltipPortal>
             </Tooltip>
-            <PopoverContent className="bg-background-primary border-border ml-5 flex w-42 min-w-42 flex-col rounded-md border p-1.5 shadow-xl">
+            <PopoverContent
+                side={placement === 'toolbar' ? 'top' : 'right'}
+                sideOffset={placement === 'toolbar' ? 12 : 4}
+                className={cn(
+                    'bg-popover border-border-popover flex w-42 min-w-42 flex-col rounded-xl border p-1',
+                    placement === 'rail' && 'ml-5',
+                )}
+            >
                 <Input
                     value={inputValue}
                     onChange={(e) => setInputValue(e.target.value)}
@@ -142,47 +167,48 @@ export const ZoomControls = observer(() => {
                             handleCustomZoom(inputValue);
                         }
                     }}
-                    className="text-smallPlus border-border focus-visible:border-foreground-brand mb-1 h-6 rounded-md border p-1 text-left"
+                    className="mb-1 h-7 rounded-sm px-2 text-left"
+                    size="xs"
                     autoFocus
                 />
                 <button
                     onClick={() => handleZoom(1)}
-                    className="hover:bg-background-bar-active w-full rounded-md px-2 py-1.5 text-left"
+                    className="hover:bg-accent w-full rounded-sm px-2 py-1.5 text-left"
                 >
                     <HotkeyLabel
-                        className="text-mini w-full justify-between"
+                        className="text-small w-full justify-between"
                         hotkey={Hotkey.ZOOM_IN}
                     />
                 </button>
                 <button
                     onClick={() => handleZoom(-1)}
-                    className="hover:bg-background-bar-active w-full rounded-md px-2 py-1.5 text-left"
+                    className="hover:bg-accent w-full rounded-sm px-2 py-1.5 text-left"
                 >
                     <HotkeyLabel
-                        className="text-mini w-full justify-between"
+                        className="text-small w-full justify-between"
                         hotkey={Hotkey.ZOOM_OUT}
                     />
                 </button>
                 <button
                     onClick={handleZoomToFit}
-                    className="hover:bg-background-bar-active w-full rounded-md px-2 py-1.5 text-left"
+                    className="hover:bg-accent w-full rounded-sm px-2 py-1.5 text-left"
                 >
                     <HotkeyLabel
-                        className="text-mini w-full justify-between"
+                        className="text-small w-full justify-between"
                         hotkey={Hotkey.ZOOM_FIT}
                     />
                 </button>
                 <button
                     onClick={() => (editorEngine.canvas.scale = 1)}
-                    className="hover:bg-background-bar-active w-full rounded-md px-2 py-1.5 text-left"
+                    className="hover:bg-accent w-full rounded-sm px-2 py-1.5 text-left"
                 >
-                    <span className="text-mini flex-grow">{t(transKeys.editor.zoom.reset)}</span>
+                    <span className="text-small flex-grow">{t(transKeys.editor.zoom.reset)}</span>
                 </button>
                 <button
                     onClick={() => (editorEngine.canvas.scale = 2)}
-                    className="hover:bg-background-bar-active w-full rounded-md px-2 py-1.5 text-left"
+                    className="hover:bg-accent w-full rounded-sm px-2 py-1.5 text-left"
                 >
-                    <span className="text-mini flex-grow">{t(transKeys.editor.zoom.double)}</span>
+                    <span className="text-small flex-grow">{t(transKeys.editor.zoom.double)}</span>
                 </button>
             </PopoverContent>
         </Popover>

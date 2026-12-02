@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { useTranslations } from 'next-intl';
 
@@ -68,6 +68,12 @@ export const ElementSection = observer(function ElementSection() {
     // `registerView` attaches the iframe view this reference flips from
     // `null` to a value and the effect below re-runs.
     const frameView = selected ? editorEngine.frames.get(selected.frameId)?.view : null;
+    // Undo/redo/edits change the element's classes in the canvas without
+    // changing the selection object, so the panel re-reads on every history
+    // step too. Before this the Classes list lagged one step behind (after
+    // Undo it still showed the undone class).
+    const lastReadKeyRef = useRef<string | null>(null);
+    const historyTick = `${editorEngine.history.length}:${editorEngine.history.canRedo ? 1 : 0}`;
 
     useEffect(() => {
         let cancelled = false;
@@ -83,8 +89,12 @@ export const ElementSection = observer(function ElementSection() {
             setIsLoading(true);
             return;
         }
-        setIsLoading(true);
-        void (async () => {
+        // Only a new selection shows the loading state; a history re-read
+        // updates the fields in place without dimming them.
+        const isNewSelection = lastReadKeyRef.current !== `${selected.frameId}:${selected.domId}`;
+        lastReadKeyRef.current = `${selected.frameId}:${selected.domId}`;
+        if (isNewSelection) setIsLoading(true);
+        const read = async () => {
             try {
                 const next = await frameView.getActionElement(selected.domId);
                 if (!cancelled) setActionElement(next);
@@ -93,11 +103,16 @@ export const ElementSection = observer(function ElementSection() {
             } finally {
                 if (!cancelled) setIsLoading(false);
             }
-        })();
+        };
+        void read();
+        // The canvas applies a history step a moment after the store records
+        // it; read once more after it settles so the list shows the result.
+        const settle = window.setTimeout(() => void read(), 350);
         return () => {
             cancelled = true;
+            window.clearTimeout(settle);
         };
-    }, [frameView, selected]);
+    }, [frameView, selected, historyTick]);
 
     const className = useMemo(
         () => actionElement?.attributes.className ?? actionElement?.attributes.class ?? '',
