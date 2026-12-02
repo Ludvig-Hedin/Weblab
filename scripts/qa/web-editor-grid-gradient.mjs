@@ -411,7 +411,13 @@ try {
     s = await canvasState(p);
     mark('canvas after reload', s);
     check('reload: grid, span and gradient persist', s?.blockDisplay === 'grid' && /span 2/.test(s?.h1Column ?? '') && stops(s?.mainBg) === 3 && /90deg/.test(s?.mainBg ?? ''), s);
-    await selectUp(p, 1);
+    // The canvas text shows before the editor has wired selection up again;
+    // select until the block's grid controls appear.
+    for (let i = 0; i < 4; i++) {
+        await p.waitForTimeout(3000);
+        await selectUp(p, 1);
+        if (await p.getByLabel('Number of columns', { exact: true }).first().isVisible().catch(() => false)) break;
+    }
     // The panel reads the saved classes a moment after selection; poll.
     let columnsValue = '';
     for (let i = 0; i < 20 && columnsValue !== '2'; i++) {
