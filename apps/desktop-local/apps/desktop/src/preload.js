@@ -1,6 +1,26 @@
 const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const studio = process.argv.includes("--weblab-studio");
 
+// Weblab Studio's window takes its own light or dark look (styles.css keys
+// it on this attribute). Set here, before the page paints, so it never shows
+// the public flavor's dark window first.
+if (studio) {
+  const mark = () => {
+    const root = document.documentElement;
+    if (root) {
+      root.dataset.flavor = "studio";
+    }
+    return Boolean(root);
+  };
+  if (!mark()) {
+    new MutationObserver((_records, observer) => {
+      if (mark()) {
+        observer.disconnect();
+      }
+    }).observe(document, { childList: true });
+  }
+}
+
 // Finder files enter here. Only local folder paths reach main, where Weblab
 // checks that the folder is a website before opening it.
 document.addEventListener(
