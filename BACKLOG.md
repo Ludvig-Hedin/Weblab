@@ -66,7 +66,8 @@ later without re-discovering the context.
   4. Gradient: no dragging stops on the bar, no colour hints, conic gradients and layered backgrounds edit as text, and the colour field in a stop row has no variable binding.
   5. Background type detection treats the browser's transparent default colour as Solid (older behaviour).
   6. The full web client test run (`bun test src`) has 84 failing tests on main too (shared module mocks leak between files when all run together); every file passes when run alone.
-  7. The DEV web client crashes under `next dev` on an 8 GB machine while compiling the editor page (Turbopack reaches ~7 GB); live QA now uses a production build (`next build` + `next start`).
+  7. The DEV web client crashes under `next dev` on an 8 GB machine while compiling the editor page (Turbopack, and webpack too, reach ~7 GB). Live QA of the editor needs a 16 GB test machine for ~12 minutes (a few cents); a production build would fit 8 GB but its CSP allows only `wss:` to the sandbox server.
+  8. Older issues the visual review found (not caused by this slice): long breakpoint class chips overflow the Element › Classes box and hide their remove button; the ID field's `hero-section` placeholder looks like a real value; switching selection briefly shows empty values and Grid child / grid controls pop in and shift the panel; the gradient bar is preview-only (no dragging stops).
 - **Tags:** `#editor` `#test-gap`
 
 ### Web editor: Webflow-parity limits after the rare-CSS slice
