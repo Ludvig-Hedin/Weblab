@@ -33,6 +33,7 @@ import { createTRPCClient, createWSClient, wsLink } from '@trpc/client';
 import superjson from 'superjson';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { stopSandboxes } from './lib/stop-sandboxes.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const SANDBOX_WS = process.env.SANDBOX_WS ?? 'ws://localhost:8081/trpc';
@@ -301,7 +302,13 @@ try {
     const owner = await newSession('owner');
     const p = owner.page;
     await signIn(p, OWNER, 'owner');
-    const createToken = await convexToken(p);
+    let createToken = await convexToken(p);
+    if (!createToken) {
+        // The session can land a moment after the redirect; reload once.
+        await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        createToken = await convexToken(p);
+    }
+    if (!createToken) throw new Error('no Convex token after sign-in');
     const created = await fetch(`${CONVEX_URL}/api/action`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${createToken}` },
@@ -384,7 +391,7 @@ try {
 
     // ── Undo / Redo (before reload: history is per tab) ──
     await p.getByRole('button', { name: /^Undo/ }).first().click({ timeout: 10_000 });
-    await p.waitForTimeout(7000);
+    await p.waitForTimeout(2500);
     s = await canvasState(p);
     check('Undo: canvas back to two stops', stops(s?.mainBg) === 2, s?.mainBg);
     file = await waitSaved(sc.client, (t) => !/bg-\[linear-gradient\(90deg[^\]]*50%/.test(t));
@@ -405,7 +412,13 @@ try {
     mark('canvas after reload', s);
     check('reload: grid, span and gradient persist', s?.blockDisplay === 'grid' && /span 2/.test(s?.h1Column ?? '') && stops(s?.mainBg) === 3 && /90deg/.test(s?.mainBg ?? ''), s);
     await selectUp(p, 1);
-    check('reload: Columns reads 2 and is marked', (await p.getByLabel('Number of columns', { exact: true }).first().inputValue().catch(() => '')) === '2' && (await markOn(p, 'Columns')));
+    // The panel reads the saved classes a moment after selection; poll.
+    let columnsValue = '';
+    for (let i = 0; i < 20 && columnsValue !== '2'; i++) {
+        columnsValue = await p.getByLabel('Number of columns', { exact: true }).first().inputValue().catch(() => '');
+        if (columnsValue !== '2') await p.waitForTimeout(750);
+    }
+    check('reload: Columns reads 2 and is marked', columnsValue === '2' && (await markOn(p, 'Columns')), columnsValue);
     await shot(p, '9-after-reload');
 
     sc.close();
@@ -418,6 +431,8 @@ try {
     }
 }
 for (const s of openSessions) await s.context.close().catch(() => {});
+// Stop the test site now instead of letting it idle until its timeout.
+await stopSandboxes([sandboxId], log);
 await writeFile(path.join(OUT_DIR, `${tag}-timeline.json`), JSON.stringify({ projectId, sandboxId, timeline, checks }, null, 2));
 await writeFile(path.join(OUT_DIR, `${tag}-console-errors.txt`), consoleErrors.join('\n'));
 await browser.close();
