@@ -57,6 +57,11 @@ export interface KeepAliveTracker {
     beat(sandboxId: string, handle: KeepAliveHandle): Promise<number>;
     /** A file, command or setup change landed: remember to checkpoint it. */
     noteWrite(sandboxId: string, handle: Pick<KeepAliveHandle, 'createdAt' | 'timeout'>): void;
+    /** A running sandbox found at startup: it may hold work saved before a restart. */
+    seed(sandboxId: string, handle: Pick<KeepAliveHandle, 'createdAt' | 'timeout'>): void;
+    setSaving(sandboxId: string, saving: boolean): void;
+    /** Writes are refused while a sandbox is being snapshotted. */
+    isSaving(sandboxId: string): boolean;
     /** Sandboxes that should be checkpointed now (taken out of the tracker). */
     takeDueCheckpoints(): string[];
     /** Put a sandbox back after a failed checkpoint so it is retried. */
@@ -68,6 +73,10 @@ export interface KeepAliveTracker {
 export function createKeepAlive(now: () => number = Date.now): KeepAliveTracker {
     const tracked = new Map<string, Tracked>();
     const failed = new Map<string, Tracked>();
+    const saving = new Set<string>();
+    // A sandbox older than this process may hold edits written before a
+    // restart, which this tracker never saw: treat it as unsaved.
+    const startedAt = now();
 
     const entry = (sandboxId: string, handle: Pick<KeepAliveHandle, 'createdAt' | 'timeout'>): Tracked => {
         const fromHandle = handle.createdAt.getTime() + handle.timeout;
@@ -86,7 +95,7 @@ export function createKeepAlive(now: () => number = Date.now): KeepAliveTracker 
                 expiresAt: fromHandle,
                 lastBeatAt: 0,
                 lastExtendAttemptAt: 0,
-                dirty: false,
+                dirty: handle.createdAt.getTime() < startedAt,
                 cannotExtend: false,
                 inFlight: null,
             };
@@ -134,6 +143,19 @@ export function createKeepAlive(now: () => number = Date.now): KeepAliveTracker 
             entry(sandboxId, handle).dirty = true;
         },
 
+        seed(sandboxId, handle) {
+            entry(sandboxId, handle).dirty = true;
+        },
+
+        setSaving(sandboxId, isSaving) {
+            if (isSaving) saving.add(sandboxId);
+            else saving.delete(sandboxId);
+        },
+
+        isSaving(sandboxId) {
+            return saving.has(sandboxId);
+        },
+
         takeDueCheckpoints() {
             const t = now();
             const due: string[] = [];
@@ -169,6 +191,7 @@ export function createKeepAlive(now: () => number = Date.now): KeepAliveTracker 
         forget(sandboxId) {
             tracked.delete(sandboxId);
             failed.delete(sandboxId);
+            saving.delete(sandboxId);
         },
 
         size() {

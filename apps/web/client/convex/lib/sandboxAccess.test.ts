@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import type { Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { _authorize, _recordCheckpoint } from '../sandboxAccess';
+import { _abortCheckpoint, _authorize, _beginCheckpoint, _recordCheckpoint } from '../sandboxAccess';
 import {
     isPlausibleSandboxId,
+    checkpointInProgress,
     readCheckpointRequest,
     readSandboxAccessRequest,
     sandboxAccessAllowed,
@@ -115,7 +116,12 @@ function fixture(accessMode: 'workspace' | 'restricted' = 'workspace') {
         (_recordCheckpoint as unknown as {
             _handler: (c: QueryCtx, a: unknown) => Promise<{ recorded: boolean; supersededSnapshotId?: string }>;
         })._handler(ctx, { sandboxId, snapshotId });
-    return { authorize, put, get, record };
+    type Handler<T> = { _handler: (c: QueryCtx, a: unknown) => Promise<T> };
+    const begin = (sandboxId: string) =>
+        (_beginCheckpoint as unknown as Handler<{ ok: boolean }>)._handler(ctx, { sandboxId });
+    const abort = (sandboxId: string) =>
+        (_abortCheckpoint as unknown as Handler<{ cleared: boolean }>)._handler(ctx, { sandboxId });
+    return { authorize, put, get, record, begin, abort };
 }
 
 const oldAllowlist = process.env.WEBLAB_SIGN_IN_ALLOWLIST;
@@ -343,9 +349,34 @@ describe('checkpoints recorded before an idle sandbox stops', () => {
         expect(await f.record('sbx_csb1', 'snap_x')).toEqual({ recorded: false });
     });
 
+    it('marks the branch while saving, one checkpoint at a time, and clears the mark', async () => {
+        const f = fixture();
+        expect(await f.begin(SANDBOX)).toEqual({ ok: true });
+        const meta = () => (f.get('branches:one') as { runtimeMetadata: unknown }).runtimeMetadata;
+        expect(checkpointInProgress(meta(), Date.now())).toBe(true);
+        expect(await f.begin(SANDBOX)).toEqual({ ok: false });
+        expect(await f.abort(SANDBOX)).toEqual({ cleared: true });
+        expect(checkpointInProgress(meta(), Date.now())).toBe(false);
+        expect(await f.begin(SANDBOX)).toEqual({ ok: true });
+        await f.record(SANDBOX, 'snap_done');
+        expect(checkpointInProgress(meta(), Date.now())).toBe(false);
+        expect(checkpointInProgress(meta(), Date.now() + 10 * 60_000)).toBe(false);
+    });
+
+    it('never lets the sandbox server begin a checkpoint of something that is not a Weblab site', async () => {
+        const f = fixture();
+        expect(await f.begin('sbx_unknown1')).toEqual({ ok: false });
+        f.put('branches', 'branches:ce', { projectId, sandboxId: 'sbx_ce1', runtimeType: 'cloud', runtimeMetadata: VERCEL });
+        f.put('cloudEditorStates', 'cloudEditorStates:ce', { branchId: 'branches:ce' });
+        expect(await f.begin('sbx_ce1')).toEqual({ ok: false });
+        expect(await f.abort('sbx_unknown1')).toEqual({ cleared: false });
+    });
+
     it('reads only well-formed checkpoint bodies', () => {
-        expect(readCheckpointRequest({ sandboxId: 'sbx_a1', snapshotId: 'snap_b2' })).toEqual({ sandboxId: 'sbx_a1', snapshotId: 'snap_b2' });
-        for (const body of [null, {}, { sandboxId: 'sbx_a1' }, { sandboxId: 'sbx a', snapshotId: 'snap' }, { sandboxId: 'sbx_a1', snapshotId: 5 }]) {
+        expect(readCheckpointRequest({ phase: 'record', sandboxId: 'sbx_a1', snapshotId: 'snap_b2' })).toEqual({ phase: 'record', sandboxId: 'sbx_a1', snapshotId: 'snap_b2' });
+        expect(readCheckpointRequest({ phase: 'begin', sandboxId: 'sbx_a1' })).toEqual({ phase: 'begin', sandboxId: 'sbx_a1' });
+        expect(readCheckpointRequest({ phase: 'abort', sandboxId: 'sbx_a1', snapshotId: 'x' })).toEqual({ phase: 'abort', sandboxId: 'sbx_a1' });
+        for (const body of [null, {}, { phase: 'record', sandboxId: 'sbx_a1' }, { phase: 'begin', sandboxId: 'sbx a' }, { phase: 'record', sandboxId: 'sbx_a1', snapshotId: 5 }, { phase: 'delete', sandboxId: 'sbx_a1' }]) {
             expect(readCheckpointRequest(body)).toBeNull();
         }
         expect(withCheckpointSnapshot({ cloud: { provider: 'other' } }, 'snap')).toBeNull();

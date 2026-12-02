@@ -102,18 +102,54 @@ export function keepServerOwnedRuntime(existing: unknown, incoming: unknown): un
     return stored === undefined ? rest : { ...rest, cloud: stored };
 }
 
-export interface SandboxCheckpointRequest {
-    sandboxId: string;
-    snapshotId: string;
-}
+export type SandboxCheckpointRequest =
+    | { phase: 'begin'; sandboxId: string }
+    | { phase: 'record'; sandboxId: string; snapshotId: string }
+    | { phase: 'abort'; sandboxId: string };
 
 /** Strict body check for `POST /sandbox-access/v1/checkpoint`. */
 export function readCheckpointRequest(body: unknown): SandboxCheckpointRequest | null {
     if (!body || typeof body !== 'object') return null;
-    const { sandboxId, snapshotId } = body as Record<string, unknown>;
+    const { phase, sandboxId, snapshotId } = body as Record<string, unknown>;
     if (typeof sandboxId !== 'string' || !isPlausibleSandboxId(sandboxId)) return null;
+    if (phase === 'begin' || phase === 'abort') return { phase, sandboxId };
+    if (phase !== 'record') return null;
     if (typeof snapshotId !== 'string' || !isPlausibleSandboxId(snapshotId)) return null;
-    return { sandboxId, snapshotId };
+    return { phase, sandboxId, snapshotId };
+}
+
+/** How long a checkpoint may hold the branch before the mark is ignored. */
+export const CHECKPOINT_MARK_MS = 5 * 60 * 1000;
+
+function vercelCloud(runtimeMetadata: unknown): { metadata: Record<string, unknown>; cloud: Record<string, unknown> } | null {
+    if (!runtimeMetadata || typeof runtimeMetadata !== 'object' || Array.isArray(runtimeMetadata)) return null;
+    const metadata = runtimeMetadata as Record<string, unknown>;
+    const cloud = metadata.cloud;
+    if (!cloud || typeof cloud !== 'object' || Array.isArray(cloud)) return null;
+    if ((cloud as Record<string, unknown>).provider !== 'vercel_sandbox') return null;
+    return { metadata, cloud: cloud as Record<string, unknown> };
+}
+
+/** Is a checkpoint of this branch's sandbox under way right now? Restore waits for it. */
+export function checkpointInProgress(runtimeMetadata: unknown, now: number): boolean {
+    const found = vercelCloud(runtimeMetadata);
+    const until = found?.cloud.checkpointingUntil;
+    return typeof until === 'number' && until > now;
+}
+
+/** Metadata with the "checkpoint under way" mark set until `until`, or null. */
+export function withCheckpointMark(runtimeMetadata: unknown, until: number): Record<string, unknown> | null {
+    const found = vercelCloud(runtimeMetadata);
+    if (!found) return null;
+    return { ...found.metadata, cloud: { ...found.cloud, checkpointingUntil: until } };
+}
+
+/** Metadata without the mark (after an aborted checkpoint), or null when there is none. */
+export function withoutCheckpointMark(runtimeMetadata: unknown): Record<string, unknown> | null {
+    const found = vercelCloud(runtimeMetadata);
+    if (!found || found.cloud.checkpointingUntil === undefined) return null;
+    const { checkpointingUntil: _cleared, ...cloud } = found.cloud;
+    return { ...found.metadata, cloud };
 }
 
 /**
@@ -122,12 +158,10 @@ export function readCheckpointRequest(body: unknown): SandboxCheckpointRequest |
  * branch (nothing to record).
  */
 export function withCheckpointSnapshot(runtimeMetadata: unknown, snapshotId: string): Record<string, unknown> | null {
-    if (!runtimeMetadata || typeof runtimeMetadata !== 'object' || Array.isArray(runtimeMetadata)) return null;
-    const metadata = runtimeMetadata as Record<string, unknown>;
-    const cloud = metadata.cloud;
-    if (!cloud || typeof cloud !== 'object' || Array.isArray(cloud)) return null;
-    if ((cloud as Record<string, unknown>).provider !== 'vercel_sandbox') return null;
-    return { ...metadata, cloud: { ...(cloud as Record<string, unknown>), snapshotId, snapshotIsCheckpoint: true } };
+    const found = vercelCloud(runtimeMetadata);
+    if (!found) return null;
+    const { checkpointingUntil: _cleared, ...cloud } = found.cloud;
+    return { ...found.metadata, cloud: { ...cloud, snapshotId, snapshotIsCheckpoint: true } };
 }
 
 /**

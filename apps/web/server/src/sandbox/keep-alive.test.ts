@@ -140,3 +140,34 @@ describe('checkpoint before a sandbox lapses', () => {
         expect(tracker.takeDueCheckpoints()).toEqual(['sbx']);
     });
 });
+
+describe('after a sandbox server restart', () => {
+    test('a sandbox older than the process is treated as holding unsaved work', async () => {
+        let now = 30 * MIN; // process starts at 30 min
+        const tracker = createKeepAlive(() => now);
+        const older = fakeSandbox(20 * MIN, 20 * MIN); // created before the restart
+        const newer = fakeSandbox(31 * MIN, 20 * MIN);
+        now = 31 * MIN;
+        await tracker.beat('older', older.handle);
+        await tracker.beat('newer', newer.handle);
+        now = 41 * MIN; // both idle for 10 min; older (extended to 43) is near its end
+        expect(tracker.takeDueCheckpoints()).toEqual(['older']);
+    });
+
+    test('running sandboxes seeded at startup are saved before they lapse', () => {
+        let now = 0;
+        const tracker = createKeepAlive(() => now);
+        tracker.seed('sbx', { createdAt: new Date(0), timeout: 20 * MIN });
+        now = 18 * MIN;
+        expect(tracker.takeDueCheckpoints()).toEqual(['sbx']);
+    });
+
+    test('writes are refused only while a sandbox is being saved', () => {
+        const tracker = createKeepAlive(() => 0);
+        expect(tracker.isSaving('sbx')).toBe(false);
+        tracker.setSaving('sbx', true);
+        expect(tracker.isSaving('sbx')).toBe(true);
+        tracker.forget('sbx');
+        expect(tracker.isSaving('sbx')).toBe(false);
+    });
+});

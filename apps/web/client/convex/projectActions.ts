@@ -17,6 +17,10 @@ import {
 } from './lib/aiGuardAction';
 import { deriveRepoName } from './lib/repoName';
 import { mapSandboxProvisionError, type SandboxErrorData } from './lib/sandboxErrors';
+import { checkpointInProgress } from './lib/sandboxAccess';
+
+/** How long restore waits for an in-progress checkpoint before asking to retry. */
+const CHECKPOINT_WAIT_MS = 90_000;
 
 // Node-only actions for the projects domain. These wrap external SDK calls
 // (Firecrawl HTTP API, Vercel Sandbox SDK, sharp image compression,
@@ -1337,12 +1341,28 @@ export const restoreSandbox = action({
             projectId: args.projectId,
         });
 
-        const branchWithFrames = asBranchWithFrames(
-            await ctx.runQuery(internal.branches._getBranchWithFrames, {
-                branchId: args.branchId,
-            }),
-        );
-        const branch = branchWithFrames?.branch;
+        // An idle sandbox may be saving its latest work right now (the sandbox
+        // server's checkpoint). Wait for it, so restore resumes that work
+        // instead of the older snapshot.
+        const readBranch = async () =>
+            asBranchWithFrames(
+                await ctx.runQuery(internal.branches._getBranchWithFrames, {
+                    branchId: args.branchId,
+                }),
+            )?.branch;
+        let branch = await readBranch();
+        for (let waited = 0; branch && checkpointInProgress(branch.runtimeMetadata, Date.now()); waited += 3_000) {
+            if (waited >= CHECKPOINT_WAIT_MS) {
+                throw new ConvexError({
+                    kind: 'unknown',
+                    status: null,
+                    message: 'Saving the latest changes to this site. Try again in a moment.',
+                    retryable: true,
+                } satisfies SandboxErrorData);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 3_000));
+            branch = await readBranch();
+        }
         if (!branch || branch.projectId !== args.projectId) {
             throw new Error('NOT_FOUND: branch');
         }
