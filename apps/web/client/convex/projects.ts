@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { ConvexError, v } from 'convex/values';
 
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
@@ -7,7 +7,7 @@ import { internalMutation, internalQuery, mutation, query } from './_generated/s
 import { audit } from './lib/audit';
 import { vProjectAccessMode } from './lib/enums';
 import { getOptionalUser, requireCap, requireUser } from './lib/permissions';
-import { keepServerOwnedRuntime } from './lib/sandboxAccess';
+import { checkpointInProgress, keepServerOwnedRuntime } from './lib/sandboxAccess';
 import { resolvePersonalWorkspaceId } from './lib/personalWorkspace';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -1198,6 +1198,11 @@ export const _replaceBranchSandbox = internalMutation({
             throw new Error('NOT_FOUND: branch');
         }
         await requireCap(ctx, 'project.update', { projectId: args.projectId });
+        // A checkpoint of the current sandbox is saving the newest work; a
+        // restore that read the branch just before it must not replace it.
+        if (checkpointInProgress(branch.runtimeMetadata, Date.now())) {
+            throw new ConvexError('Saving the latest changes to this site. Try again in a moment.');
+        }
 
         const now = Date.now();
         await ctx.db.patch(args.projectId, {
