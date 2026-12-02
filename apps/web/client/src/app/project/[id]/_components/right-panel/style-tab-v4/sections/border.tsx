@@ -220,7 +220,7 @@ export const BorderSection = observer(function BorderSection() {
             <div className="flex flex-col gap-3 px-3 pb-3">
                 {/* ── Stroke group ──────────────────────────────────────── */}
                 <GroupShell
-                    label={t('border.stroke')}
+                    label={t('border.stroke')} marks={['border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-color', 'border-style']}
                     onReset={() =>
                         setMultiple([
                             { property: 'border-color', value: '' },
@@ -280,7 +280,7 @@ export const BorderSection = observer(function BorderSection() {
 
                 {/* ── Radius group ──────────────────────────────────────── */}
                 <GroupShell
-                    label={t('border.radius')}
+                    label={t('border.radius')} marks={['border-top-left-radius', 'border-top-right-radius', 'border-bottom-right-radius', 'border-bottom-left-radius']}
                     onReset={() =>
                         setMultiple([
                             { property: 'border-radius', value: '' },

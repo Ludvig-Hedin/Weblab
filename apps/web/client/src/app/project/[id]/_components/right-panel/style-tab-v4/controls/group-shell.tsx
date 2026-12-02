@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 
 import { cn } from '@weblab/ui/utils';
 
+import { useSetHere } from '../hooks/use-source-scope';
 import { GROUP_LABEL_CLASSES } from './constants';
 
 export interface GroupShellProps {
@@ -26,6 +27,11 @@ export interface GroupShellProps {
      * "clear" semantic (e.g. clear all padding sides, reset W to auto).
      */
     onReset?: () => void;
+    /**
+     * CSS properties this group edits. When any of them is set for exactly
+     * the breakpoint being edited, the label shows the "set here" dot.
+     */
+    marks?: readonly string[];
 }
 
 /**
@@ -52,9 +58,26 @@ export function GroupShell({
     className,
     gap = 6,
     onReset,
+    marks,
 }: GroupShellProps) {
     const t = useTranslations('editor.stylePanel');
+    const setHere = useSetHere(marks);
     const showHead = label !== undefined || actions !== undefined;
+    const labelContent = (
+        <>
+            {setHere && (
+                <span
+                    aria-label={t('common.setHere')}
+                    title={t('common.setHere')}
+                    data-set-here=""
+                    // Sits in the gutter left of the label, so marking a field
+                    // never moves its text out of line with its neighbours.
+                    className="bg-foreground-brand absolute top-1/2 -left-2.5 h-1.5 w-1.5 -translate-y-1/2 rounded-full"
+                />
+            )}
+            {label}
+        </>
+    );
     const handleLabelClick = (event: MouseEvent<HTMLButtonElement>) => {
         if (event.altKey && onReset) {
             event.preventDefault();
@@ -73,13 +96,13 @@ export function GroupShell({
                             title={t('common.altClickToReset')}
                             className={cn(
                                 GROUP_LABEL_CLASSES,
-                                'hover:text-foreground-primary cursor-pointer text-left transition-colors',
+                                'hover:text-foreground-primary relative cursor-pointer text-left transition-colors',
                             )}
                         >
-                            {label}
+                            {labelContent}
                         </button>
                     ) : (
-                        <span className={GROUP_LABEL_CLASSES}>{label}</span>
+                        <span className={cn(GROUP_LABEL_CLASSES, 'relative')}>{labelContent}</span>
                     )}
                     <div className="flex items-center gap-0.5">
                         {onReset && (

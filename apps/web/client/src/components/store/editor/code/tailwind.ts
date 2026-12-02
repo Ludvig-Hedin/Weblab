@@ -23,7 +23,9 @@ export function addTailwindToRequest(
     for (const [property, style] of Object.entries(styles)) {
         const clear = style.type === StyleChangeType.Remove || !style.value.trim();
         const previous = original[property];
-        const probe = previous?.value.trim() ? previous : { value: '0px', type: StyleChangeType.Value };
+        const probe = previous?.value.trim()
+            ? previous
+            : { value: probeValueFor(property), type: StyleChangeType.Value };
         const classes = writableClasses(request.oid, property, clear ? probe : style);
         if (!classes.length) throw new RejectedSourceEdit(`No writable Tailwind class for ${property}.`);
         if (clear) {
@@ -46,6 +48,69 @@ export function addTailwindToRequest(
         }
     }
     request.attributes.className = twMerge(request.attributes.className || '', newClasses);
+}
+
+const COLOR_PROPERTY = /color$|^fill$|^stroke$/;
+
+/** Keyword or shaped sample values; anything else probes with a length. */
+const PROBE_VALUES: Readonly<Record<string, string>> = {
+    'align-items': 'center',
+    'aspect-ratio': '16 / 9',
+    'backdrop-filter': 'blur(2px)',
+    'backface-visibility': 'hidden',
+    'background-image': 'linear-gradient(90deg, #000 0%, #fff 100%)',
+    'border-style': 'dashed',
+    'box-shadow': '0 1px 2px #000',
+    clear: 'both',
+    cursor: 'pointer',
+    display: 'grid',
+    filter: 'blur(2px)',
+    'flex-direction': 'column',
+    'flex-grow': '7',
+    float: 'left',
+    'font-family': 'Inter',
+    'font-weight': '600',
+    'grid-column': 'span 2 / span 2',
+    'grid-row': 'span 2 / span 2',
+    'grid-template-columns': 'repeat(3, 1fr)',
+    'grid-template-rows': 'repeat(3, 1fr)',
+    'justify-content': 'center',
+    'mix-blend-mode': 'multiply',
+    'object-fit': 'cover',
+    opacity: '0.7',
+    'outline-style': 'dashed',
+    overflow: 'hidden',
+    'perspective-origin': 'center',
+    'pointer-events': 'none',
+    position: 'relative',
+    rotate: '45deg',
+    'text-align': 'center',
+    'text-decoration-line': 'underline',
+    'text-shadow': '0 1px 2px #000',
+    'text-transform': 'uppercase',
+    'touch-action': 'none',
+    transform: 'scaleX(-1)',
+    'transform-origin': 'center',
+    'transform-style': 'preserve-3d',
+    transition: 'all 200ms ease',
+    'transition-delay': '100ms',
+    'transition-duration': '300ms',
+    'transition-property': 'opacity',
+    'transition-timing-function': 'ease-in',
+    'user-select': 'none',
+    'z-index': '7',
+};
+
+/**
+ * A sample value of the right type for a property, used to find the class
+ * family that writes it (to clear it, or to tell whether it is set). A length
+ * is right for sizes and spacing, but a colour probed with `0px` would find
+ * `text-[0px]` (font size), `text-align` would too, and a gradient would find
+ * a background position.
+ */
+export function probeValueFor(property: string): string {
+    if (COLOR_PROPERTY.test(property)) return '#123456';
+    return PROBE_VALUES[property] ?? '0px';
 }
 
 /**

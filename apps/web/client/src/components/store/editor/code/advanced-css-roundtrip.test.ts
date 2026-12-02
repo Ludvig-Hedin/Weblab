@@ -8,7 +8,7 @@ import { StyleChangeType } from '@weblab/models/style';
 import { getAstFromContent, getContentFromAst, transformAst } from '@weblab/parser';
 import { compile } from 'tailwindcss';
 
-import { addTailwindToRequest } from './tailwind';
+import { addTailwindToRequest, getTailwindClasses, probeValueFor } from './tailwind';
 
 const require = createRequire(import.meta.url);
 const tailwindDir = dirname(require.resolve('tailwindcss/package.json'));
@@ -181,4 +181,160 @@ describe('a written rare CSS value can be cleared again', () => {
             expect(await save(written, property, '', value)).toBe('p-2');
         });
     }
+});
+
+// ── Grid and gradients (style panel Layout › Grid, Grid child, Background › Gradient) ──
+
+describe('grid and gradient values save CSS that Tailwind v4 compiles back to the same value', () => {
+    const VALUES: Array<[property: string, value: string, expected: string]> = [
+        ['display', 'grid', 'display: grid'],
+        ['grid-template-columns', 'repeat(3, 1fr)', 'grid-template-columns: repeat(3,1fr)'],
+        ['grid-template-columns', 'repeat(4, 120px)', 'grid-template-columns: repeat(4,120px)'],
+        ['grid-template-columns', 'repeat(2, minmax(80px, 1fr))', 'grid-template-columns: repeat(2,minmax(80px,1fr))'],
+        ['grid-template-rows', 'repeat(2, auto)', 'grid-template-rows: repeat(2,auto)'],
+        ['grid-column', 'span 2 / span 2', 'grid-column: span 2 / span 2'],
+        ['grid-column', '2 / span 3', 'grid-column: 2 / span 3'],
+        ['grid-row', 'span 3 / span 3', 'grid-row: span 3 / span 3'],
+        ['gap', '16px', 'gap: 16px'],
+        ['background-image', 'linear-gradient(90deg, #ff0000 0%, #0000ff 100%)', 'background-image: linear-gradient(90deg,#ff0000 0%,#0000ff 100%)'],
+        ['background-image', 'linear-gradient(135deg, rgb(255, 0, 0) 0%, rgba(0, 0, 255, 0.5) 100%)', 'background-image: linear-gradient(135deg,rgb(255,0,0) 0%,rgba(0,0,255,0.5) 100%)'],
+        ['background-image', 'radial-gradient(circle at 30% 40%, #ffffff 0%, #000000 100%)', 'background-image: radial-gradient(circle at 30% 40%,#ffffff 0%,#000000 100%)'],
+        ['background-image', 'linear-gradient(180deg, rgb(30, 64, 175) 0%, rgb(15, 32, 88) 50%, #000000 100%)', 'background-image: linear-gradient(180deg,rgb(30,64,175) 0%,rgb(15,32,88) 50%,#000000 100%)'],
+    ];
+    for (const [property, value, expected] of VALUES) {
+        test(`${property}: ${value}`, async () => {
+            const classes = await save('', property, value);
+            expect(classes).not.toBe('');
+            expect(await compileClasses(classes.split(' ')), classes).toContain(expected);
+        });
+    }
+
+    test('changing tracks, span or gradient leaves one class for the property', async () => {
+        const cols = await save('p-2 grid-cols-[repeat(3,_1fr)]', 'grid-template-columns', 'repeat(4, 1fr)', 'repeat(3, 1fr)');
+        expect(cols.split(' ').filter((c) => c.startsWith('grid-cols'))).toEqual(['grid-cols-[repeat(4,_1fr)]']);
+        const span = await save('p-2 col-span-2', 'grid-column', 'span 3 / span 3', 'span 2 / span 2');
+        expect(span.split(' ').filter((c) => c.startsWith('col'))).toEqual(['col-span-3']);
+        const gradient = await save(
+            'p-2 bg-[linear-gradient(90deg,_#ff0000_0%,_#0000ff_100%)]',
+            'background-image',
+            'linear-gradient(45deg, #ff0000 0%, #0000ff 100%)',
+            'linear-gradient(90deg, rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%)',
+        );
+        expect(gradient.split(' ').filter((c) => c.startsWith('bg-'))).toEqual(['bg-[linear-gradient(45deg,_#ff0000_0%,_#0000ff_100%)]']);
+    });
+
+    test('grid and gradient values clear again, even when the panel read no previous value', async () => {
+        // The panel's "previous" is empty when the value lives only in a
+        // Tailwind v4 utility (the preload cannot see those yet), so the
+        // writer must still find the right class family to remove.
+        for (const [start, property] of [
+            ['p-2 grid-cols-[repeat(3,_1fr)]', 'grid-template-columns'],
+            ['p-2 grid-rows-[repeat(2,_auto)]', 'grid-template-rows'],
+            ['p-2 col-span-2', 'grid-column'],
+            ['p-2 col-[2_/_span_3]', 'grid-column'],
+            ['p-2 row-span-2', 'grid-row'],
+            ['p-2 bg-[linear-gradient(90deg,_#ff0000_0%,_#0000ff_100%)]', 'background-image'],
+            ['p-2 text-[#1E40AF]', 'color'],
+            ['p-2 bg-[#1E40AF]', 'background-color'],
+        ] as const) {
+            expect(await save(start, property, ''), `${property} from ${start}`).toBe('p-2');
+        }
+    });
+
+    test('switching Background from Solid to Gradient keeps the new gradient', async () => {
+        // The panel clears the colour and writes the gradient in one edit.
+        const source = '<div data-oid="element" className="p-2 bg-[#1E40AF]" />';
+        const ast = getAstFromContent(source);
+        if (!ast) throw new Error('Invalid fixture');
+        const target = request();
+        target.attributes.className = 'p-2 bg-[#1E40AF]';
+        addTailwindToRequest(target, {
+            'background-color': { type: StyleChangeType.Remove, value: '' },
+            'background-image': { type: StyleChangeType.Value, value: 'linear-gradient(180deg, #ffffff 0%, #000000 100%)' },
+        });
+        transformAst(ast, new Map([['element', target]]));
+        const output = await getContentFromAst(ast, source);
+        const classes = /className="([^"]*)"/.exec(output)?.[1]?.split(' ') ?? [];
+        expect(classes).toContain('bg-[linear-gradient(180deg,_#ffffff_0%,_#000000_100%)]');
+        expect(classes).not.toContain('bg-[#1E40AF]');
+    });
+
+    test('switching Background from Gradient to Solid keeps the new colour', async () => {
+        const source = '<div data-oid="element" className="p-2 bg-[linear-gradient(180deg,_#ffffff_0%,_#000000_100%)]" />';
+        const ast = getAstFromContent(source);
+        if (!ast) throw new Error('Invalid fixture');
+        const target = request();
+        target.attributes.className = 'p-2 bg-[linear-gradient(180deg,_#ffffff_0%,_#000000_100%)]';
+        addTailwindToRequest(target, {
+            'background-image': { type: StyleChangeType.Remove, value: '' },
+            'background-color': { type: StyleChangeType.Value, value: '#000000' },
+        });
+        transformAst(ast, new Map([['element', target]]));
+        const output = await getContentFromAst(ast, source);
+        const classes = /className="([^"]*)"/.exec(output)?.[1]?.split(' ') ?? [];
+        expect(classes.filter((c) => c.startsWith('bg-'))).toEqual(['bg-[#000000]']);
+    });
+
+    test('clearing a colour with no previous value leaves the font size alone', async () => {
+        expect(await save('text-2xl text-[#1E40AF]', 'color', '')).toBe('text-2xl');
+    });
+
+    test('a breakpoint edit is scoped and leaves the base class alone', async () => {
+        const source = '<div data-oid="element" className="grid-cols-[repeat(2,_1fr)]" />';
+        const ast = getAstFromContent(source);
+        if (!ast) throw new Error('Invalid fixture');
+        const target = request();
+        target.attributes.className = 'grid-cols-[repeat(2,_1fr)]';
+        addTailwindToRequest(
+            target,
+            { 'grid-template-columns': { type: StyleChangeType.Value, value: 'repeat(4, 1fr)' } },
+            '[@media(min-width:1440px)]:',
+        );
+        transformAst(ast, new Map([['element', target]]));
+        const output = await getContentFromAst(ast, source);
+        expect(output).toContain('grid-cols-[repeat(2,_1fr)]');
+        expect(output).toContain('[@media(min-width:1440px)]:grid-cols-[repeat(4,_1fr)]');
+    });
+});
+
+// Every property a style panel group marks as "set here" (style-tab-v4
+// sections, `marks`) must have a probe value the translator turns into a class
+// for that property, or the mark can never light and clearing it would miss.
+const MARKED_PROPERTIES = [
+    'display', 'flex-direction', 'justify-content', 'align-items', 'gap', 'row-gap', 'column-gap',
+    'padding-top', 'padding-left', 'margin-top', 'margin-right',
+    'grid-template-columns', 'grid-template-rows', 'grid-column', 'grid-row',
+    'background-color', 'background-image',
+    'top', 'left', 'width', 'height', 'min-width', 'max-height', 'aspect-ratio', 'object-fit', 'flex-grow', 'overflow',
+    'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'text-decoration-line', 'text-shadow',
+    'border-top-width', 'border-color', 'border-style', 'border-top-left-radius',
+    'box-shadow', 'filter', 'backdrop-filter', 'mix-blend-mode', 'outline-style', 'outline-width', 'outline-color', 'outline-offset',
+    'perspective', 'rotate', 'transform', 'transform-origin', 'perspective-origin', 'transform-style', 'backface-visibility',
+    'transition', 'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay',
+    'cursor', 'pointer-events', 'user-select', 'touch-action', 'float', 'clear',
+];
+
+describe('every marked property has a probe class for its own property', () => {
+    for (const property of MARKED_PROPERTIES) {
+        test(property, async () => {
+            const classes = getTailwindClasses('probe', {
+                [property]: { type: StyleChangeType.Value, value: probeValueFor(property) },
+            }).filter(Boolean);
+            expect(classes.length, `${property} → ${probeValueFor(property)}`).toBeGreaterThan(0);
+            const css = await compileClasses(classes);
+            const declared = css.includes(`${property}:`) || css.includes(`${property.replace(/-(top|left|right|bottom)(-|$)/, '$2')}:`) || /--tw-/.test(css);
+            expect(declared, `${property}: ${classes.join(' ')} → ${css.slice(0, 200)}`).toBe(true);
+        });
+    }
+});
+
+describe('switching Flow back to Block clears the flex classes the panel could not read', () => {
+    test('flex-col, justify and items are removed with empty previous values', async () => {
+        let classes = 'flex flex-col justify-center items-center gap-4 p-2';
+        for (const property of ['flex-direction', 'justify-content', 'align-items', 'gap']) {
+            classes = await save(classes, property, '');
+        }
+        classes = await save(classes, 'display', 'block');
+        expect(classes.split(' ').sort()).toEqual(['block', 'p-2']);
+    });
 });

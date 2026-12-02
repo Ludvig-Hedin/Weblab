@@ -21,6 +21,7 @@ import { createTRPCClient, createWSClient, wsLink } from '@trpc/client';
 import superjson from 'superjson';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { stopSandboxes } from './lib/stop-sandboxes.mjs';
 
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const SANDBOX_WS = process.env.SANDBOX_WS ?? 'ws://localhost:8081/trpc';
@@ -330,7 +331,17 @@ try {
     }
 }
 // Close every context so its video is written out.
-for (const s of openSessions) await s.context.close().catch(() => {});
+try {
+    for (const s of openSessions) await s.context.close().catch(() => {});
+} finally {
+    // Stop the test site now instead of letting it idle until its timeout,
+    // including a replacement a restore may have created during the run.
+    const latest = projectId && ownerToken
+        ? await convexQuery(ownerToken, 'branches:getByProjectId', { projectId }).catch(() => null)
+        : null;
+    const latestId = latest?.value?.[0]?.sandboxId ?? latest?.value?.[0]?.branch?.sandboxId ?? null;
+    await stopSandboxes([sandboxId, latestId], log);
+}
 
 await writeFile(path.join(OUT_DIR, `${tag}-timeline.json`), JSON.stringify({ projectId, sandboxId, timeline, checks }, null, 2));
 await writeFile(path.join(OUT_DIR, `${tag}-console-errors.txt`), consoleErrors.join('\n'));

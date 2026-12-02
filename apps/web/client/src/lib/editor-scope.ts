@@ -49,10 +49,14 @@ export const EDITOR_SCOPE = {
      * the list after a reload and cannot be edited or removed there.
      */
     customProperties: false,
-    /** Grid display option. Off until the panel can edit grid tracks. */
-    gridLayout: false,
-    /** Gradient background type. Off until the gradient editor replaces the stub. */
-    gradientBackground: false,
+    /**
+     * Grid display option, column/row tracks and the Grid child section.
+     * Track and placement values are compiled with Tailwind v4 in
+     * `code/advanced-css-roundtrip.test.ts`.
+     */
+    gridLayout: true,
+    /** Gradient background editor (linear and radial, angle, stops). */
+    gradientBackground: true,
 } satisfies Record<string, boolean>;
 
 export type EditorScopeFeature = keyof typeof EDITOR_SCOPE;

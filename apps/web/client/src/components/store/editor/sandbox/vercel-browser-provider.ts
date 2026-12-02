@@ -53,6 +53,7 @@ import {
 
 import { getSandboxServerClient } from '@/lib/sandbox-server-client';
 import { isSandboxGoneError } from './errors';
+import { startSandboxKeepAlive } from './keep-alive';
 
 // Browser → Fastify sandbox proxy. File ops, `commandRun`, and dev-server
 // `setup` route through the authed tRPC client (getSandboxServerClient) to the
@@ -82,8 +83,15 @@ export interface VercelBrowserProviderOptions {
 }
 
 export class VercelBrowserProvider extends Provider {
+    private stopKeepAlive: () => void;
+
     constructor(private readonly options: VercelBrowserProviderOptions) {
         super();
+        // Keep the cloud sandbox running only while this editor is open and
+        // in use; it stops on its own after the tab closes or goes idle.
+        this.stopKeepAlive = startSandboxKeepAlive(() =>
+            getSandboxServerClient().sandbox.keepAlive.mutate({ sandboxId: this.options.sandboxId }),
+        );
     }
 
     private get sandboxId() {
@@ -383,7 +391,7 @@ export class VercelBrowserProvider extends Provider {
     }
 
     async destroy(): Promise<void> {
-        return undefined;
+        this.stopKeepAlive();
     }
 }
 

@@ -57,7 +57,7 @@ export const TransformsSection = observer(function TransformsSection() {
     return (
         <Section id="transforms" title={t('section.transforms')}>
             <div className="flex flex-col gap-3 px-3 pb-3">
-                <GroupShell label={t('transforms.perspective')} onReset={() => perspectiveSetter.set('')}>
+                <GroupShell label={t('transforms.perspective')} marks={['perspective']} onReset={() => perspectiveSetter.set('')}>
                     <SliderField
                         value={perspective.value}
                         onCommit={(v) => perspectiveSetter.set(withUnit(v, 'px'))}
@@ -67,7 +67,7 @@ export const TransformsSection = observer(function TransformsSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('transforms.rotate')} onReset={() => rotateSetter.set('')}>
+                <GroupShell label={t('transforms.rotate')} marks={['rotate']} onReset={() => rotateSetter.set('')}>
                     <SliderField
                         value={rotate.value}
                         onCommit={(v) => rotateSetter.set(withUnit(v, 'deg'))}
@@ -82,7 +82,7 @@ export const TransformsSection = observer(function TransformsSection() {
                     onOpenChange={setCustomOpen}
                     summary={advancedSetCount > 0 ? `${advancedSetCount} set` : undefined}
                 >
-                    <GroupShell label={t('transforms.transform')} onReset={() => transformSetter.set('')}>
+                    <GroupShell label={t('transforms.transform')} marks={['transform']} onReset={() => transformSetter.set('')}>
                         <LabeledTextInput
                             label={t('transforms.value')}
                             value={transform.value}
@@ -91,7 +91,7 @@ export const TransformsSection = observer(function TransformsSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('transforms.origin')} onReset={() => transformOriginSetter.set('')}>
+                    <GroupShell label={t('transforms.origin')} marks={['transform-origin']} onReset={() => transformOriginSetter.set('')}>
                         <LabeledTextInput
                             label={t('transforms.value')}
                             value={transformOrigin.value}
@@ -101,7 +101,7 @@ export const TransformsSection = observer(function TransformsSection() {
                     </GroupShell>
 
                     <GroupShell
-                        label={t('transforms.perspectiveOrigin')}
+                        label={t('transforms.perspectiveOrigin')} marks={['perspective-origin']}
                         onReset={() => perspectiveOriginSetter.set('')}
                     >
                         <LabeledTextInput
@@ -112,7 +112,7 @@ export const TransformsSection = observer(function TransformsSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('transforms.transformStyle')} onReset={() => transformStyleSetter.set('')}>
+                    <GroupShell label={t('transforms.transformStyle')} marks={['transform-style']} onReset={() => transformStyleSetter.set('')}>
                         <LabeledTextInput
                             label={t('transforms.value')}
                             value={transformStyle.value}
@@ -122,7 +122,7 @@ export const TransformsSection = observer(function TransformsSection() {
                     </GroupShell>
 
                     <GroupShell
-                        label={t('transforms.backfaceVisibility')}
+                        label={t('transforms.backfaceVisibility')} marks={['backface-visibility']}
                         onReset={() => backfaceVisibilitySetter.set('')}
                     >
                         <LabeledTextInput

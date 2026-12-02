@@ -345,7 +345,7 @@ export const TextSection = observer(function TextSection() {
                 </GroupShell>
 
                 {/* ── 3. Color ─────────────────────────────────────────── */}
-                <GroupShell label={t('text.color')}>
+                <GroupShell label={t('text.color')} marks={['color']}>
                     <BoundColorRow
                         property="color"
                         value={color.value}
@@ -355,7 +355,7 @@ export const TextSection = observer(function TextSection() {
                 </GroupShell>
 
                 {/* ── 4. Font ──────────────────────────────────────────── */}
-                <GroupShell label={t('text.font')}>
+                <GroupShell label={t('text.font')} marks={['font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing']}>
                     {/* Hero row IS the picker trigger — one click opens the
                         searchable font popover anchored to the row. */}
                     <FontField
@@ -410,7 +410,7 @@ export const TextSection = observer(function TextSection() {
                 </GroupShell>
 
                 {/* ── 5. Alignment ─────────────────────────────────────── */}
-                <GroupShell label={t('text.alignment')}>
+                <GroupShell label={t('text.alignment')} marks={['text-align']}>
                     <IconSegment
                         // Browsers compute the `text-align` default as the
                         // logical `start`/`end` — map to the physical values
@@ -431,7 +431,7 @@ export const TextSection = observer(function TextSection() {
                 </GroupShell>
 
                 {/* ── 6. Case & Decoration ─────────────────────────────── */}
-                <GroupShell label={t('text.caseDecoration')}>
+                <GroupShell label={t('text.caseDecoration')} marks={['text-transform', 'text-decoration-line']}>
                     <PairRow>
                         <LabeledSelectInput
                             label={t('text.case')}
@@ -452,7 +452,7 @@ export const TextSection = observer(function TextSection() {
 
                 {/* ── 7. Text shadow ───────────────────────────────────── */}
                 {EDITOR_SCOPE.advancedCss && (
-                    <GroupShell label={t('text.textShadow')}>
+                    <GroupShell label={t('text.textShadow')} marks={['text-shadow']}>
                         <LabeledTextInput
                             value={textShadow.value}
                             onCommit={textShadowSetter.set}

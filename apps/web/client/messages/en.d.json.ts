@@ -3052,6 +3052,7 @@ declare const messages: {
         "frameLabel": "Frame"
       },
       "section": {
+          "gridChild": "Grid child",
         "advanced": "Advanced",
         "background": "Background",
         "border": "Border",
@@ -3069,6 +3070,7 @@ declare const messages: {
         "overlays": "Overlays"
       },
       "common": {
+          "setHere": "Changed at this breakpoint",
         "reset": "Reset",
         "custom": "Custom",
         "perSide": "Per side",
@@ -3096,7 +3098,27 @@ declare const messages: {
         "hideCustomControls": "Hide custom controls",
         "showCustomControls": "Show custom controls"
       },
+      "gridChild": {
+          "start": "Start",
+          "span": "Span",
+          "column": "Column",
+          "row": "Row",
+          "auto": "Auto",
+          "columnStart": "Column start",
+          "rowStart": "Row start",
+          "columnSpan": "Column span",
+          "rowSpan": "Row span"
+      },
       "layout": {
+          "columns": "Columns",
+          "rows": "Rows",
+          "auto": "Auto",
+          "numberOfColumns": "Number of columns",
+          "numberOfRows": "Number of rows",
+          "columnSize": "Column size",
+          "rowSize": "Row size",
+          "customColumns": "Column track list",
+          "customRows": "Row track list",
         "flow": "Flow",
         "alignment": "Alignment",
         "gap": "Gap",
@@ -3186,6 +3208,16 @@ declare const messages: {
         "applyTextStyle": "Apply text style"
       },
       "background": {
+          "gradientType": "Shape",
+          "linear": "Linear",
+          "radial": "Radial",
+          "conic": "Conic",
+          "angle": "Angle",
+          "stops": "Stops",
+          "addStop": "Add stop",
+          "removeStop": "Remove stop {index}",
+          "stopPosition": "Stop {index} position",
+          "gradientCss": "Gradient CSS",
         "type": "Type",
         "color": "Color",
         "image": "Image",

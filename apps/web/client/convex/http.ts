@@ -10,7 +10,7 @@ import {
 } from './agentApi';
 import { internal } from './_generated/api';
 import { httpAction } from './_generated/server';
-import { authorizeHttp } from './sandboxAccess';
+import { authorizeHttp, checkpointHttp } from './sandboxAccess';
 import {
     confirm as formsConfirm,
     confirmPage as formsConfirmPage,
@@ -314,6 +314,7 @@ http.route({
 // The editor's sandbox server asks here before every cloud sandbox file or
 // command call. Secret-authenticated; see convex/sandboxAccess.ts.
 http.route({ path: '/sandbox-access/v1/authorize', method: 'POST', handler: authorizeHttp });
+http.route({ path: '/sandbox-access/v1/checkpoint', method: 'POST', handler: checkpointHttp });
 
 // ─── Agent API (token-authenticated read surface for external AI agents) ──────
 //

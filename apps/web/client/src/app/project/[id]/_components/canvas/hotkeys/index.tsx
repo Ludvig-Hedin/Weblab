@@ -1054,7 +1054,10 @@ export const HotkeysArea = observer(({ children }: { children: ReactNode }) => {
             if (!frameData?.view) return;
             const parent = await frameData.view.getParentElement(selected.domId);
             if (!parent?.domId) return;
-            editorEngine.elements.click([parent]);
+            // Tree lookups return the element without its styles; load them
+            // so the style panel shows real values for the new selection.
+            const withStyles = await frameData.view.getElementByDomId(parent.domId, true).catch(() => null);
+            editorEngine.elements.click([withStyles ?? parent]);
         },
         {},
         [editorEngine, getKey('SELECT_PARENT')],
@@ -1071,7 +1074,10 @@ export const HotkeysArea = observer(({ children }: { children: ReactNode }) => {
             if (count === 0) return;
             const child = await frameData.view.getChildElement(selected.domId, 0);
             if (!child?.domId) return;
-            editorEngine.elements.click([child]);
+            // Tree lookups return the element without its styles; load them
+            // so the style panel shows real values for the new selection.
+            const withStyles = await frameData.view.getElementByDomId(child.domId, true).catch(() => null);
+            editorEngine.elements.click([withStyles ?? child]);
         },
         {},
         [editorEngine, getKey('SELECT_CHILD')],
@@ -1091,7 +1097,10 @@ export const HotkeysArea = observer(({ children }: { children: ReactNode }) => {
             if (index <= 0 || !parent?.domId) return;
             const sibling = await frameData.view.getChildElement(parent.domId, index - 1);
             if (!sibling?.domId) return;
-            editorEngine.elements.click([sibling]);
+            // Tree lookups return the element without its styles; load them
+            // so the style panel shows real values for the new selection.
+            const withStyles = await frameData.view.getElementByDomId(sibling.domId, true).catch(() => null);
+            editorEngine.elements.click([withStyles ?? sibling]);
         },
         {},
         [editorEngine, getKey('SELECT_PREV_SIBLING')],
@@ -1113,7 +1122,10 @@ export const HotkeysArea = observer(({ children }: { children: ReactNode }) => {
             if (index >= parentCount - 1) return;
             const sibling = await frameData.view.getChildElement(parent.domId, index + 1);
             if (!sibling?.domId) return;
-            editorEngine.elements.click([sibling]);
+            // Tree lookups return the element without its styles; load them
+            // so the style panel shows real values for the new selection.
+            const withStyles = await frameData.view.getElementByDomId(sibling.domId, true).catch(() => null);
+            editorEngine.elements.click([withStyles ?? sibling]);
         },
         {},
         [editorEngine, getKey('SELECT_NEXT_SIBLING')],
