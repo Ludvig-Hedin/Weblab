@@ -488,7 +488,7 @@ export const RightPanel = observer(() => {
                                                     aria-label={styleLabel}
                                                     title={showStyleLabel ? undefined : styleLabel}
                                                     className={cn(
-                                                        'data-[state=active]:bg-background-tab-active data-[state=active]:text-mini relative h-7 gap-1.5 rounded-md',
+                                                        'data-[state=active]:bg-background-tab-active data-[state=active]:text-mini relative h-7 gap-1.5 rounded-sm',
                                                         showStyleLabel
                                                             ? 'px-2.5'
                                                             : 'w-7 flex-none px-0',
@@ -524,7 +524,7 @@ export const RightPanel = observer(() => {
                                                     aria-label={linkLabel}
                                                     title={showLinkLabel ? undefined : linkLabel}
                                                     className={cn(
-                                                        'data-[state=active]:bg-background-tab-active data-[state=active]:text-mini relative h-7 gap-1.5 rounded-md',
+                                                        'data-[state=active]:bg-background-tab-active data-[state=active]:text-mini relative h-7 gap-1.5 rounded-sm',
                                                         showLinkLabel
                                                             ? 'px-2.5'
                                                             : 'w-7 flex-none px-0',

@@ -37,7 +37,7 @@ export const ProjectBreadcrumb = observer(() => {
     const scoped = useScopedProject();
     if (scoped)
         return (
-            <div className="text-small mr-0 min-w-0 truncate">
+            <div className="text-sm mr-0 min-w-0 truncate">
                 {scoped.entry.bootstrap.project.name}
             </div>
         );
@@ -166,7 +166,7 @@ const OrdinaryProjectBreadcrumb = observer(() => {
     }
 
     return (
-        <div className="text-small mr-0 flex flex-row items-center gap-2">
+        <div className="text-sm mr-0 flex flex-row items-center gap-2">
             <DropdownMenu open={isDropdownOpen} onOpenChange={setIsDropdownOpen}>
                 <DropdownMenuTrigger asChild>
                     <Button

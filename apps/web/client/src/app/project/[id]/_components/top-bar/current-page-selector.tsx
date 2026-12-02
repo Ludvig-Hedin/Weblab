@@ -15,12 +15,12 @@ export const CurrentPageSelector = observer(() => {
 
     return (
         <>
-            <span className="text-foreground-secondary/50 text-small">/</span>
+            <span className="text-foreground-secondary/50 text-sm">/</span>
             <PageSelector
                 frame={frame}
                 tooltipSide="bottom"
                 showIcon
-                buttonClassName="text-small text-foreground-secondary hover:text-foreground-primary"
+                buttonClassName="text-sm h-8 rounded-md px-2 text-foreground-secondary hover:text-foreground-primary hover:!bg-background-hover"
             />
         </>
     );

@@ -100,7 +100,7 @@ export const ProjectPreviewSurface = ({
             ref={containerRef}
             className={cn(
                 'relative overflow-hidden rounded-xl',
-                showPlaceholder ? 'bg-white' : 'bg-background-canvas',
+                showPlaceholder ? 'dark:bg-background-primary bg-white' : 'bg-background-canvas',
                 className,
             )}
         >
@@ -161,14 +161,15 @@ export const ProjectPreviewSurface = ({
                 </div>
             )}
 
-            {/* White placeholder — blank projects render a white page, so
-                this tile faithfully represents the actual site content
-                while a real screenshot is pending. */}
-            {showPlaceholder && <div className="absolute inset-0 bg-white" />}
+            {/* Placeholder — blank projects render a white page, so in light
+                mode the tile shows white while a real screenshot is pending.
+                In dark mode it uses the dark card colour so a grid of new
+                projects does not glare. */}
+            {showPlaceholder && <div className="dark:bg-background-primary absolute inset-0 bg-white" />}
 
             {/* Hairline edge so a white page still reads as a tile on the
                 off-white dashboard (replaces the old grey bottom vignette). */}
-            <div className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--border)] dark:shadow-none" />
+            <div className="pointer-events-none absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_var(--border)]" />
         </div>
     );
 };

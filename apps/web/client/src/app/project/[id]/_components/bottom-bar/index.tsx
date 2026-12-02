@@ -15,6 +15,7 @@ import { Hotkey } from '@/components/hotkey';
 import { useEditorEngine } from '@/components/store/editor';
 import { transKeys } from '@/i18n/keys';
 import { EDITOR_SCOPE } from '@/lib/editor-scope';
+import { ZoomControls } from '../left-panel/design-panel/zoom-controls';
 import { ErrorsConsole } from './errors-console';
 import { PreviewThemeToggle } from './preview-theme-toggle';
 import { TerminalArea } from './terminal-area';
@@ -256,6 +257,7 @@ export const BottomBar = observer(() => {
                             >
                                 <Icons.Plus className="h-4 w-4" />
                             </button>
+                            <ZoomControls placement="toolbar" />
                         </div>
 
                         <div className="bg-border-bar/80 mx-0.5 h-5 w-px" />

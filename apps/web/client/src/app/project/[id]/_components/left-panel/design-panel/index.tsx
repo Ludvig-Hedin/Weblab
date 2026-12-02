@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { isCloudEditorRuntime } from '@convex/lib/cloudEditor';
 import { PanelLeft } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { motion } from 'motion/react';
@@ -17,35 +18,103 @@ import { cn } from '@weblab/ui/utils';
 import { Hotkey } from '@/components/hotkey';
 import { useEditorEngine } from '@/components/store/editor';
 import { transKeys } from '@/i18n/keys';
-import { isCloudEditorRuntime } from '@convex/lib/cloudEditor';
 import { EDITOR_SCOPE } from '@/lib/editor-scope';
+
 // HelpButton hidden per request — the "?" feedback button did nothing useful.
 // Import kept commented so it can be restored without re-wiring.
 // import { HelpButton } from './help-button';
-import { ZoomControls } from './zoom-controls';
 
 // Tab contents are gated by `selectedTab === X` below, so only one renders at
-// a time. Lazy-loading keeps the eight tab modules out of the initial editor
-// chunk — users rarely open all of them in a session.
-const InsertTab = dynamic(() => import('./insert-tab').then((m) => m.InsertTab), { ssr: false });
-const ComponentsTab = dynamic(() => import('./components-tab').then((m) => m.ComponentsTab), {
+// a time. Lazy-loading keeps the tab modules out of the initial editor chunk;
+// they are warmed on idle (usePreloadTabs) and show a row skeleton while
+// loading, so a panel never opens as a bare header.
+const tabLoaders = {
+    insert: () => import('./insert-tab'),
+    components: () => import('./components-tab'),
+    layers: () => import('./layers-tab'),
+    search: () => import('./search-tab'),
+    brand: () => import('./brand-tab'),
+    variables: () => import('./variables-tab'),
+    pages: () => import('./page-tab'),
+    assets: () => import('./asset-tab'),
+    branches: () => import('./branches-tab'),
+};
+
+/**
+ * Shown in the panel body while a tab's code loads, so a panel never opens
+ * as a bare header. Shaped like the panel's own rows (search field + list).
+ */
+function PanelBodySkeleton() {
+    return (
+        <div className="flex flex-col gap-2 p-3" aria-hidden>
+            <div className="bg-background-secondary h-8 rounded-md" />
+            {[0.9, 0.75, 0.82, 0.6, 0.7].map((w, i) => (
+                <div
+                    key={i}
+                    className="bg-background-secondary h-4 rounded-sm"
+                    style={{ width: `${w * 100}%` }}
+                />
+            ))}
+        </div>
+    );
+}
+
+// next/dynamic needs its options as an inline object literal.
+const InsertTab = dynamic(() => import('./insert-tab').then((mod) => mod.InsertTab), {
     ssr: false,
+    loading: () => <PanelBodySkeleton />,
 });
-const LayersTab = dynamic(() => import('./layers-tab').then((m) => m.LayersTab), { ssr: false });
-const SearchTab = dynamic(() => import('./search-tab').then((m) => m.SearchTab), { ssr: false });
-const BrandTab = dynamic(() => import('./brand-tab').then((m) => m.BrandTab), {
+const ComponentsTab = dynamic(() => import('./components-tab').then((mod) => mod.ComponentsTab), {
     ssr: false,
+    loading: () => <PanelBodySkeleton />,
 });
-const VariablesTab = dynamic(() => import('./variables-tab').then((m) => m.VariablesTab), {
+const LayersTab = dynamic(() => import('./layers-tab').then((mod) => mod.LayersTab), {
     ssr: false,
+    loading: () => <PanelBodySkeleton />,
 });
-const PagesTab = dynamic(() => import('./page-tab').then((m) => m.PagesTab), {
+const SearchTab = dynamic(() => import('./search-tab').then((mod) => mod.SearchTab), {
     ssr: false,
+    loading: () => <PanelBodySkeleton />,
 });
-const AssetsTab = dynamic(() => import('./asset-tab').then((m) => m.AssetsTab), { ssr: false });
-const BranchesTab = dynamic(() => import('./branches-tab').then((m) => m.BranchesTab), {
+const BrandTab = dynamic(() => import('./brand-tab').then((mod) => mod.BrandTab), {
     ssr: false,
+    loading: () => <PanelBodySkeleton />,
 });
+const VariablesTab = dynamic(() => import('./variables-tab').then((mod) => mod.VariablesTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const PagesTab = dynamic(() => import('./page-tab').then((mod) => mod.PagesTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const AssetsTab = dynamic(() => import('./asset-tab').then((mod) => mod.AssetsTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const BranchesTab = dynamic(() => import('./branches-tab').then((mod) => mod.BranchesTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+
+/** Warm the tab chunks once the editor is idle, so later opens are instant. */
+function usePreloadTabs() {
+    useEffect(() => {
+        const preload = () => {
+            for (const load of Object.values(tabLoaders)) void load().catch(() => {});
+        };
+        const w = window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+        };
+        if (w.requestIdleCallback) {
+            const id = w.requestIdleCallback(preload, { timeout: 4000 });
+            return () => w.cancelIdleCallback?.(id);
+        }
+        const t = window.setTimeout(preload, 2000);
+        return () => window.clearTimeout(t);
+    }, []);
+}
 
 const PANEL_DEFAULT_WIDTH = 300;
 const PANEL_MIN_WIDTH = 240;
@@ -121,11 +190,13 @@ const allTabs: {
     },
 ];
 
-
 export const DesignPanel = observer(() => {
     const editorEngine = useEditorEngine();
-    const cloud = editorEngine.branches.hasActiveBranch && isCloudEditorRuntime(editorEngine.branches.activeBranch.runtime);
-    const tabs = allTabs.filter(tab => isLeftTabEnabled(tab.value, cloud));
+    usePreloadTabs();
+    const cloud =
+        editorEngine.branches.hasActiveBranch &&
+        isCloudEditorRuntime(editorEngine.branches.activeBranch.runtime);
+    const tabs = allTabs.filter((tab) => isLeftTabEnabled(tab.value, cloud));
     const t = useTranslations();
     const isLocked = editorEngine.state.leftPanelLocked;
     const storedTab = editorEngine.state.leftPanelTab;
@@ -387,7 +458,7 @@ export const DesignPanel = observer(() => {
                 })}
 
                 <div className="mt-auto mb-4 flex flex-col items-center gap-0">
-                    <ZoomControls />
+                    {/* Zoom presets moved to the bottom toolbar (was a duplicate "56%"). */}
                     {/* HelpButton hidden per request — non-functional "?" button. */}
                     {/* <HelpButton /> */}
                 </div>

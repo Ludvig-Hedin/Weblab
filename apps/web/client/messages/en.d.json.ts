@@ -910,7 +910,7 @@ declare const messages: {
     "filterStatus": "Publish status",
     "filterStatusAll": "All projects",
     "filterStatusPublished": "Published",
-    "filterStatusUnpublished": "Not published",
+    "filterStatusUnpublished": "Draft",
     "filterFolder": "Folder",
     "filterFolderAll": "All folders",
     "filterFolderNone": "No folder",
