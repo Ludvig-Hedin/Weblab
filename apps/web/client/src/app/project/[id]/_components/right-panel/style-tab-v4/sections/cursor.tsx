@@ -65,7 +65,7 @@ export const CursorSection = observer(function CursorSection() {
     return (
         <Section id="cursor" title={t('section.cursor')}>
             <div className="flex flex-col gap-3 px-3 pb-3">
-                <GroupShell label={t('cursor.cursor')} onReset={() => cursorSetter.set('')}>
+                <GroupShell label={t('cursor.cursor')} marks={['cursor']} onReset={() => cursorSetter.set('')}>
                     <LabeledSelectInput
                         label={t('cursor.type')}
                         value={cursor.value}
@@ -74,7 +74,7 @@ export const CursorSection = observer(function CursorSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('cursor.pointerEvents')} onReset={() => pointerEventsSetter.set('')}>
+                <GroupShell label={t('cursor.pointerEvents')} marks={['pointer-events']} onReset={() => pointerEventsSetter.set('')}>
                     <LabeledSelectInput
                         label={t('cursor.events')}
                         value={pointerEvents.value}
@@ -83,7 +83,7 @@ export const CursorSection = observer(function CursorSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('cursor.userSelect')} onReset={() => userSelectSetter.set('')}>
+                <GroupShell label={t('cursor.userSelect')} marks={['user-select']} onReset={() => userSelectSetter.set('')}>
                     <LabeledSelectInput
                         label={t('cursor.select')}
                         value={userSelect.value}
@@ -92,7 +92,7 @@ export const CursorSection = observer(function CursorSection() {
                     />
                 </GroupShell>
 
-                <GroupShell label={t('cursor.touchAction')} onReset={() => touchActionSetter.set('')}>
+                <GroupShell label={t('cursor.touchAction')} marks={['touch-action']} onReset={() => touchActionSetter.set('')}>
                     <LabeledSelectInput
                         label={t('cursor.touch')}
                         value={touchAction.value}

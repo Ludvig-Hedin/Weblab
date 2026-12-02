@@ -45,6 +45,30 @@ interface OverrideEntry {
 
 type OverrideMap = Map<string, Map<string, Map<BreakpointId, OverrideEntry>>>;
 
+/**
+ * The value a property had before an edit, for the action's `original` (the
+ * value Undo repaints on the canvas). The preload keys `computed` in camelCase
+ * (`backgroundImage`) while edits use kebab-case (`background-image`), so a
+ * plain lookup missed every dashed property and Undo had nothing to repaint
+ * until the reverted file reloaded.
+ */
+export function readOriginalStyle(
+    styles: { defined?: Record<string, string>; computed?: Record<string, string> } | null | undefined,
+    property: string,
+): string {
+    if (!styles) return '';
+    const camel = property.startsWith('--')
+        ? property
+        : property.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
+    return (
+        styles.defined?.[property] ??
+        styles.defined?.[camel] ??
+        styles.computed?.[property] ??
+        styles.computed?.[camel] ??
+        ''
+    );
+}
+
 function normalizeProperty(property: string): string {
     if (property.startsWith('--')) return property;
     return property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -202,10 +226,7 @@ export class StyleManager {
                     Object.keys(styles).map((style) => [
                         style,
                         {
-                            value:
-                                selectedEl.styles?.defined[style] ??
-                                selectedEl.styles?.computed[style] ??
-                                '',
+                            value: readOriginalStyle(selectedEl.styles, style),
                             type: StyleChangeType.Value,
                         },
                     ]),

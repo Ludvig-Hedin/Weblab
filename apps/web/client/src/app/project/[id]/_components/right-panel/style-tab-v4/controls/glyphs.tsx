@@ -192,6 +192,74 @@ export function IconGrid(p: IconProps) {
     );
 }
 
+/** Grid columns: three vertical tracks. */
+export function IconGridColumns(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <rect x="2.5" y="3" width="3" height="10" rx="0.75" />
+            <rect x="6.5" y="3" width="3" height="10" rx="0.75" />
+            <rect x="10.5" y="3" width="3" height="10" rx="0.75" />
+        </Svg>
+    );
+}
+
+/** Grid rows: three horizontal tracks. */
+export function IconGridRows(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <rect x="3" y="2.5" width="10" height="3" rx="0.75" />
+            <rect x="3" y="6.5" width="10" height="3" rx="0.75" />
+            <rect x="3" y="10.5" width="10" height="3" rx="0.75" />
+        </Svg>
+    );
+}
+
+/** Track size: a bracketed width. */
+export function IconTrackSize(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <path d="M3 5v6M13 5v6M3 8h10" />
+        </Svg>
+    );
+}
+
+/** Track size for rows: a bracketed height. */
+export function IconTrackSizeV(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <path d="M5 3h6M5 13h6M8 3v10" />
+        </Svg>
+    );
+}
+
+/** Grid item start line. */
+export function IconGridStart(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <path d="M4 3v10" />
+            <path d="M7 8h6M10.5 5.5 13 8l-2.5 2.5" />
+        </Svg>
+    );
+}
+
+/** Grid item span across columns. */
+export function IconSpanH(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <path d="M2.5 8h11M5 5.5 2.5 8 5 10.5M11 5.5l2.5 2.5-2.5 2.5" />
+        </Svg>
+    );
+}
+
+/** Grid item span across rows. */
+export function IconSpanV(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <path d="M8 2.5v11M5.5 5 8 2.5 10.5 5M5.5 11 8 13.5l2.5-2.5" />
+        </Svg>
+    );
+}
+
 // ── Text glyphs ───────────────────────────────────────────────────────
 
 export function IconTypeT(p: IconProps) {

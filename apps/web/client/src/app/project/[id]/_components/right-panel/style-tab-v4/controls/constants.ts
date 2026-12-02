@@ -59,8 +59,11 @@ export const FIELD_BASE_CLASSES_SM =
  * to #2a2a2a in dark mode, which is indistinguishable from the #222222 field
  * fill the segment sits on — the active state was invisible.
  */
+// `aria-checked` too: single-choice toggle groups render radios, and a
+// Tooltip trigger wrapped around an item replaces its `data-state` with the
+// tooltip's own ("closed"), which left the chosen option without a highlight.
 export const SEGMENT_ACTIVE_CLASSES =
-    'data-[state=on]:bg-foreground/15 data-[state=on]:text-foreground-primary data-[state=on]:shadow-sm aria-pressed:bg-foreground/15 aria-pressed:text-foreground-primary aria-pressed:shadow-sm';
+    'data-[state=on]:bg-foreground/15 data-[state=on]:text-foreground-primary data-[state=on]:shadow-sm aria-pressed:bg-foreground/15 aria-pressed:text-foreground-primary aria-pressed:shadow-sm aria-checked:bg-foreground/15 aria-checked:text-foreground-primary aria-checked:shadow-sm';
 
 /**
  * Inactive segmented item. Secondary (not tertiary) at rest — icon-only

@@ -11,6 +11,7 @@ import { transKeys } from '@/i18n/keys';
 import { EDITOR_SCOPE } from '@/lib/editor-scope';
 import { PropertySearch } from './controls';
 import { useResetHotkey } from './hooks/use-reset-hotkey';
+import { SourceScopeProvider } from './hooks/use-source-scope';
 import { useSectionState } from './hooks/use-section-state';
 import { AdvancedSection } from './sections/advanced';
 import { BackgroundSection } from './sections/background';
@@ -21,6 +22,7 @@ import { ComponentClassSection } from './sections/component-class';
 import { CursorSection } from './sections/cursor';
 import { EffectsSection } from './sections/effects';
 import { ElementSection } from './sections/element';
+import { GridChildSection } from './sections/grid-child';
 import { FrameSettingsPanel } from './sections/frame-settings';
 import { LayoutSection } from './sections/layout';
 import { PositionSection } from './sections/position';
@@ -36,6 +38,7 @@ const DEFAULT_OPEN_SECTIONS = [
     'element',
     'position',
     'layout',
+    'grid-child',
     'size',
     'text',
     'background',
@@ -97,6 +100,7 @@ export const StyleTabV4 = observer(function StyleTabV4() {
         // the whole column past the panel's right edge. `min-w-0` lets it
         // shrink to the container; `overflow-x-hidden` is the hard backstop so
         // the panel can NEVER scroll or clip horizontally at any resize width.
+        <SourceScopeProvider>
         <div className="flex h-full w-full min-w-0 flex-col overflow-x-hidden">
             {/* Static header strip: the property search stays pinned above the
                 scrolling accordion so it never scrolls out of reach. */}
@@ -123,6 +127,7 @@ export const StyleTabV4 = observer(function StyleTabV4() {
                     <ElementSection />
                     <PositionSection />
                     <LayoutSection />
+                    {EDITOR_SCOPE.gridLayout && <GridChildSection />}
                     <SizeSection />
                     <TextSection />
                     <BackgroundSection />
@@ -136,5 +141,6 @@ export const StyleTabV4 = observer(function StyleTabV4() {
                 </Accordion>
             </ScrollArea>
         </div>
+        </SourceScopeProvider>
     );
 });

@@ -70,7 +70,7 @@ export const AdvancedSection = observer(function AdvancedSection() {
                     onOpenChange={setLayoutOpen}
                     label={t('advanced.layoutExtras')}
                 >
-                    <GroupShell label={t('advanced.float')} onReset={() => floatSetter.set('')}>
+                    <GroupShell label={t('advanced.float')} marks={['float']} onReset={() => floatSetter.set('')}>
                         <LabeledSelectInput
                             label={t('advanced.float')}
                             value={float.value}
@@ -83,7 +83,7 @@ export const AdvancedSection = observer(function AdvancedSection() {
                         />
                     </GroupShell>
 
-                    <GroupShell label={t('advanced.clear')} onReset={() => clearSetter.set('')}>
+                    <GroupShell label={t('advanced.clear')} marks={['clear']} onReset={() => clearSetter.set('')}>
                         <LabeledSelectInput
                             label={t('advanced.clear')}
                             value={clear.value}
