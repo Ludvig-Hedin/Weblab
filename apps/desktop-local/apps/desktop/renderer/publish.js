@@ -1366,6 +1366,152 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     return `<img class="pub-shot" alt="${label} of ${esc(s.route)}" src="${src}">`;
   }
 
+  // ---- Page picker: the app's own dropdown (a select-only combobox) --------
+
+  const routeLabel = (route) => (route === "/" ? "Home" : route);
+  let typed = "";
+  let typedAt = 0;
+
+  function routeParts() {
+    const box = panel.querySelector(".pub-dd");
+    if (!box) {
+      return null;
+    }
+    return {
+      box,
+      button: box.querySelector(".pub-dd-btn"),
+      list: box.querySelector(".pub-dd-list"),
+      options: [...box.querySelectorAll('[role="option"]')],
+    };
+  }
+  const routeIsOpen = (parts) =>
+    parts?.button.getAttribute("aria-expanded") === "true";
+  const routeActiveIndex = (parts) =>
+    parts.options.findIndex((option) => option.hasAttribute("data-active"));
+
+  function routeActive(parts, index, scroll = true) {
+    const at = Math.max(0, Math.min(parts.options.length - 1, index));
+    for (const [i, option] of parts.options.entries()) {
+      option.toggleAttribute("data-active", i === at);
+    }
+    const option = parts.options[at];
+    parts.button.setAttribute("aria-activedescendant", option.id);
+    if (scroll) {
+      option.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function routeOpen(parts) {
+    parts.list.hidden = false;
+    parts.button.setAttribute("aria-expanded", "true");
+    // Opens upward when the panel has no room below the button.
+    parts.box.classList.remove("up");
+    const room =
+      panel.getBoundingClientRect().bottom -
+      parts.button.getBoundingClientRect().bottom;
+    parts.box.classList.toggle("up", room < parts.list.offsetHeight + 12);
+    routeActive(
+      parts,
+      parts.options.findIndex(
+        (option) => option.getAttribute("aria-selected") === "true"
+      )
+    );
+  }
+
+  function routeClose(parts) {
+    parts.list.hidden = true;
+    parts.button.setAttribute("aria-expanded", "false");
+    parts.button.removeAttribute("aria-activedescendant");
+  }
+
+  /** Same as picking a page in the old menu: a new page clears the pictures. */
+  function pickRoute(route) {
+    const s = golive.shot;
+    if (route === s.route) {
+      const parts = routeParts();
+      if (parts) {
+        routeClose(parts);
+      }
+      return;
+    }
+    const shown = Boolean(s.data || s.error || s.loading);
+    Object.assign(s, { data: null, error: "", loading: false, route });
+    if (shown) {
+      loadShot();
+    } else {
+      paintDeploy();
+    }
+  }
+
+  /** Jumps to the first page whose name starts with what was just typed. */
+  function routeTypeAhead(parts, key) {
+    const now = Date.now();
+    typed = now - typedAt > 600 ? key : typed + key;
+    typedAt = now;
+    const want = typed.toLowerCase();
+    const names = parts.options.map((option) =>
+      option.textContent.trim().toLowerCase()
+    );
+    const from = routeActiveIndex(parts) + (typed.length === 1 ? 1 : 0);
+    let hit = names.findIndex((name, i) => i >= from && name.startsWith(want));
+    if (hit < 0) {
+      hit = names.findIndex((name) => name.startsWith(want));
+    }
+    if (hit < 0) {
+      return;
+    }
+    if (!routeIsOpen(parts)) {
+      routeOpen(parts);
+    }
+    routeActive(parts, hit);
+  }
+
+  const isTypeAhead = (event) =>
+    event.key.length === 1 &&
+    event.key !== " " &&
+    !(event.metaKey || event.ctrlKey || event.altKey);
+
+  /** What each key does while the page menu is open. */
+  const ROUTE_OPEN_KEYS = {
+    " ": (parts) =>
+      pickRoute(parts.options[routeActiveIndex(parts)].dataset.route),
+    ArrowDown: (parts) => routeActive(parts, routeActiveIndex(parts) + 1),
+    ArrowUp: (parts) => routeActive(parts, routeActiveIndex(parts) - 1),
+    End: (parts) => routeActive(parts, parts.options.length - 1),
+    Enter: (parts) =>
+      pickRoute(parts.options[routeActiveIndex(parts)].dataset.route),
+    Escape: (parts, event) => {
+      routeClose(parts);
+      // Only the menu closes, not the whole Publish panel.
+      event.stopPropagation();
+    },
+    Home: (parts) => routeActive(parts, 0),
+  };
+  /** While it is closed, the arrows open it; Enter and Space click it. */
+  const ROUTE_CLOSED_KEYS = { ArrowDown: routeOpen, ArrowUp: routeOpen };
+
+  /** Keys on the page button. True when the key was used. */
+  function routeKey(event) {
+    const parts = routeParts();
+    if (!parts) {
+      return false;
+    }
+    const open = routeIsOpen(parts);
+    const action = (open ? ROUTE_OPEN_KEYS : ROUTE_CLOSED_KEYS)[event.key];
+    if (action) {
+      action(parts, event);
+    } else if (isTypeAhead(event)) {
+      routeTypeAhead(parts, event.key);
+    } else {
+      if (event.key === "Tab" && open) {
+        routeClose(parts);
+      }
+      return false;
+    }
+    event.preventDefault();
+    return true;
+  }
+
   function shotHtml() {
     const c = golive.changes;
     const s = golive.shot;
@@ -1374,10 +1520,10 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       return "";
     }
     const options = plain
-      .map(
-        (route) =>
-          `<option value="${esc(route)}" ${route === s.route ? "selected" : ""}>${esc(route === "/" ? "Home" : route)}</option>`
-      )
+      .map((route, i) => {
+        const on = route === s.route;
+        return `<div role="option" id="pub-route-${i}" class="pub-mi pub-dd-opt" data-act="route-pick" data-route="${esc(route)}" aria-selected="${on}"><span class="pub-mi-check">${on ? ICON.check : ""}</span><span class="pub-dd-text">${esc(routeLabel(route))}</span></div>`;
+      })
       .join("");
     const seg = [
       ["before", c.live ? "Live now" : "Not live yet"],
@@ -1388,7 +1534,7 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
           `<button type="button" class="pub-seg-btn" data-act="shot-side" data-side="${key}" aria-pressed="${s.side === key}" ${key === "before" && !c.live ? "disabled" : ""}>${label}</button>`
       )
       .join("");
-    return `<div class="pub-compare"><div class="pub-compare-bar"><label class="pub-select"><span class="pub-label">Page</span><select data-field="shot-route" data-focus-key="shot-route" aria-label="Page to compare">${options}</select></label><div class="pub-seg" role="group" aria-label="Before or after">${seg}</div></div>${shotPicture()}</div>`;
+    return `<div class="pub-compare"><div class="pub-compare-bar"><div class="pub-select"><span class="pub-label" aria-hidden="true">Page</span><div class="pub-dd"><button type="button" class="pub-dd-btn" role="combobox" data-act="route-toggle" data-focus-key="shot-route" aria-label="Page to compare" aria-haspopup="listbox" aria-expanded="false" aria-controls="pub-route-list"><span class="pub-dd-text">${esc(routeLabel(s.route))}</span>${ICON.chev}</button><div class="pub-dd-list" id="pub-route-list" role="listbox" aria-label="Page to compare" hidden>${options}</div></div></div><div class="pub-seg" role="group" aria-label="Before or after">${seg}</div></div>${shotPicture()}</div>`;
   }
 
   function historyAction(entry, isLive, liveId) {
@@ -1840,6 +1986,15 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
       state.deploy.phase = "restore-version";
       paintDeploy();
     },
+    "route-pick": (target) => pickRoute(target.dataset.route),
+    "route-toggle": () => {
+      const parts = routeParts();
+      if (routeIsOpen(parts)) {
+        routeClose(parts);
+      } else {
+        routeOpen(parts);
+      }
+    },
     "shot-load": () => loadShot(),
     "shot-side": (target) => {
       golive.shot.side = target.dataset.side;
@@ -1989,6 +2144,10 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
   };
 
   panel.addEventListener("click", (event) => {
+    const menu = routeParts();
+    if (routeIsOpen(menu) && !menu.box.contains(event.target)) {
+      routeClose(menu);
+    }
     const target = event.target.closest("[data-act]");
     if (!(target && panel.contains(target)) || target.disabled) {
       return;
@@ -2036,26 +2195,24 @@ const PUB_DOMAIN_LIKE = /^[^\s/]+\.[^\s/]{2,}$/;
     }
   });
 
-  panel.addEventListener("change", (event) => {
-    if (event.target.dataset?.field !== "shot-route") {
-      return;
+  // Clicking a page keeps focus on the page button.
+  panel.addEventListener("mousedown", (event) => {
+    if (event.target.closest(".pub-dd-list")) {
+      event.preventDefault();
     }
-    const s = golive.shot;
-    const shown = Boolean(s.data || s.error || s.loading);
-    Object.assign(s, {
-      data: null,
-      error: "",
-      loading: false,
-      route: event.target.value,
-    });
-    if (shown) {
-      loadShot();
-    } else {
-      paintDeploy();
+  });
+  panel.addEventListener("pointerover", (event) => {
+    const option = event.target.closest(".pub-dd-opt");
+    const parts = option && routeParts();
+    if (parts) {
+      routeActive(parts, parts.options.indexOf(option), false);
     }
   });
 
   panel.addEventListener("keydown", (event) => {
+    if (event.target.dataset?.focusKey === "shot-route" && routeKey(event)) {
+      return;
+    }
     const enterAct = {
       "domain-input": "domain-add",
       "forms-email": "forms-save",
