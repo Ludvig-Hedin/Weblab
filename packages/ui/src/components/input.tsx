@@ -5,7 +5,7 @@ import { cva } from 'class-variance-authority';
 import { cn } from '../utils';
 
 const inputVariants = cva(
-    'file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive flex w-full min-w-0 rounded-md border shadow-xs transition-[color,background-color,border-color,box-shadow] duration-150 outline-none file:inline-flex file:border-0 file:bg-transparent file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+    'file:text-foreground placeholder:text-foreground-placeholder selection:bg-foreground-brand/20 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive hover:border-border-hover focus-visible:border-border-active flex w-full min-w-0 border transition-[color,background-color,border-color,box-shadow] duration-150 outline-none file:inline-flex file:border-0 file:bg-transparent file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
     {
         variants: {
             /**
@@ -14,14 +14,15 @@ const inputVariants = cva(
              * - `ghost` — transparent bg, just a border; use for search/filter fields.
              */
             variant: {
-                primary: 'border-[#e0e0e0] bg-white dark:border-[#2d2d2d] dark:bg-[#232323]',
-                ghost: 'border-[#e0e0e0] bg-transparent dark:border-[#232323] dark:bg-transparent',
+                primary: 'border-border-input bg-background-input',
+                ghost: 'border-border-input bg-transparent',
             },
             size: {
-                xs: 'text-mini file:text-mini h-7 px-4 py-1 file:h-5',
-                sm: 'text-small file:text-small h-8 px-4 py-1 file:h-6',
-                default: 'text-regular file:text-small h-9 px-4 py-1 file:h-7',
-                lg: 'text-regular file:text-small h-10 px-4 py-2 file:h-8',
+                // Corner matches height: 28 → 8px, 32 → 10px, 36/40 → 12px.
+                xs: 'text-mini file:text-mini h-7 rounded-sm px-2.5 py-1 file:h-5',
+                sm: 'text-small file:text-small h-8 rounded-md px-3 py-1 file:h-6',
+                default: 'file:text-small h-9 rounded-lg px-3 py-1 text-sm file:h-7',
+                lg: 'file:text-small h-10 rounded-lg px-3.5 py-2 text-sm file:h-8',
             },
         },
         defaultVariants: {

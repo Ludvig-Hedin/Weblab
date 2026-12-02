@@ -17,6 +17,7 @@ import { AppearanceProvider } from '@/components/ui/appearance-provider';
 import { WorkingLevelProvider } from '@/components/working-level/provider';
 import { env } from '@/env';
 import { FeatureFlagsProvider } from '@/hooks/use-feature-flags';
+import { IS_LOCAL_APP_MODE } from '@/lib/site-mode';
 import { INITIAL_CHUNK_RECOVERY_SCRIPT } from './_components/chunk-bootstrap';
 import { ChunkErrorReloader } from './_components/chunk-error-reloader';
 import { CookieConsent } from './_components/cookie-consent';
@@ -26,7 +27,7 @@ import { SWRegister } from './_components/sw-register';
 import { ThemeProvider } from './_components/theme';
 import { ViewTransitionNoiseSuppress } from './_components/view-transition-noise-suppress';
 import { AuthProvider } from './auth/auth-context';
-import { IS_LOCAL_APP_MODE } from '@/lib/site-mode';
+import { inter } from './fonts';
 import { absoluteUrl, organizationSchema, softwareApplicationSchema, websiteSchema } from './seo';
 
 const isProduction = env.NODE_ENV === 'production';
@@ -146,7 +147,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     const locale = await getLocale();
 
     return (
-        <html lang={locale || 'en'} suppressHydrationWarning>
+        <html lang={locale || 'en'} className={inter.variable} suppressHydrationWarning>
             <head>
                 <script dangerouslySetInnerHTML={{ __html: INITIAL_CHUNK_RECOVERY_SCRIPT }} />
                 {/* Desktop (Electron) chrome wiring.

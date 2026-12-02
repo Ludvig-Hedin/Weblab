@@ -38,6 +38,21 @@ later without re-discovering the context.
 
 ## Open
 
+### Web design overhaul: limits after the first pass
+
+- **Discovered:** 2026-12-01 (web editor design overhaul, PR feat/web-editor-design-overhaul)
+- **Where:** editor canvas (F-150), `apps/web/client/src/app/projects/_components/top-bar.tsx`, editor top bar (F-200…F-205), `/design-system` (F-045)
+- **Symptom:**
+  - Live canvas checked 2026-12-02 (select, style panel, menus, undo at 1440 light/dark + 390). Found, pre-existing: after Undo of a text-size change the canvas returns to 24px but the style panel's Classes list still shows the undone `[@media(min-width:1440px)]:text-[25px]` chip (panel one step behind). Evidence: `output/.../web/compare/live-undo-1440-light.png`.
+  - `projects/_components/top-bar.tsx` (+ its test) is no longer imported; removal was blocked by a local guard.
+  - Editor chrome still has off-scale bits: rail "56%" zoom duplicate, panels render their header ~250ms–1s before the body, the canvas can show "Starting your workspace" and "Your preview was paused" at once.
+  - List view shows "Draft" while the grid shows "Not Published"; list thumbnails are dark "N" tiles while the grid shows white tiles.
+  - `bg-background-muted` is not a defined token (landing `what-can-weblab-do-section-v1.tsx`, design-system chat demo).
+  - `/design-system` keeps monospace section tags; at 390 the floating TOC chip and Edit-mode bar overlap rows.
+- **Next step:** fix the Classes-list refresh after undo; delete the unused top bar; decide the copy questions (status words) before changing them.
+- **Risk if ignored:** live editing surfaces may hold token mismatches nobody has looked at; small dead code.
+- **Tags:** `#test-gap` `#tech-debt` `#bug`
+
 ### Weblab Studio: polish left after the design overhaul
 
 - **Discovered:** 2026-12-01, Studio design overhaul (`feat/weblab-studio-design-overhaul`), independent designer review.

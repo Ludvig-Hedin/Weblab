@@ -66,7 +66,7 @@ export function WorkspaceSwitcher() {
                             onSelect={() => router.push(`/w/${ws.slug}/projects`)}
                             className="gap-2"
                         >
-                            <div className="flex flex-col">
+                            <div className="flex min-w-0 flex-col">
                                 <span className="truncate text-sm">{ws.name}</span>
                                 {ws.kind === WorkspaceKind.PERSONAL && (
                                     <span className="text-foreground-tertiary text-xs">

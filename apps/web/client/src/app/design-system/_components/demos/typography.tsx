@@ -53,13 +53,13 @@ export function TypographyDemo() {
                                     </span>
                                     <div className="flex shrink-0 items-center gap-3">
                                         <div className="text-right opacity-0 transition-opacity group-hover:opacity-100">
-                                            <span className="text-foreground-tertiary font-mono text-tiny">
+                                            <span className="text-foreground-tertiary text-tiny font-mono">
                                                 {currentSize}rem / {currentWeight}
                                             </span>
                                         </div>
                                         <span
                                             className={cn(
-                                                'text-foreground-tertiary w-24 font-mono text-tiny',
+                                                'text-foreground-tertiary text-tiny w-24 font-mono',
                                                 isEdited && 'text-amber-400',
                                             )}
                                         >
@@ -104,14 +104,19 @@ export function TypographyDemo() {
                             key={row.label}
                             className="hover:bg-foreground/4 group flex items-baseline justify-between gap-4 px-4 py-3 transition-colors"
                         >
-                            <span className={cn('text-foreground flex-1 truncate', row.className)}>
+                            <span
+                                className={cn(
+                                    'text-foreground min-w-0 flex-1 truncate',
+                                    row.className,
+                                )}
+                            >
                                 Design visually
                             </span>
                             <div className="flex shrink-0 items-center gap-4 text-right">
-                                <span className="text-foreground-tertiary font-mono text-tiny opacity-0 transition-opacity group-hover:opacity-100">
+                                <span className="text-foreground-tertiary text-tiny hidden font-mono opacity-0 transition-opacity group-hover:opacity-100 sm:inline">
                                     {row.size} / {row.note}
                                 </span>
-                                <span className="text-foreground-tertiary w-36 font-mono text-tiny">
+                                <span className="text-foreground-tertiary text-tiny w-20 font-mono sm:w-36">
                                     {row.label}
                                 </span>
                             </div>
@@ -131,7 +136,7 @@ export function TypographyDemo() {
                 }
             >
                 <div className="border-border overflow-hidden rounded-xl border">
-                    <div className="text-foreground-tertiary bg-foreground/[0.03] grid grid-cols-[1fr_1.4fr_1fr] gap-4 px-4 py-2 font-mono text-tiny">
+                    <div className="text-foreground-tertiary bg-foreground/[0.03] text-tiny grid grid-cols-[1fr_1.4fr_1fr] gap-4 px-4 py-2 font-mono">
                         <span>Use case</span>
                         <span>Use this</span>
                         <span>Avoid</span>
@@ -181,7 +186,7 @@ export function TypographyDemo() {
                             <p className="text-foreground text-base" style={{ fontWeight: w }}>
                                 Weblab
                             </p>
-                            <p className="text-foreground-tertiary mt-0.5 font-mono text-tiny">
+                            <p className="text-foreground-tertiary text-tiny mt-0.5 font-mono">
                                 {w}
                             </p>
                         </div>
@@ -273,9 +278,7 @@ function TypographyEditor({
                     />
                 </div>
                 <div className="space-y-1.5">
-                    <p className="text-foreground-tertiary text-tiny font-medium">
-                        Letter spacing
-                    </p>
+                    <p className="text-foreground-tertiary text-tiny font-medium">Letter spacing</p>
                     <div className="flex items-center gap-1.5">
                         <input
                             type="number"

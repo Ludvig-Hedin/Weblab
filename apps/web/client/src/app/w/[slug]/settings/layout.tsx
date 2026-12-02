@@ -4,10 +4,10 @@ import { redirect } from 'next/navigation';
 import { auth } from '@clerk/nextjs/server';
 import { api } from '@convex/_generated/api';
 
-import { TopBar } from '@/app/projects/_components/top-bar';
 import { getCurrentUser, getSignInUrl } from '@/utils/auth/current-user';
 import { Routes } from '@/utils/constants';
 import { fetchQueryWithTimeout } from '@/utils/convex/server-fetch';
+import { WorkspaceShell } from '../_components/workspace-shell';
 import { SettingsNav } from './_components/settings-nav';
 
 interface SettingsLayoutProps {
@@ -52,19 +52,18 @@ export default async function WorkspaceSettingsLayout({ children, params }: Sett
     const canInvite = caps.includes('workspace.invite');
 
     return (
-        <div className="flex h-screen w-screen flex-col">
-            <div className="desktop-drag-region w-full">
-                <TopBar />
+        <WorkspaceShell>
+            <div className="h-full overflow-y-auto">
+                <div className="flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:flex-row md:gap-10 md:px-8 md:py-10">
+                    <SettingsNav
+                        slug={slug}
+                        canUpdate={canUpdate}
+                        canManageMembers={canManageMembers}
+                        canInvite={canInvite}
+                    />
+                    <div className="min-w-0 flex-1">{children}</div>
+                </div>
             </div>
-            <div className="mx-auto flex w-full max-w-5xl flex-1 gap-8 p-6">
-                <SettingsNav
-                    slug={slug}
-                    canUpdate={canUpdate}
-                    canManageMembers={canManageMembers}
-                    canInvite={canInvite}
-                />
-                <div className="flex-1">{children}</div>
-            </div>
-        </div>
+        </WorkspaceShell>
     );
 }

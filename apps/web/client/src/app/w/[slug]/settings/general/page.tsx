@@ -90,8 +90,10 @@ export default function WorkspaceGeneralPage() {
     return (
         <div className="flex max-w-xl flex-col gap-8">
             <header>
-                <h1 className="text-foreground text-title3 font-medium">General settings</h1>
-                <p className="text-foreground-tertiary text-small mt-1">
+                <h1 className="text-foreground text-2xl font-semibold tracking-[-0.02em]">
+                    General settings
+                </h1>
+                <p className="text-foreground-tertiary text-small mt-1 text-pretty">
                     Manage how {workspace.name} appears across the dashboard.
                 </p>
             </header>
@@ -107,7 +109,8 @@ export default function WorkspaceGeneralPage() {
                 <div>
                     <Button
                         variant="default"
-                        size="compact"
+                        size="sm"
+                        loading={isUpdating}
                         disabled={
                             !canUpdate ||
                             name.trim().length === 0 ||
@@ -116,7 +119,7 @@ export default function WorkspaceGeneralPage() {
                         }
                         onClick={() => void handleUpdate()}
                     >
-                        {isUpdating ? 'Saving…' : 'Save changes'}
+                        Save changes
                     </Button>
                 </div>
             </section>

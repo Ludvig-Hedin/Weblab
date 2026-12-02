@@ -47,7 +47,7 @@ export function ControlsDemo() {
                     <div className="flex items-center gap-2">
                         <div
                             aria-hidden
-                            className="border-input bg-primary text-primary-foreground flex size-4 shrink-0 items-center justify-center rounded-[4px] border shadow-xs"
+                            className="border-border-input bg-primary text-primary-foreground flex size-4 shrink-0 items-center justify-center rounded-[4px] border shadow-xs"
                             title="Indeterminate (mock — Phase B will render minus icon)"
                         >
                             <Icons.Minus className="size-3" />
@@ -142,7 +142,7 @@ export function ControlsDemo() {
                     <div className="space-y-3">
                         <Label>Stepped (step = 25)</Label>
                         <Slider defaultValue={[50]} min={0} max={100} step={25} />
-                        <div className="text-foreground-tertiary flex justify-between font-mono text-tiny">
+                        <div className="text-foreground-tertiary text-tiny flex justify-between font-mono">
                             <span>0</span>
                             <span>25</span>
                             <span>50</span>

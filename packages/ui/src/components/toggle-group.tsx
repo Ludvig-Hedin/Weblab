@@ -25,7 +25,7 @@ function ToggleGroup({
             data-variant={variant}
             data-size={size}
             className={cn(
-                'group/toggle-group flex w-fit items-center rounded-md border border-[#e0e0e0] data-[variant=outline]:shadow-xs dark:border-[#282828]',
+                'group/toggle-group border-border-input flex w-fit items-center rounded-md border',
                 className,
             )}
             {...props}

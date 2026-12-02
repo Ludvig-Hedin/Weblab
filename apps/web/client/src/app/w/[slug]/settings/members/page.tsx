@@ -135,7 +135,9 @@ export default function MembersPage() {
     return (
         <div className="flex max-w-2xl flex-col gap-8">
             <header>
-                <h1 className="text-foreground text-title3 font-medium">Members</h1>
+                <h1 className="text-foreground text-2xl font-semibold tracking-[-0.02em]">
+                    Members
+                </h1>
                 <p className="text-foreground-tertiary text-small mt-1">
                     People in {workspace.name}.
                 </p>
@@ -270,7 +272,7 @@ export default function MembersPage() {
                                     </SelectContent>
                                 </Select>
                             ) : (
-                                <span className="text-foreground-secondary text-mini uppercase">
+                                <span className="text-foreground-secondary text-mini capitalize">
                                     {m.role}
                                 </span>
                             )}

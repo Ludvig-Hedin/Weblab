@@ -410,7 +410,7 @@ function ClassChipsField({ classes, onChange }: ClassChipsFieldProps) {
         <div
             // Matches the canonical row fill — bg-foreground/5 with hover/focus accents,
             // no shadow. Keep the same geometry tokens as the other field wrappers.
-            className="border-input bg-foreground/5 hover:bg-foreground/[0.08] focus-within:border-ring focus-within:ring-ring/30 flex min-h-[28px] min-w-0 flex-1 flex-col gap-1 rounded-md border p-1 transition-colors focus-within:ring-[3px]"
+            className="border-border-input bg-foreground/5 hover:bg-foreground/[0.08] focus-within:border-ring focus-within:ring-ring/30 flex min-h-[28px] min-w-0 flex-1 flex-col gap-1 rounded-md border p-1 transition-colors focus-within:ring-[3px]"
             onMouseDown={(event) => {
                 // Click on empty container area focuses the trailing input.
                 if (event.target === event.currentTarget) {

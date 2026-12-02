@@ -8,6 +8,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+    // Design overhaul PR; ships only after the owner confirms the real app.
+    {
+        slug: 'v5-8-calmer-app-look',
+        version: '5.8',
+        title: 'A calmer, clearer app',
+        description:
+            'The dashboard, settings and editor chrome get a warm, quieter look with one blue action, Inter type and even control sizes. Projects and settings now share a sidebar, and phones no longer scroll sideways.',
+        date: '2026-12-01',
+        tags: ['Design', 'Dashboard', 'Editor'],
+    },
     // Local source only; full packaged edit/save/reopen acceptance is still pending.
     {
         slug: 'v5-7-local-edit-exit-protection',
@@ -52,7 +62,8 @@ export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         slug: 'v5-3-mac-site-organization',
         version: '5.3',
         title: 'Organize sites on your Mac',
-        description: 'Group sites without moving their files. View full folder locations and reconnect moved folders while keeping the same site in your library.',
+        description:
+            'Group sites without moving their files. View full folder locations and reconnect moved folders while keeping the same site in your library.',
         date: '2026-10-21',
         tags: ['Desktop', 'Sites'],
         // UI illustration: /assets/changelog/site-folders.png (renderer preview with example sites)

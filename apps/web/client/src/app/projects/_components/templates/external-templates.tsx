@@ -22,12 +22,15 @@ interface ExternalTemplatesProps {
     templates: ExternalTemplate[];
     title?: string;
     description?: string;
+    /** `page` renders the title as the page heading (24px), `section` as a section title. */
+    titleSize?: 'page' | 'section';
 }
 
 export function ExternalTemplates({
     templates,
     title,
     description,
+    titleSize = 'section',
 }: ExternalTemplatesProps) {
     const t = useTranslations('projects.templates');
     // Fetched once here so each card doesn't instantiate its own hook subscription.
@@ -43,7 +46,15 @@ export function ExternalTemplates({
     return (
         <section className="w-full">
             <div className="mb-6 flex flex-col gap-1">
-                <h2 className="text-foreground text-lg font-medium tracking-tight">{resolvedTitle}</h2>
+                <h2
+                    className={
+                        titleSize === 'page'
+                            ? 'text-foreground text-2xl font-semibold tracking-[-0.02em]'
+                            : 'text-foreground text-lg font-medium tracking-tight'
+                    }
+                >
+                    {resolvedTitle}
+                </h2>
                 <p className="text-foreground-tertiary max-w-xl text-xs leading-relaxed">
                     {resolvedDescription}
                 </p>

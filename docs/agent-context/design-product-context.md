@@ -43,6 +43,24 @@ Follow existing app styling before introducing new patterns.
 - Ensure buttons, controls, and text do not shift or overflow on focus, hover,
   loading, mobile, or long-label states.
 
+### House look (2026-12-01 design overhaul)
+
+The app (dashboard, settings, editor chrome) follows the 8pixel app look as a
+reference only; the brand stays Weblab (`APP_NAME`). Token NAMES did not change;
+only values in `packages/ui/src/globals.css` did.
+
+- Light: page `#fbfbfa`, cards/popovers `#ffffff`, ink `#2c2b28`, muted
+  `#8f8e8a`, hairlines `#e9e8e5`, soft plate/active row `#efeeec`. One blue
+  action `#0070eb` (`foreground-brand`, switches, links); main buttons are ink.
+- Dark: page `#141414`, cards `#1c1c1c`, lines `#262626`. Never navy.
+- Inter (next/font, `--font-inter`), sizes 24/16/14/12, weights 400/500/600.
+- Controls 28/32/36px with 8/10/12px corners (`rounded-sm/md/lg`). Overlays use
+  `rounded-xl` + `shadow-overlay`; dialogs `rounded-2xl`. Resting cards: no shadow.
+- Motion 150–200ms on `cubic-bezier(.16,1,.3,1)` (`ease-standard`). Hover changes
+  the background only; pressed buttons move 1px down.
+- Dashboard + workspace settings live in `WorkspaceShell` (flat sidebar, active row
+  on a soft plate, sheet on phones). Page title left, actions right.
+
 ## Marketing Site
 
 The current worktree includes expanded marketing surfaces:

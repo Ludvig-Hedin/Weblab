@@ -57,7 +57,7 @@ function VarRow({
                 }}
                 placeholder="brand"
                 aria-label="Custom property name"
-                className="border-input bg-background text-mini h-7 w-24 min-w-0 rounded-md border px-2 outline-none"
+                className="border-border-input bg-background text-mini h-7 w-24 min-w-0 rounded-md border px-2 outline-none"
             />
             <TextField
                 value={value}

@@ -40,9 +40,9 @@ export function InputsDemo() {
                     filter fields — transparent bg, border only.
                 </p>
                 <div className="grid max-w-xl grid-cols-[6rem_1fr] items-center gap-x-4 gap-y-3">
-                    <span className="text-foreground-tertiary font-mono text-tiny">primary</span>
+                    <span className="text-foreground-tertiary text-tiny font-mono">primary</span>
                     <Input variant="primary" placeholder="Enter value…" />
-                    <span className="text-foreground-tertiary font-mono text-tiny">ghost</span>
+                    <span className="text-foreground-tertiary text-tiny font-mono">ghost</span>
                     <div className="relative">
                         <Icons.MagnifyingGlass className="text-foreground-tertiary absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
                         <Input variant="ghost" placeholder="Search…" className="pl-9" />
@@ -198,7 +198,7 @@ export function InputsDemo() {
                                 maxLength={280}
                                 className="min-h-20"
                             />
-                            <div className="text-foreground-tertiary text-right text-tiny tabular-nums">
+                            <div className="text-foreground-tertiary text-tiny text-right tabular-nums">
                                 12 / 280
                             </div>
                         </div>
@@ -287,7 +287,7 @@ export function InputsDemo() {
                     <DraftableInput
                         value="my-project"
                         onChangeValue={() => undefined}
-                        className="bg-background border-input text-foreground h-9 w-56 rounded-md border px-3 py-1 text-sm"
+                        className="bg-background border-border-input text-foreground h-9 w-56 rounded-md border px-3 py-1 text-sm"
                     />
                 </div>
                 <p className="text-foreground-tertiary mt-2 text-xs">
@@ -306,12 +306,12 @@ export function InputsDemo() {
                         <DraftableInput
                             value="example"
                             onChangeValue={() => undefined}
-                            className="bg-background border-input text-foreground h-9 rounded-md border px-3 text-sm"
+                            className="bg-background border-border-input text-foreground h-9 rounded-md border px-3 text-sm"
                         />
                         <DraftableInput
                             value=".com"
                             onChangeValue={() => undefined}
-                            className="bg-background border-input text-foreground h-9 rounded-md border px-3 text-sm"
+                            className="bg-background border-border-input text-foreground h-9 rounded-md border px-3 text-sm"
                         />
                     </InputGroup>
                 </div>
@@ -454,7 +454,7 @@ export function InputsDemo() {
                         <div className="relative">
                             <Icons.LockClosed className="text-foreground-tertiary pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
                             <Input id="ds-iadd-3" defaultValue="hunter2" className="pr-16 pl-9" />
-                            <span className="bg-muted text-muted-foreground pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded px-1.5 py-0.5 text-tiny font-medium">
+                            <span className="bg-muted text-muted-foreground text-tiny pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded px-1.5 py-0.5 font-medium">
                                 12+
                             </span>
                         </div>
@@ -474,8 +474,8 @@ export function InputsDemo() {
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="ds-iadd-5">Prefix text</Label>
-                        <div className="border-input bg-background flex items-center overflow-hidden rounded-full border">
-                            <span className="text-foreground-tertiary border-input border-r px-3 text-sm">
+                        <div className="border-border-input bg-background flex items-center overflow-hidden rounded-full border">
+                            <span className="text-foreground-tertiary border-border-input border-r px-3 text-sm">
                                 https://
                             </span>
                             <Input
@@ -487,13 +487,13 @@ export function InputsDemo() {
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="ds-iadd-6">Suffix text</Label>
-                        <div className="border-input bg-background flex items-center overflow-hidden rounded-full border">
+                        <div className="border-border-input bg-background flex items-center overflow-hidden rounded-full border">
                             <Input
                                 id="ds-iadd-6"
                                 defaultValue="my-project"
                                 className="border-0 shadow-none focus-visible:ring-0"
                             />
-                            <span className="text-foreground-tertiary border-input border-l px-3 text-sm">
+                            <span className="text-foreground-tertiary border-border-input border-l px-3 text-sm">
                                 .com
                             </span>
                         </div>
@@ -590,7 +590,7 @@ export function InputsDemo() {
                         id="ds-iinline"
                         value={inline}
                         onChange={(e) => setInline(e.target.value)}
-                        className="hover:border-input focus:border-input border-transparent bg-transparent px-2 shadow-none focus-visible:ring-0"
+                        className="hover:border-border-input focus:border-border-input border-transparent bg-transparent px-2 shadow-none focus-visible:ring-0"
                     />
                 </div>
                 <p className="text-foreground-tertiary mt-2 text-xs">

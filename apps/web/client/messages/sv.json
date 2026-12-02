@@ -996,7 +996,10 @@
     "marketplace": "Marketplace",
     "searchProjects": "Sök projekt",
     "clearSearch": "Rensa sökning",
-    "newProject": "Nytt projekt"
+    "newProject": "Nytt projekt",
+    "settings": "Inställningar",
+    "recent": "Senaste",
+    "openMenu": "Öppna meny"
   },
   "authCodeError": {
     "eyebrow": "Autentiseringsfel",

@@ -214,7 +214,7 @@ Use these conventions so grep/ripgrep work cleanly:
 |---|---|---|---|---|---|
 | F-100 | `#auth-gated` | `/w/new` | [src/app/w/new/page.tsx](apps/web/client/src/app/w/new/page.tsx) | Name input, slug generation, create via Convex `workspaces.create` | Create new workspace |
 | F-101 | `#auth-gated` | `/w/[slug]` (layout) | [src/app/w/[slug]/layout.tsx](apps/web/client/src/app/w/[slug]/layout.tsx) | Auth bounce, workspace context provider | Workspace shell |
-| F-102 | `#auth-gated` | `/w/[slug]/projects` | [src/app/w/[slug]/projects/page.tsx](apps/web/client/src/app/w/[slug]/projects/page.tsx) | Project list, create, import, filter, sort, recent, shared, subscription modal, settings modal, command palette; local folders with per-site move/create/remove from right-click and ellipsis menus; local working path on name hover; details dialog with copyable path, folder, framework, created and updated dates. Folder organization stays in this browser/device. | Workspace projects dashboard |
+| F-102 | `#auth-gated` | `/w/[slug]/projects` | [src/app/w/[slug]/projects/page.tsx](apps/web/client/src/app/w/[slug]/projects/page.tsx), shell [w/[slug]/_components/workspace-shell.tsx](apps/web/client/src/app/w/[slug]/_components/workspace-shell.tsx) | Sidebar shell (workspace switcher, Projects, Templates, Settings, recent projects, account; sheet on phones; shared with workspace settings). Project list, create, import, filter, sort, recent, shared, subscription modal, settings modal, command palette; local folders with per-site move/create/remove from right-click and ellipsis menus; local working path on name hover; details dialog with copyable path, folder, framework, created and updated dates. Folder organization stays in this browser/device. | Workspace projects dashboard |
 | F-103 | `#auth-gated` | `/w/[slug]/settings/general` | [src/app/w/[slug]/settings/general/page.tsx](apps/web/client/src/app/w/[slug]/settings/general/page.tsx) | Name / slug / logo / delete | Workspace settings |
 | F-104 | `#auth-gated` `#billing` | `/w/[slug]/settings/billing` | [src/app/w/[slug]/settings/billing/page.tsx](apps/web/client/src/app/w/[slug]/settings/billing/page.tsx) | Plan, seats, Stripe portal, usage caps | Billing |
 | F-105 | `#auth-gated` | `/w/[slug]/settings/members` | [src/app/w/[slug]/settings/members/page.tsx](apps/web/client/src/app/w/[slug]/settings/members/page.tsx) | List, role change, remove | Member admin |
@@ -965,6 +965,7 @@ This file is owned by **whoever ships the feature**. There is no central reviewe
 
 | Date | IDs added / changed | Note |
 |---|---|---|
+| 2026-12-01 | F-045, F-102, F-103 | Design overhaul (8pixel app look): token values retuned, Inter, 28/32/36 controls; dashboard + workspace settings moved from the top bar to a sidebar shell. T-918. |
 | 2026-11-28 | F-689 | Require a verified runtime element handle for selector evidence on repeated component instances. |
 | 2026-11-28 | F-689 | Bind selector evidence to the current selection and stylesheet revision and require stylesheet-specific proof for scope-sensitive selectors. |
 | 2026-11-28 | F-689 | Evaluate declaration effects with ordered author sheets and state-specific selector matches from the selected element. |
