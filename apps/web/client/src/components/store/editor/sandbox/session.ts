@@ -78,6 +78,15 @@ export class SessionManager {
         return this.localPreviewStarted;
     }
 
+    /**
+     * A provider being dropped (gone sandbox, failed attempt) must stop its
+     * keep-alive heartbeat, or it keeps calling for the old sandbox id.
+     */
+    private stopDroppedProvider(): void {
+        const provider = this.provider;
+        if (provider) void provider.destroy().catch(() => undefined);
+    }
+
     constructor(
         private readonly branch: Branch,
         private readonly errorManager: ErrorManager,
@@ -233,6 +242,7 @@ export class SessionManager {
                     console.warn(
                         '[SessionManager] Sandbox is gone (410). Waiting for restore flow to fork a fresh sandbox.',
                     );
+                    this.stopDroppedProvider();
                     runInAction(() => {
                         this.provider = null;
                         this.isConnecting = false;
@@ -247,6 +257,7 @@ export class SessionManager {
                     error,
                 );
 
+                this.stopDroppedProvider();
                 runInAction(() => {
                     this.provider = null;
                 });
@@ -378,6 +389,7 @@ export class SessionManager {
             }
         } catch (error) {
             if (isSandboxGoneError(error)) {
+                this.stopDroppedProvider();
                 runInAction(() => {
                     this.provider = null;
                     this.sandboxGone = true;

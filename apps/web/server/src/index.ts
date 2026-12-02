@@ -3,8 +3,11 @@
 // proxy in ./sandbox (which spawns + health-checks each project's dev server).
 import { editorServerConfig } from '@weblab/rpc';
 
+import { startCheckpointSweep } from './sandbox';
 import { createServer } from './server';
 
 const server = createServer(editorServerConfig);
 
 server.start();
+// Save idle sandboxes' work before they lapse (sandbox/checkpoint.ts).
+startCheckpointSweep();

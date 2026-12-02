@@ -8,7 +8,11 @@
 // Runtime env required (present on Railway prod; export locally for dev):
 // VERCEL_TEAM_ID, VERCEL_PROJECT_ID, VERCEL_TOKEN.
 
-import { Sandbox } from '@vercel/sandbox';
+import { Sandbox, Snapshot } from '@vercel/sandbox';
+import { convexSiteUrlFromEnv } from '../router/sandbox-access';
+import { CHECKPOINT_SWEEP_MS, createCheckpointClient, runCheckpointSweep } from './checkpoint';
+import { createKeepAlive } from './keep-alive';
+import { assertSafeSandboxPath } from './paths';
 
 const DEFAULT_PORT = 3000;
 
@@ -36,18 +40,6 @@ interface SandboxSetupOptions {
  */
 async function runShell(sandbox: Sandbox, command: string) {
     return sandbox.runCommand({ cmd: 'bash', args: ['-lc', command], cwd: PROJECT_ROOT });
-}
-
-/**
- * Defense-in-depth for mutating file ops: callers pass project-relative paths,
- * so reject absolute paths and `..` traversal. Without this, an imported folder
- * (or any compromised caller) could write/delete outside the project root
- * (e.g. `../../etc/...`).
- */
-function assertSafeSandboxPath(path: string): void {
-    if (path.startsWith('/') || path.split('/').some((seg) => seg === '..')) {
-        throw new Error(`Unsafe sandbox path rejected: ${path}`);
-    }
 }
 
 /** True when a write failed only because its parent directory doesn't exist. */
@@ -170,6 +162,97 @@ export async function fileList(
     };
 }
 
+const keepAliveTracker = createKeepAlive();
+
+/**
+ * Heartbeat from an open editor: top the sandbox's remaining life back up to
+ * about 12 minutes (see keep-alive.ts). A stopped sandbox is left alone; the
+ * editor restores it from its latest snapshot on the next open.
+ */
+export async function keepAlive(sandboxId: string): Promise<{ extendedByMs: number }> {
+    try {
+        const sandbox = await getSandbox(sandboxId);
+        const extendedByMs = await keepAliveTracker.beat(sandboxId, sandbox);
+        return { extendedByMs };
+    } catch (err) {
+        if (isGoneSandboxError(err)) {
+            evictSandbox(sandboxId);
+            keepAliveTracker.forget(sandboxId);
+        }
+        return { extendedByMs: 0 };
+    }
+}
+
+/** Remember that a sandbox has unsaved work (checkpointed before it lapses). */
+function noteWrite(sandboxId: string, sandbox: Sandbox): void {
+    keepAliveTracker.noteWrite(sandboxId, sandbox);
+}
+
+/** Refuse a change while the sandbox is being saved; it would be lost. */
+function assertNotSaving(sandboxId: string): void {
+    if (keepAliveTracker.isSaving(sandboxId)) {
+        throw new Error('This site is saving its latest changes. Try again in a moment.');
+    }
+}
+
+let checkpointTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Running sandboxes this process has not seen yet (after a restart) may hold
+ * unsaved work. Track them so they are checkpointed before they lapse; the
+ * Convex `begin` step makes sure only Weblab site branches are snapshotted.
+ */
+async function seedRunningSandboxes(): Promise<void> {
+    try {
+        const { projectId, teamId, token } = credentials();
+        const result = (await Sandbox.list({ projectId, teamId, token, limit: 100 })) as unknown as {
+            json?: { sandboxes?: Array<{ id?: string; status?: string; createdAt?: number; timeout?: number }> };
+            sandboxes?: Array<{ id?: string; status?: string; createdAt?: number; timeout?: number }>;
+        };
+        const rows = result.json?.sandboxes ?? result.sandboxes ?? [];
+        for (const row of rows) {
+            if (row.status !== 'running' || !row.id || !row.createdAt || !row.timeout) continue;
+            keepAliveTracker.seed(row.id, { createdAt: new Date(row.createdAt), timeout: row.timeout });
+        }
+    } catch (error) {
+        console.warn('[checkpoint] could not list running sandboxes at startup', String(error));
+    }
+}
+
+/** Start the idle-checkpoint sweep (once per process). */
+export function startCheckpointSweep(): void {
+    if (checkpointTimer) return;
+    const client = createCheckpointClient({
+        siteUrl: convexSiteUrlFromEnv(),
+        secret: process.env.WEBLAB_SANDBOX_SERVER_SECRET,
+    });
+    void seedRunningSandboxes();
+    checkpointTimer = setInterval(() => {
+        void runCheckpointSweep({
+            ...client,
+            takeDue: () => keepAliveTracker.takeDueCheckpoints(),
+            retryLater: (id) => keepAliveTracker.restore(id),
+            setSaving: (id, saving) => keepAliveTracker.setSaving(id, saving),
+            forget: (id) => {
+                keepAliveTracker.forget(id);
+                evictSandbox(id);
+            },
+            snapshot: async (id) => {
+                const sandbox = await getSandbox(id);
+                // No expiry: restore must always find the latest work. The
+                // checkpoint it replaces is deleted once this one is recorded.
+                const snapshot = await sandbox.snapshot({ expiration: 0 });
+                return snapshot.snapshotId;
+            },
+            deleteSnapshot: async (snapshotId) => {
+                const snapshot = await Snapshot.get({ snapshotId, ...credentials() });
+                await snapshot.delete();
+            },
+        });
+    }, CHECKPOINT_SWEEP_MS);
+    checkpointTimer.unref?.();
+}
+
 export async function fileRead(
     sandboxId: string,
     path: string,
@@ -192,6 +275,7 @@ export async function fileWrite(
     content: string,
     encoding: 'utf8' | 'base64' = 'utf8',
 ): Promise<{ success: boolean }> {
+    assertNotSaving(sandboxId);
     assertSafeSandboxPath(path);
     await withSandbox(sandboxId, async (sandbox) => {
         // base64 carries binary assets (images, fonts) for folder imports; decode
@@ -215,6 +299,7 @@ export async function fileWrite(
                 throw err;
             }
         }
+        noteWrite(sandboxId, sandbox);
     });
     return { success: true };
 }
@@ -230,8 +315,12 @@ export async function fileStat(
 }
 
 export async function fileMkdir(sandboxId: string, path: string): Promise<{ success: boolean }> {
+    assertNotSaving(sandboxId);
     assertSafeSandboxPath(path);
-    await withSandbox(sandboxId, (sandbox) => sandbox.fs.mkdir(path, { recursive: true }));
+    await withSandbox(sandboxId, async (sandbox) => {
+        await sandbox.fs.mkdir(path, { recursive: true });
+        noteWrite(sandboxId, sandbox);
+    });
     return { success: true };
 }
 
@@ -240,10 +329,12 @@ export async function fileDelete(
     path: string,
     recursive?: boolean,
 ): Promise<{ success: boolean }> {
+    assertNotSaving(sandboxId);
     assertSafeSandboxPath(path);
-    await withSandbox(sandboxId, (sandbox) =>
-        sandbox.fs.rm(path, { recursive: recursive ?? false, force: true }),
-    );
+    await withSandbox(sandboxId, async (sandbox) => {
+        await sandbox.fs.rm(path, { recursive: recursive ?? false, force: true });
+        noteWrite(sandboxId, sandbox);
+    });
     return { success: true };
 }
 
@@ -251,7 +342,13 @@ export async function commandRun(
     sandboxId: string,
     command: string,
 ): Promise<{ output: string; exitCode: number }> {
-    const result = await withSandbox(sandboxId, (sandbox) => runShell(sandbox, command));
+    assertNotSaving(sandboxId);
+    // A command can change files (installs, codegen), so it counts as a write.
+    const result = await withSandbox(sandboxId, async (sandbox) => {
+        const run = await runShell(sandbox, command);
+        noteWrite(sandboxId, sandbox);
+        return run;
+    });
     // 'both' merges stdout+stderr so terminal callers see warnings/errors too.
     const output = await result.output('both');
     return { output, exitCode: result.exitCode };

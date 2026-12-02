@@ -43,6 +43,14 @@ export const sandboxRouter = router({
         await requireSandboxAccess(ctx, input.sandboxId, 'read');
         return sandbox.fileRead(input.sandboxId, input.path);
     }),
+    // Heartbeat from an open editor tab. Anyone who may view the project may
+    // keep its preview alive; extensions are capped per sandbox per minute.
+    keepAlive: publicProcedure
+        .input(z.object({ sandboxId: z.string() }))
+        .mutation(async ({ input, ctx }) => {
+            await requireSandboxAccess(ctx, input.sandboxId, 'read');
+            return sandbox.keepAlive(input.sandboxId);
+        }),
     fileStat: publicProcedure.input(sandboxPath).query(async ({ input, ctx }) => {
         await requireSandboxAccess(ctx, input.sandboxId, 'read');
         return sandbox.fileStat(input.sandboxId, input.path);

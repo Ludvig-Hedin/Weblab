@@ -28,9 +28,9 @@ VERCEL_TOKEN=vcp_...
 
 | Variable                          | Default | Effect |
 |-----------------------------------|---------|--------|
-| `VERCEL_SANDBOX_TIMEOUT_MS`       | 45 min  | Per-sandbox idle timeout |
+| `VERCEL_SANDBOX_TIMEOUT_MS`       | 20 min  | Sandbox lifetime; an open editor extends it (heartbeat), idle sandboxes are checkpointed then stop |
 | `VERCEL_BLANK_SNAPSHOT_ID`        | unset   | Snapshot id of a pre-baked Next.js scaffold. When set, `createProject` resumes from the snapshot instead of running scaffold + `npm install` (saves 60-180s). Bake with `bun scripts/create-vercel-template.mjs`. |
-| `WEBLAB_VERCEL_VCPUS`             | 4       | vCPU per sandbox (1-8) |
+| `WEBLAB_VERCEL_VCPUS`             | 2       | vCPU per sandbox (1-8) |
 | `WEBLAB_VERCEL_WARM_POOL_SIZE`    | 0       | Idle pre-attached sandbox pool size. Cuts ~3-8s VM resume at the cost of continuous VM-hours. |
 
 ## Supported framework scaffolders

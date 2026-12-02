@@ -12,6 +12,7 @@ mock.module('../sandbox', () => ({
     fileMkdir: async (id: string) => { reached.push(`fileMkdir:${id}`); },
     commandRun: async (id: string) => { reached.push(`commandRun:${id}`); return { output: '', exitCode: 0 }; },
     setup: async (id: string) => { reached.push(`setup:${id}`); },
+    keepAlive: async (id: string) => { reached.push(`keepAlive:${id}`); return { extendedByMs: 0 }; },
     evictSandbox: () => {},
 }));
 
@@ -85,6 +86,13 @@ describe('sandbox calls check project access on the server', () => {
         await expectRefused(c.sandbox.fileWrite({ sandboxId: OWNED, path: 'a.ts', content: 'y' }), 'FORBIDDEN');
         await expectRefused(c.sandbox.commandRun({ sandboxId: OWNED, command: 'id' }), 'FORBIDDEN');
         expect(reached).toEqual([]);
+    });
+
+    it('lets a viewer keep an open preview alive, and refuses an outsider', async () => {
+        await caller('user_viewer').sandbox.keepAlive({ sandboxId: OWNED });
+        await expectRefused(caller('user_outsider').sandbox.keepAlive({ sandboxId: OWNED }), 'FORBIDDEN');
+        await expectRefused(caller(null).sandbox.keepAlive({ sandboxId: OWNED }), 'UNAUTHORIZED');
+        expect(reached).toEqual([`keepAlive:${OWNED}`]);
     });
 
     it('refuses a signed-out caller as UNAUTHORIZED', async () => {
