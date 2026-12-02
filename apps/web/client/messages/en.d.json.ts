@@ -3096,6 +3096,8 @@ declare const messages: {
         "showCustomControls": "Show custom controls"
       },
       "gridChild": {
+          "start": "Start",
+          "span": "Span",
           "column": "Column",
           "row": "Row",
           "auto": "Auto",

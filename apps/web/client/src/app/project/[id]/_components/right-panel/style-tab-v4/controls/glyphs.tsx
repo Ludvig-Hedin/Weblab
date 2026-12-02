@@ -223,6 +223,15 @@ export function IconTrackSize(p: IconProps) {
     );
 }
 
+/** Track size for rows: a bracketed height. */
+export function IconTrackSizeV(p: IconProps) {
+    return (
+        <Svg {...p}>
+            <path d="M5 3h6M5 13h6M8 3v10" />
+        </Svg>
+    );
+}
+
 /** Grid item start line. */
 export function IconGridStart(p: IconProps) {
     return (
@@ -247,16 +256,6 @@ export function IconSpanV(p: IconProps) {
     return (
         <Svg {...p}>
             <path d="M8 2.5v11M5.5 5 8 2.5 10.5 5M5.5 11 8 13.5l2.5-2.5" />
-        </Svg>
-    );
-}
-
-/** Gradient angle: a dial with a pointer. */
-export function IconAngle(p: IconProps) {
-    return (
-        <Svg {...p}>
-            <circle cx="8" cy="8" r="5.5" />
-            <path d="M8 8l3.5-3.5" />
         </Svg>
     );
 }

@@ -22,7 +22,7 @@ import {
 } from '../hooks/gradient-values';
 import { ColorRow } from './color-row';
 import { GroupShell } from './group-shell';
-import { IconAngle } from './glyphs';
+import { IconRotate } from './glyphs';
 import { IconButtonSm } from './icon-button-sm';
 import { IconNumberInput } from './icon-number-input';
 import { LabeledSelectInput, LabeledTextInput } from './labeled-inputs';
@@ -93,7 +93,13 @@ export function GradientEditor({ value, seedColor, onCommit }: GradientEditorPro
                     aria-hidden
                     data-testid="gradient-preview"
                     className="border-foreground/10 h-[28px] w-full rounded-[10px] border"
-                    style={{ backgroundImage: barCss(gradient) }}
+                    style={{
+                        backgroundImage: barCss(gradient),
+                        // Paint under the 1px border too and never tile, or a
+                        // sliver of the far end shows at the rounded edge.
+                        backgroundOrigin: 'border-box',
+                        backgroundRepeat: 'no-repeat',
+                    }}
                 />
                 <div className="grid grid-cols-2 gap-1.5">
                     <LabeledSelectInput
@@ -104,7 +110,7 @@ export function GradientEditor({ value, seedColor, onCommit }: GradientEditorPro
                     />
                     {angle !== null ? (
                         <IconNumberInput
-                            glyph={<IconAngle />}
+                            glyph={<IconRotate />}
                             value={`${Math.round(angle * 100) / 100}deg`}
                             onCommit={(raw) => {
                                 const n = Number.parseFloat(raw);
@@ -113,7 +119,6 @@ export function GradientEditor({ value, seedColor, onCommit }: GradientEditorPro
                             units={ANGLE_UNITS}
                             defaultUnit="deg"
                             allowKeywords={false}
-                            hidePill
                             aria-label={t('angle')}
                         />
                     ) : (
@@ -135,7 +140,7 @@ export function GradientEditor({ value, seedColor, onCommit }: GradientEditorPro
                             // Stops have no identity beyond their order on the ramp.
                             key={index}
                             className="grid items-center gap-1.5"
-                            style={{ gridTemplateColumns: 'minmax(0, 1fr) 64px 22px' }}
+                            style={{ gridTemplateColumns: 'minmax(0, 1fr) 76px 22px' }}
                         >
                             <ColorRow
                                 value={stop.color}
@@ -152,7 +157,6 @@ export function GradientEditor({ value, seedColor, onCommit }: GradientEditorPro
                                 units={PERCENT_UNITS}
                                 defaultUnit="%"
                                 allowKeywords={false}
-                                hidePill
                                 aria-label={t('stopPosition', { index: String(index + 1) })}
                             />
                             <IconButtonSm

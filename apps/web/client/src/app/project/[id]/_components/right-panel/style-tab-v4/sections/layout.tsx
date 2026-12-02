@@ -23,12 +23,12 @@ import {
     IconPerSide,
     IconPerSideDashed,
     IconTrackSize,
+    IconTrackSizeV,
     LabeledTextInput,
     PerSidePopover,
 } from '../controls';
 import type { TrackKind } from '../hooks/grid-values';
 import {
-    computedTrackCount,
     formatTracks,
     parseTracks,
     trackProperty,
@@ -79,12 +79,19 @@ const GridTrackRow = observer(function GridTrackRow({ kind }: { kind: TrackKind 
     const computed = useStyleValue(property);
     const setter = useStyleSetter(property);
     const authored = useEffectiveClassValue(kind === 'rows' ? readRowsClass : readColumnsClass);
-    // The browser reports resolved pixels for a laid-out grid, so the authored
-    // class is the truth; without one (a stylesheet grid) count the tracks and
-    // assume equal `1fr` tracks.
-    const spec = authored !== null
-        ? parseTracks(authored)
-        : { count: computedTrackCount(computed.value), size: '1fr' };
+    // What the field shows, in order:
+    // 1. a value just edited (the panel's optimistic copy, until the saved
+    //    class is read back), so the field never snaps back for a moment;
+    // 2. the saved class for this breakpoint (the browser only reports
+    //    resolved pixels for a laid-out grid, which would turn 1fr into 320px);
+    // 3. nothing set: empty, reading "Auto", rather than counting the
+    //    browser's automatic tracks as if the designer had set them.
+    const justEdited = computed.isSet ? parseTracks(computed.value) : null;
+    const spec = justEdited && justEdited.count > 0
+        ? justEdited
+        : authored !== null
+          ? parseTracks(authored)
+          : { count: 0, size: '1fr' };
     const label = kind === 'rows' ? t('layout.rows') : t('layout.columns');
     const glyph = kind === 'rows' ? <IconGridRows /> : <IconGridColumns />;
 
@@ -107,7 +114,7 @@ const GridTrackRow = observer(function GridTrackRow({ kind }: { kind: TrackKind 
                         aria-label={kind === 'rows' ? t('layout.numberOfRows') : t('layout.numberOfColumns')}
                     />
                     <LabeledTextInput
-                        glyph={<IconTrackSize />}
+                        glyph={kind === 'rows' ? <IconTrackSizeV /> : <IconTrackSize />}
                         value={spec.size}
                         onCommit={(raw) =>
                             setter.set(formatTracks({ count: Math.max(1, spec.count), size: raw.trim() || '1fr' }))

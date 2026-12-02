@@ -70,7 +70,9 @@ export function GroupShell({
                     aria-label={t('common.setHere')}
                     title={t('common.setHere')}
                     data-set-here=""
-                    className="bg-foreground-brand mr-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full align-middle"
+                    // Sits in the gutter left of the label, so marking a field
+                    // never moves its text out of line with its neighbours.
+                    className="bg-foreground-brand absolute top-1/2 -left-2.5 h-1.5 w-1.5 -translate-y-1/2 rounded-full"
                 />
             )}
             {label}
@@ -94,13 +96,13 @@ export function GroupShell({
                             title={t('common.altClickToReset')}
                             className={cn(
                                 GROUP_LABEL_CLASSES,
-                                'hover:text-foreground-primary cursor-pointer text-left transition-colors',
+                                'hover:text-foreground-primary relative cursor-pointer text-left transition-colors',
                             )}
                         >
                             {labelContent}
                         </button>
                     ) : (
-                        <span className={GROUP_LABEL_CLASSES}>{labelContent}</span>
+                        <span className={cn(GROUP_LABEL_CLASSES, 'relative')}>{labelContent}</span>
                     )}
                     <div className="flex items-center gap-0.5">
                         {onReset && (

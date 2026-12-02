@@ -3,14 +3,12 @@
 import { observer } from 'mobx-react-lite';
 import { useTranslations } from 'next-intl';
 
-import { GroupShell, IconGridStart, IconNumberInput, IconSpanH, IconSpanV } from '../controls';
+import { GroupShell, LabeledNumberInput } from '../controls';
 import { formatPlacement, readPlacement } from '../hooks/grid-values';
 import { useStyleSetter } from '../hooks/use-style-setter';
 import { useSourceScope } from '../hooks/use-source-scope';
 import { useStyleValue } from '../hooks/use-style-value';
 import { Section } from './section';
-
-const NO_UNITS: readonly string[] = [];
 
 /** One axis (column or row): start line and span, Studio's Grid child lane. */
 const PlacementRow = observer(function PlacementRow({ axis }: { axis: 'column' | 'row' }) {
@@ -41,25 +39,17 @@ const PlacementRow = observer(function PlacementRow({ axis }: { axis: 'column' |
             onReset={() => setter.set('')}
         >
             <div className="grid grid-cols-2 gap-1.5">
-                <IconNumberInput
-                    glyph={<IconGridStart />}
+                <LabeledNumberInput
+                    label={t('start')}
                     value={placement.start === 'auto' ? '' : placement.start}
                     placeholder={t('auto')}
                     onCommit={commitStart}
-                    units={NO_UNITS}
-                    keywords={['auto']}
-                    defaultUnit=""
-                    hidePill
                     aria-label={axis === 'column' ? t('columnStart') : t('rowStart')}
                 />
-                <IconNumberInput
-                    glyph={axis === 'column' ? <IconSpanH /> : <IconSpanV />}
+                <LabeledNumberInput
+                    label={t('span')}
                     value={String(placement.span)}
                     onCommit={commitSpan}
-                    units={NO_UNITS}
-                    defaultUnit=""
-                    allowKeywords={false}
-                    hidePill
                     aria-label={axis === 'column' ? t('columnSpan') : t('rowSpan')}
                 />
             </div>
