@@ -129,6 +129,7 @@ import type * as lib_cloudPilot from "../lib/cloudPilot.js";
 import type * as lib_cloudPreviewGateway from "../lib/cloudPreviewGateway.js";
 import type * as lib_cloudProjectAdmission from "../lib/cloudProjectAdmission.js";
 import type * as lib_cloudProjectGraph from "../lib/cloudProjectGraph.js";
+import type * as lib_cloudRelease from "../lib/cloudRelease.js";
 import type * as lib_cloudReleaseArtifact from "../lib/cloudReleaseArtifact.js";
 import type * as lib_cloudReleaseCredentialEnvelope from "../lib/cloudReleaseCredentialEnvelope.js";
 import type * as lib_cloudReleasePolicy from "../lib/cloudReleasePolicy.js";
@@ -345,6 +346,7 @@ declare const fullApi: ApiFromModules<{
   "lib/cloudPreviewGateway": typeof lib_cloudPreviewGateway;
   "lib/cloudProjectAdmission": typeof lib_cloudProjectAdmission;
   "lib/cloudProjectGraph": typeof lib_cloudProjectGraph;
+  "lib/cloudRelease": typeof lib_cloudRelease;
   "lib/cloudReleaseArtifact": typeof lib_cloudReleaseArtifact;
   "lib/cloudReleaseCredentialEnvelope": typeof lib_cloudReleaseCredentialEnvelope;
   "lib/cloudReleasePolicy": typeof lib_cloudReleasePolicy;
