@@ -70,8 +70,13 @@ export const ElementSection = observer(function ElementSection() {
     const frameView = selected ? editorEngine.frames.get(selected.frameId)?.view : null;
     // Undo/redo/edits change the element's classes in the canvas without
     // changing the selection object, so the panel re-reads on every history
-    // step too. Before this the Classes list lagged one step behind (after
-    // Undo it still showed the undone class).
+    // step and whenever the page's DOM is re-processed (a code write lands a
+    // moment later via reload, which rebuilds the layer map). Before this the
+    // Classes list lagged one step behind (after Undo it still showed the
+    // undone class).
+    const layerNode = selected
+        ? editorEngine.ast.mappings.getLayerNode(selected.frameId, selected.domId)
+        : undefined;
     const lastReadKeyRef = useRef<string | null>(null);
     const historyTick = `${editorEngine.history.length}:${editorEngine.history.canRedo ? 1 : 0}`;
 
@@ -112,7 +117,7 @@ export const ElementSection = observer(function ElementSection() {
             cancelled = true;
             window.clearTimeout(settle);
         };
-    }, [frameView, selected, historyTick]);
+    }, [frameView, selected, historyTick, layerNode]);
 
     const className = useMemo(
         () => actionElement?.attributes.className ?? actionElement?.attributes.class ?? '',

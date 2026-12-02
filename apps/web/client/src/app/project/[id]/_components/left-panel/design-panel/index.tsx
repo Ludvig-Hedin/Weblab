@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { isCloudEditorRuntime } from '@convex/lib/cloudEditor';
 import { PanelLeft } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { motion } from 'motion/react';
@@ -17,8 +18,8 @@ import { cn } from '@weblab/ui/utils';
 import { Hotkey } from '@/components/hotkey';
 import { useEditorEngine } from '@/components/store/editor';
 import { transKeys } from '@/i18n/keys';
-import { isCloudEditorRuntime } from '@convex/lib/cloudEditor';
 import { EDITOR_SCOPE } from '@/lib/editor-scope';
+
 // HelpButton hidden per request — the "?" feedback button did nothing useful.
 // Import kept commented so it can be restored without re-wiring.
 // import { HelpButton } from './help-button';
@@ -58,19 +59,43 @@ function PanelBodySkeleton() {
     );
 }
 
-const lazyTab = { ssr: false, loading: () => <PanelBodySkeleton /> } as const;
-const InsertTab = dynamic(() => tabLoaders.insert().then((m) => m.InsertTab), lazyTab);
-const ComponentsTab = dynamic(
-    () => tabLoaders.components().then((m) => m.ComponentsTab),
-    lazyTab,
-);
-const LayersTab = dynamic(() => tabLoaders.layers().then((m) => m.LayersTab), lazyTab);
-const SearchTab = dynamic(() => tabLoaders.search().then((m) => m.SearchTab), lazyTab);
-const BrandTab = dynamic(() => tabLoaders.brand().then((m) => m.BrandTab), lazyTab);
-const VariablesTab = dynamic(() => tabLoaders.variables().then((m) => m.VariablesTab), lazyTab);
-const PagesTab = dynamic(() => tabLoaders.pages().then((m) => m.PagesTab), lazyTab);
-const AssetsTab = dynamic(() => tabLoaders.assets().then((m) => m.AssetsTab), lazyTab);
-const BranchesTab = dynamic(() => tabLoaders.branches().then((m) => m.BranchesTab), lazyTab);
+// next/dynamic needs its options as an inline object literal.
+const InsertTab = dynamic(() => import('./insert-tab').then((mod) => mod.InsertTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const ComponentsTab = dynamic(() => import('./components-tab').then((mod) => mod.ComponentsTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const LayersTab = dynamic(() => import('./layers-tab').then((mod) => mod.LayersTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const SearchTab = dynamic(() => import('./search-tab').then((mod) => mod.SearchTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const BrandTab = dynamic(() => import('./brand-tab').then((mod) => mod.BrandTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const VariablesTab = dynamic(() => import('./variables-tab').then((mod) => mod.VariablesTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const PagesTab = dynamic(() => import('./page-tab').then((mod) => mod.PagesTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const AssetsTab = dynamic(() => import('./asset-tab').then((mod) => mod.AssetsTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
+const BranchesTab = dynamic(() => import('./branches-tab').then((mod) => mod.BranchesTab), {
+    ssr: false,
+    loading: () => <PanelBodySkeleton />,
+});
 
 /** Warm the tab chunks once the editor is idle, so later opens are instant. */
 function usePreloadTabs() {
@@ -165,12 +190,13 @@ const allTabs: {
     },
 ];
 
-
 export const DesignPanel = observer(() => {
     const editorEngine = useEditorEngine();
     usePreloadTabs();
-    const cloud = editorEngine.branches.hasActiveBranch && isCloudEditorRuntime(editorEngine.branches.activeBranch.runtime);
-    const tabs = allTabs.filter(tab => isLeftTabEnabled(tab.value, cloud));
+    const cloud =
+        editorEngine.branches.hasActiveBranch &&
+        isCloudEditorRuntime(editorEngine.branches.activeBranch.runtime);
+    const tabs = allTabs.filter((tab) => isLeftTabEnabled(tab.value, cloud));
     const t = useTranslations();
     const isLocked = editorEngine.state.leftPanelLocked;
     const storedTab = editorEngine.state.leftPanelTab;
