@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { internalMutation, internalQuery, mutation, query } from './_generated/server';
 import { audit } from './lib/audit';
+import { cloudSandboxReleaseEnabled } from './lib/cloudRelease';
 import { vProjectAccessMode } from './lib/enums';
 import { getOptionalUser, requireCap, requireUser } from './lib/permissions';
 import { keepServerOwnedRuntime } from './lib/sandboxAccess';
@@ -1307,4 +1308,15 @@ export const setAccessMode = mutation({
         });
         return (await ctx.db.get(projectId))!;
     },
+});
+
+/**
+ * Whether this deployment creates blank cloud projects. The browser app shows
+ * its "Start blank" entry only when this is true, so a deployment where cloud
+ * sandboxes are off (production today) never shows a button that would fail.
+ */
+export const cloudBlankAvailable = query({
+    args: {},
+    returns: v.boolean(),
+    handler: async () => cloudSandboxReleaseEnabled(),
 });
