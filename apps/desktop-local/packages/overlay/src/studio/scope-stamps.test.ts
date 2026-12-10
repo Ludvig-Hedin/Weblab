@@ -1,8 +1,8 @@
 import type { CreateJobRequest, ElementContext } from "@airship/protocol";
 import { describe, expect, it } from "vitest";
-import { unlayeredProperties } from "./utility-priority";
 import { ChangeSet } from "../change-set";
 import { ScopeStamps, splitByScope } from "./scope-stamps";
+import { unlayeredProperties } from "./utility-priority";
 
 const element = { classes: ["work-card"], tagName: "div" } as ElementContext;
 

@@ -547,20 +547,22 @@ test(
       [runtime],
       [
         {
-          source: { file: page, line: 1, studioPreview: id },
           changes: [
             { ...change("color", "blue"), studioUtilityPriority: true },
             change("opacity", "0.5"),
           ],
+          source: { file: page, line: 1, studioPreview: id },
           studioMode: "only-this-one",
         },
       ]
     );
-    assert.deepEqual(first.studioClassUpdates, [{
-      id,
-      before: [runtime],
-      after: [runtime, "[color:blue]!", "[opacity:0.5]"],
-    }]);
+    assert.deepEqual(first.studioClassUpdates, [
+      {
+        after: [runtime, "[color:blue]!", "[opacity:0.5]"],
+        before: [runtime],
+        id,
+      },
+    ]);
     assert(
       read(page).includes(
         '[styles.ask, "[color:blue]! [opacity:0.5]"].join(" ")'

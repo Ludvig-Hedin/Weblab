@@ -444,6 +444,12 @@ function assertDirectBatch(request) {
   }
 }
 
+function requireDirectMode(profile) {
+  if (existsSync(join(profile, "save-through-agent"))) {
+    throw new Error("Save through agent is on.");
+  }
+}
+
 export async function save(
   project,
   profile,
@@ -455,9 +461,7 @@ export async function save(
   historyDir,
   direction = "min"
 ) {
-  if (existsSync(join(profile, "save-through-agent"))) {
-    throw new Error("Save through agent is on.");
-  }
+  requireDirectMode(profile);
   assertDirectBatch(request);
   const ops = request.studioSource ?? [];
   if (request.studioClass && !request.visualChanges?.length && !ops.length) {
@@ -492,9 +496,7 @@ export async function save(
       direction,
       ops
     );
-    if (existsSync(join(profile, "save-through-agent"))) {
-      throw new Error("Save through agent is on.");
-    }
+    requireDirectMode(profile);
     let ref;
     try {
       signal?.throwIfAborted();

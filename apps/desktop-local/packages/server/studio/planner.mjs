@@ -308,6 +308,7 @@ export function changeClasses(source, element, remove, append = []) {
   });
 }
 
+const moduleClassSpace = /\s+/;
 const moduleCss = /\.module\.css$/;
 
 // A local CSS Module member is a static reference. Keep evaluating that
@@ -329,24 +330,39 @@ function moduleParts(exp) {
     exp.callee.type !== "MemberExpression" ||
     exp.callee.computed ||
     exp.callee.property.name !== "join"
-  )
+  ) {
     return;
+  }
   const array = exp.callee.object;
-  if (array.type !== "ArrayExpression" || array.elements.length !== 2) return;
-  const [member, literal] = array.elements;
-  if (literal?.type !== "StringLiteral" || member?.type !== "MemberExpression")
+  if (array.type !== "ArrayExpression" || array.elements.length !== 2) {
     return;
+  }
+  const [member, literal] = array.elements;
+  if (
+    literal?.type !== "StringLiteral" ||
+    member?.type !== "MemberExpression"
+  ) {
+    return;
+  }
   const parts = moduleParts(member);
-  if (parts)
-    return { member, utilities: literal.value.split(/\s+/).filter(Boolean) };
+  if (parts) {
+    return {
+      member,
+      utilities: literal.value.split(moduleClassSpace).filter(Boolean),
+    };
+  }
 }
 
 function moduleUtility(source, target, opening, remove, utility) {
   const names = opening.attributes.filter((a) => a.name?.name === "className");
-  if (names.length !== 1 || !opening.attributes.every(canSetClass)) return;
+  if (names.length !== 1 || !opening.attributes.every(canSetClass)) {
+    return;
+  }
   const exp = names[0].value?.expression;
   const parts = moduleParts(exp);
-  if (!parts) return;
+  if (!parts) {
+    return;
+  }
   const { member, utilities } = parts;
   const imported = program(source).body.some(
     (s) =>
@@ -360,18 +376,19 @@ function moduleUtility(source, target, opening, remove, utility) {
   );
   const [compiled, ...runtimeUtilities] = target.classes;
   if (
-    !imported ||
-    !compiled ||
-    !compiled.endsWith("__" + member.property.name) ||
+    !(imported && compiled?.endsWith(`__${member.property.name}`)) ||
     runtimeUtilities.join(" ") !== utilities.join(" ")
-  )
+  ) {
     return;
+  }
   const next = utilities.filter((word) => !remove(word));
-  if (!next.includes(utility)) next.push(utility);
+  if (!next.includes(utility)) {
+    next.push(utility);
+  }
   const memberText = source.slice(member.start, member.end);
   const patch = {
-    start: exp.start,
     end: exp.end,
+    start: exp.start,
     text: `[${memberText}, ${JSON.stringify(next.join(" "))}].join(" ")`,
   };
   return { ...plan(source, patch), classes: [compiled, ...next] };
@@ -400,7 +417,9 @@ export function planUtility(source, target, rules, screens, protectedNames) {
       target.classes
     );
     const module = moduleUtility(source, target, opening, remove, utility);
-    if (module) return module;
+    if (module) {
+      return module;
+    }
   }
   return changeClasses(source, target, remove, [utility]);
 }
