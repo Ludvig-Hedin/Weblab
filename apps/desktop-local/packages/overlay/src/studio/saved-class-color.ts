@@ -3,7 +3,11 @@ import type { StyleChange } from "@airship/protocol";
 const literal = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
 
 /** Does the browser have this exact class declaration in an active rule? */
-function hasColor(doc: Document, selector: string, value: string): boolean {
+function hasColor(
+  doc: Document,
+  selectors: ReadonlySet<string>,
+  value: string
+): boolean {
   const view = doc.defaultView;
   if (!view) {
     return false;
@@ -28,7 +32,7 @@ function hasColor(doc: Document, selector: string, value: string): boolean {
       }
       const style = rule as CSSStyleRule;
       const selected =
-        style.selectorText === selector ||
+        selectors.has(style.selectorText) ||
         (inside && style.selectorText === "&");
       return (
         selected &&
@@ -56,30 +60,27 @@ function hasColor(doc: Document, selector: string, value: string): boolean {
 /** Check a literal class colour even when the complete site exceeds the
  * cascade analyser's size limit. Only a newly delivered declaration proves
  * that this copy of the page has received the save. */
-export function savedClassColor(
-  node: Element,
-  name: string | undefined,
-  change: StyleChange
-) {
+export function savedClassColor(node: Element, change: StyleChange) {
   const view = node.ownerDocument.defaultView;
   if (
     !view ||
     change.property !== "color" ||
     !literal.test(change.to) ||
-    !name ||
-    !node.classList.contains(name)
+    !node.classList.length
   ) {
     return;
   }
-  const selector = `.${CSS.escape(name)}`;
-  const target = node.localName + selector;
+  const selectors = new Set(
+    Array.from(node.classList, (name) => `.${CSS.escape(name)}`)
+  );
+  const target = node.localName + [...selectors].join("");
   if (node.ownerDocument.querySelectorAll(target).length !== 1) {
     return;
   }
   const probe = node.ownerDocument.createElement("span").style;
   probe.color = change.to;
   const desired = probe.color;
-  if (!desired || hasColor(node.ownerDocument, selector, desired)) {
+  if (!desired || hasColor(node.ownerDocument, selectors, desired)) {
     return;
   }
   const { href } = view.location;
@@ -98,7 +99,7 @@ export function savedClassColor(
         current &&
         !(current as HTMLElement).style?.color &&
         !current.getAnimations().some((a) => a.playState === "running") &&
-        hasColor(view.document, selector, desired)
+        hasColor(view.document, selectors, desired)
       ) {
         const actual = view.getComputedStyle(current).color;
         if (actual === desired) {

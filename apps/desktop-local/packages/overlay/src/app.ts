@@ -161,7 +161,6 @@ import {
 import {
   breakpointWord,
   type ClassInfo,
-  classTargetIndex,
   ownClasses,
   renderStudioHead,
   studioClassMenu,
@@ -5654,6 +5653,22 @@ export class AirshipApp {
     // Studio: remember what this save carries, so edits made while it runs
     // survive the clear that follows it.
     this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
+    if (
+      target?.source?.studioPreview &&
+      target.studioMode !== "only-this-one"
+    ) {
+      const entry = this.changeSet
+        .entries()
+        .find((e) => e.source?.studioPreview === target.source?.studioPreview);
+      const [change] = target.changes;
+      if (
+        entry &&
+        change &&
+        studioContextState(target.state, entry.node) === "base"
+      ) {
+        this.studioSaveCheck = savedClassColor(entry.node, change);
+      }
+    }
     if (picked && target) {
       this.prepareStudioSave(picked, target);
     }
@@ -5684,27 +5699,11 @@ export class AirshipApp {
     const selection = this.studioSelection;
     const state = studioContextState(target.state, picked.node);
     const [change] = target.changes;
-    if (state === "base" && target.studioMode !== "only-this-one" && change) {
-      const classes = this.studioClassInfo(picked.node);
-      this.studioSaveCheck = savedClassColor(
-        picked.node,
-        classes[classTargetIndex(classes)]?.name,
-        change
-      );
-    }
     if (
       !(state && change && target.source?.studioPreview) ||
       target.source.studioPreview !== picked.source?.studioPreview
     ) {
       return;
-    }
-    if (state === "base" && target.studioMode !== "only-this-one") {
-      const classes = this.studioClassInfo(picked.node);
-      this.studioSaveCheck = savedClassColor(
-        picked.node,
-        classes[classTargetIndex(classes)]?.name,
-        change
-      );
     }
     if (!selection) {
       return;

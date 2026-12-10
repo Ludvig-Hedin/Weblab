@@ -24,7 +24,7 @@ function fixture() {
 describe("saved class colour evidence", () => {
   it("reports a competing colour only after the actual class declaration arrives", async () => {
     const { title, sheet, change } = fixture();
-    const check = savedClassColor(title, "hero", change);
+    const check = savedClassColor(title, change);
     expect(check).toBeTypeOf("function");
     sheet.textContent = ".hero { color: #c2410c; } h1.hero { color: black; }";
     expect(await check?.()).toBe("unchanged");
@@ -32,7 +32,7 @@ describe("saved class colour evidence", () => {
 
   it("recognises the requested colour when it wins", async () => {
     const { title, sheet, change } = fixture();
-    const check = savedClassColor(title, "hero", change);
+    const check = savedClassColor(title, change);
     sheet.textContent = ".hero { color: #c2410c; }";
     expect(await check?.()).toBe("changed");
   });
@@ -40,9 +40,9 @@ describe("saved class colour evidence", () => {
   it("refuses existing rules and ambiguous selections", () => {
     const { title, sheet, change } = fixture();
     sheet.textContent = ".hero { color: #c2410c; }";
-    expect(savedClassColor(title, "hero", change)).toBeUndefined();
+    expect(savedClassColor(title, change)).toBeUndefined();
     sheet.textContent = "";
     document.body.append(title.cloneNode());
-    expect(savedClassColor(title, "hero", change)).toBeUndefined();
+    expect(savedClassColor(title, change)).toBeUndefined();
   });
 });
