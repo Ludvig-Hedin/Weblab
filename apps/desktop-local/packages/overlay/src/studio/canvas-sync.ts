@@ -367,70 +367,97 @@ function awaitingSavedClasses(
 
 type TextReceipt = NonNullable<JobDiffBundle["studioTextUpdate"]>;
 interface TextOrigin {
-  identity: string | null;
-  count: number;
   href: string;
+  mappedCount: number;
+  candidateCount: number;
+  targetKeys: string[];
+  peerText: Map<string, string | null>;
 }
 export type CanvasTextUpdate = TextReceipt & {
   origin?: Promise<TextOrigin | null>;
 };
 
-// Count mapped occurrences across all host tags, including polymorphic components.
-async function textInstances(view: Window, source: TextReceipt["source"]) {
-  const resolve = (view as Window & { __airshipFrame?: FrameAgent })
-    .__airshipFrame?.elementSource;
-  if (!(resolve && source?.file && source.line)) {
-    return null;
-  }
-  const peers = view.document.body.getElementsByTagName("*");
-  const nodes = Array.from(peers);
-  const locations = await Promise.all(nodes.map((el) => resolve(el))).catch(
-    () => null
-  );
-  if (
-    !locations ||
-    nodes.length !== peers.length ||
-    nodes.some((el, i) => el !== peers[i]) ||
-    locations.some(
-      (loc) =>
-        loc?.file === source.file &&
-        loc.line === source.line &&
-        source.column !== undefined &&
-        loc.column === undefined
-    )
-  ) {
-    return null;
-  }
-  return nodes.filter((_, i) => {
-    const loc = locations[i];
-    return (
-      loc?.file === source.file &&
-      loc.line === source.line &&
-      (source.column === undefined || loc.column === source.column)
-    );
-  });
-}
+// Only explicit identifiers can distinguish repeated records. Ignore position,
+// wrapper tags, editor markers and data attributes describing presentation.
+const recordAttribute = /^(?:id|data-(?:[\w-]+-)?(?:id|key|item|slug|uuid))$/;
 
-// A list can reuse a DOM node and its position for a different record. Use
-// authored identifiers on the element and its ancestors, independent of text.
-function textIdentity(node: Element): string {
-  const chain = [];
+function textKeys(node: Element): Set<string> {
+  const keys = new Set<string>();
   for (
     let el: Element | null = node;
     el && el !== node.ownerDocument.body;
     el = el.parentElement
   ) {
-    const attributes = Array.from(el.attributes)
-      .filter(({ name }) => name === "id" || name.startsWith("data-"))
-      .map(({ name, value }) => [name, value] as const)
-      .sort(([a], [b]) => a.localeCompare(b));
-    chain.push([el.localName, attributes]);
+    for (const { name, value } of Array.from(el.attributes)) {
+      if (
+        value &&
+        recordAttribute.test(name) &&
+        !name.startsWith("data-weblab-")
+      ) {
+        keys.add(JSON.stringify([name, value]));
+      }
+    }
   }
-  return JSON.stringify(chain);
+  return keys;
 }
 
-// Capture the occurrence before sending the edit. React may repurpose the same
-// DOM object for a different list item while the save is running.
+async function textInstances(
+  view: Window,
+  source: TextReceipt["source"],
+  tag: string
+) {
+  const resolve = (view as Window & { __airshipFrame?: FrameAgent })
+    .__airshipFrame?.elementSource;
+  const peers = view.document.body.getElementsByTagName("*");
+  const nodes = Array.from(peers);
+  const baseline = nodes.map((el) => ({
+    keys: textKeys(el),
+    text: el.textContent,
+  }));
+  const locations =
+    resolve && source?.file && source.line
+      ? await Promise.all(nodes.map((el) => resolve(el).catch(() => null)))
+      : [];
+  if (nodes.length !== peers.length || nodes.some((el, i) => el !== peers[i])) {
+    return null;
+  }
+
+  const mapped: Element[] = [];
+  const candidates: Element[] = [];
+  const identified = new Map<string, Element | null>();
+  for (const [i, el] of nodes.entries()) {
+    const loc = locations[i];
+    const sameLine =
+      loc && loc.file === source?.file && loc.line === source?.line;
+    const match =
+      sameLine &&
+      (source?.column === undefined || loc.column === source.column);
+    const unknown =
+      !loc?.file || !loc.line || (sameLine && loc.column === undefined);
+    if (!match && !(unknown && el.localName === tag)) {
+      continue;
+    }
+    const currentKeys = textKeys(el);
+    const before = baseline[i];
+    if (
+      el.textContent !== before.text ||
+      before.keys.size !== currentKeys.size ||
+      [...before.keys].some((key) => !currentKeys.has(key))
+    ) {
+      return null;
+    }
+    if (match) {
+      mapped.push(el);
+    }
+    candidates.push(el);
+    for (const key of before.keys) {
+      // A shared ancestor cannot identify any one of its descendants.
+      identified.set(key, identified.has(key) ? null : el);
+    }
+  }
+  return { mapped, candidates, identified };
+}
+
 export async function captureTextOrigin(
   node: Element,
   source: TextReceipt["source"]
@@ -440,18 +467,34 @@ export async function captureTextOrigin(
     return null;
   }
   const { href } = view.location;
-  const identity = textIdentity(node);
-  const instances = await textInstances(view, source);
-  if (!instances?.includes(node) || textIdentity(node) !== identity) {
+  const snapshot = await textInstances(view, source, node.localName);
+  if (
+    !snapshot?.candidates.includes(node) ||
+    (snapshot.mapped.length && !snapshot.mapped.includes(node))
+  ) {
     return null;
   }
-  const distinct = !instances.some(
-    (el) => el !== node && textIdentity(el) === identity
-  );
+  const peerText = new Map<string, string | null>();
+  const targetKeys: string[] = [];
+  for (const [key, peer] of snapshot.identified) {
+    if (peer === node) {
+      targetKeys.push(key);
+    } else if (peer) {
+      peerText.set(key, peer.textContent);
+    }
+  }
+  if (
+    !targetKeys.length &&
+    !(snapshot.candidates.length === 1 && snapshot.mapped[0] === node)
+  ) {
+    return null;
+  }
   return {
-    count: instances.length,
     href,
-    identity: distinct ? identity : null,
+    mappedCount: snapshot.mapped.length,
+    candidateCount: snapshot.candidates.length,
+    targetKeys,
+    peerText,
   };
 }
 
@@ -464,9 +507,14 @@ function matchesServedText(served: Element, instances: Element[]) {
   );
   return instances.every((el) => {
     const serverNode = rendered.get(elementPosition(el));
+    if (!serverNode?.isEqualNode(el)) {
+      return false;
+    }
+    const serverKeys = textKeys(serverNode);
+    const liveKeys = textKeys(el);
     return (
-      serverNode?.isEqualNode(el) &&
-      textIdentity(serverNode) === textIdentity(el)
+      liveKeys.size === serverKeys.size &&
+      [...liveKeys].every((key) => serverKeys.has(key))
     );
   });
 }
@@ -497,31 +545,48 @@ async function reconcileText(
   const doc = view.document;
   const { href } = view.location;
   const origin = await update.origin;
-  if (origin ? origin.href !== href : update.origin && !verifyOnly) {
+  if (!origin || origin.href !== href) {
     return false;
   }
   const served = verifyOnly ? await serverBody(view) : null;
-  const instances = await textInstances(view, update.source);
+  const snapshot = await textInstances(
+    view,
+    update.source,
+    update.tagName.toLowerCase()
+  );
   if (
-    !instances?.length ||
-    (origin && instances.length !== origin.count) ||
+    !snapshot?.mapped.length ||
+    snapshot.candidates.length !== origin.candidateCount ||
+    (origin.mappedCount > 0 && snapshot.mapped.length !== origin.mappedCount) ||
     signal.aborted ||
     doc !== view.document ||
     view.location.href !== href
   ) {
     return false;
   }
-
-  const repeated = instances.length > 1;
-  if (repeated && !(origin && verifyOnly)) {
+  if (
+    !verifyOnly &&
+    (origin.mappedCount !== 1 || snapshot.mapped.length !== 1)
+  ) {
     return false;
   }
-  const candidates = origin
-    ? instances.filter((el) => textIdentity(el) === origin.identity)
-    : instances;
-  const node = candidates.length === 1 ? candidates[0] : undefined;
+  const [key] = origin.targetKeys;
+  const node = key ? snapshot.identified.get(key) : snapshot.mapped[0];
   if (
-    !node?.isConnected ||
+    !node ||
+    !snapshot.mapped.includes(node) ||
+    !origin.targetKeys.every((id) => snapshot.identified.get(id) === node)
+  ) {
+    return false;
+  }
+  for (const [key, text] of origin.peerText) {
+    const peer = snapshot.identified.get(key);
+    if (!peer || peer === node || peer.textContent !== text) {
+      return false;
+    }
+  }
+  if (
+    !node.isConnected ||
     node.localName !== update.tagName.toLowerCase() ||
     node.childElementCount
   ) {
@@ -531,7 +596,7 @@ async function reconcileText(
     if (!served || node.textContent !== update.after) {
       return false;
     }
-    return matchesServedText(served, instances);
+    return matchesServedText(served, snapshot.candidates);
   }
   return applyText(node, update.after);
 }

@@ -75,6 +75,20 @@ function observedTarget(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+// Compare against the requested layout unit, even if a competing style
+// prevented the inspector's temporary width from taking effect.
+function layoutWidth(node: Element, view: Window, requested: string) {
+  const match = /^(-?[\d.]+)(px|rem|em)$/.exec(requested);
+  if (!match) {
+    return;
+  }
+  const [, amount, unit] = match;
+  const base = unit === "rem" ? node.ownerDocument.documentElement : node;
+  const font =
+    unit === "px" ? 1 : Number.parseFloat(view.getComputedStyle(base).fontSize);
+  return Math.round(Number(amount) * font * 64) / 64;
+}
+
 /** Capture the inspector preview before it is cleared. For one-offs, the
  * writer supplies the actual added class names after the JSX save. */
 export function savedStyleCheck(
@@ -105,10 +119,10 @@ export function savedStyleCheck(
   const inline = (node as HTMLElement).style?.getPropertyValue(property);
   const requested = probe.getPropertyValue(property);
   // An existing important rule can defeat the temporary inline preview.
-  // Pixel widths already use the same units as the computed result.
+  const widthPx =
+    property === "width" ? layoutWidth(node, view, requested) : undefined;
   const comparable =
-    (property === "width" && requested.endsWith("px")) ||
-    (property === "color" && literal.test(change.to));
+    widthPx !== undefined || (property === "color" && literal.test(change.to));
   const desired =
     oneOff && inline && !comparable
       ? view.getComputedStyle(node).getPropertyValue(property)
@@ -219,14 +233,12 @@ export function savedStyleCheck(
         confirm(win.getComputedStyle(current).getPropertyValue(property));
       }
       function confirm(actual: string) {
-        // Browser layout quantizes pixel lengths to 1/64 of a CSS pixel.
-        const roundedWidth =
-          property === "width" &&
-          actual.endsWith("px") &&
-          desired.endsWith("px") &&
-          Math.abs(Number(actual.slice(0, -2)) - Number(desired.slice(0, -2))) <
-            1 / 64;
-        if (actual === desired || roundedWidth) {
+        const matches =
+          widthPx === undefined
+            ? actual === desired
+            : actual.endsWith("px") &&
+              Math.abs(Number(actual.slice(0, -2)) - widthPx) < 1e-4;
+        if (matches) {
           finish("changed");
         } else if (actual && actual === previous) {
           finish("unchanged");

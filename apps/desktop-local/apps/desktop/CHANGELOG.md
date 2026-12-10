@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Studio verifies repeated text against the selected item’s own identifiers and those of its parents, even after reordering. Unmapped neighbours no longer delay unique text edits, and fractional pixel widths tolerate browser layout rounding.
+- Studio updates uniquely mapped text in place. For a repeated label it checks the selected record’s identifiers and its identified neighbours before confirming the edit. Ambiguous changes show “Check the page to confirm the text change.” Fractional px, rem and em widths must match the requested browser layout unit. These checks affect canvas feedback only. The server fixtures cover source writes and byte-exact Undo.
 
 - After Save and Undo, Studio reloads repeated text once and verifies the edited occurrence against the served page. Unique text updates in place. Responsive and state-specific width edits retain their original importance and pixel widths are checked against the requested value.
 

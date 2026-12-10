@@ -761,14 +761,33 @@ test("a width edit preserves a multi-property utility, even without compiled evi
     property: "width",
     to: "42px",
   };
+  const declaration = (property, value) => ({
+    property,
+    value,
+    bare: true,
+    scoped: false,
+    important: false,
+  });
   for (const rules of [
     undefined,
-    new Map([["w-17", [{ property: "width" }, { property: "aspect-ratio" }]]]),
+    new Map([
+      [
+        "w-17",
+        [declaration("width", "68px"), declaration("aspect-ratio", "2")],
+      ],
+    ]),
   ]) {
     const result = planUtility(markup("w-17"), target, rules);
     assert.ok(result.after.includes('className="w-17 '));
     assert.ok(result.after.includes("[width:42px]"));
   }
+  const unknownScope = new Map([
+    ["w-17", [{ property: "width" }, { property: "aspect-ratio" }]],
+  ]);
+  assert.throws(
+    () => planUtility(markup("w-17"), target, unknownScope),
+    /cannot safely replace w-17/
+  );
 });
 
 test(

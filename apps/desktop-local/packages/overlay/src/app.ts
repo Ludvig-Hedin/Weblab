@@ -6973,6 +6973,8 @@ export class AirshipApp {
               this.syncStudioCanvas(tracked, false, updates, text, reloaded),
             CANVAS_RECHECK_MS
           );
+        } else if (text && results.includes("not verified")) {
+          toast("Check the page to confirm the text change.");
         }
       })
       .catch((error: unknown) => {

@@ -44,6 +44,11 @@ describe("saved class colour evidence", () => {
   it.each([
     ["42px", "42px", "changed"],
     ["42.1px", "42.0938px", "changed"],
+    ["42.1px", "42.1094px", "unchanged"],
+    ["2.105rem", "42.0938px", "changed"],
+    ["2.105rem", "42.1094px", "unchanged"],
+    ["4.21em", "42.0938px", "changed"],
+    ["4.21em", "42.1094px", "unchanged"],
     ["42.1px", "42.125px", "unchanged"],
     ["42px", "90px", "unchanged"],
   ])(
@@ -55,7 +60,12 @@ describe("saved class colour evidence", () => {
       try {
         const result = document.createElement("span").style;
         result.width = "68px";
-        computed.mockReturnValue(result);
+        result.fontSize = "10px";
+        const root = document.createElement("span").style;
+        root.fontSize = "20px";
+        computed.mockImplementation((el) =>
+          el === document.documentElement ? root : result
+        );
         const check = savedStyleCheck(
           title,
           { property: "width", from: "68px", to: requested },

@@ -575,6 +575,12 @@ describe("syncFrame", () => {
     ["right parent after reorder", reorderedA, reorderedA, "reloaded"],
     ["wrong parent in both responses", savedB, savedB, "not verified"],
     [
+      "both identified items changed",
+      listItem("A", "Saved") + listItem("B", "Saved"),
+      listItem("A", "Saved") + listItem("B", "Saved"),
+      "not verified",
+    ],
+    [
       "wrong parent only in the served response",
       savedA,
       savedB,
@@ -616,6 +622,116 @@ describe("syncFrame", () => {
       }
     }
   );
+
+  it.each([
+    { name: "unkeyed repeated labels", partial: false, wrap: false },
+    {
+      name: "unkeyed labels with a wrapper in slot two",
+      partial: false,
+      wrap: true,
+    },
+    { name: "only slot one mapped", partial: true, wrap: false },
+  ])(
+    "leaves a reordered list unverified with $name",
+    async ({ partial, wrap }) => {
+      const row = (name: string, value: string, second: boolean) => {
+        const label = `<span>${value}</span>`;
+        return `<li><b>${name}</b>${second && wrap ? `<div>${label}</div>` : label}</li>`;
+      };
+      const before = row("A", "Same", false) + row("B", "Same", true);
+      const wrong = row("B", "Saved", false) + row("A", "Same", true);
+      const { doc, iframe, view } = frameWith(
+        `<ul id="list">${before}</ul>`,
+        `<ul id="list">${wrong}</ul>`
+      );
+      try {
+        Object.assign(view, {
+          __airshipFrame: {
+            elementSource: async (el: Element) =>
+              el.localName === "span" &&
+              (!partial || el === doc.querySelector("span"))
+                ? source
+                : null,
+          },
+        });
+        const origin = captureTextOrigin(doc.querySelector("span")!, source);
+        await origin;
+        doc.querySelector("ul")!.innerHTML = wrong;
+        const reload = vi.fn(() => {
+          doc.querySelector("ul")!.innerHTML = wrong;
+          iframe.dispatchEvent(new Event("load"));
+          return true;
+        });
+        expect(
+          await syncTextFrame(iframe, new AbortController().signal, reload, {
+            ...receipt,
+            origin,
+          })
+        ).toBe("not verified");
+        expect(reload).toHaveBeenCalledOnce();
+        expect(doc.querySelectorAll("span")[1]?.textContent).toBe("Same");
+      } finally {
+        iframe.remove();
+      }
+    }
+  );
+
+  it("rejects a slot identifier that contradicts the selected record identifier", async () => {
+    const before =
+      '<li data-key="A"><span id="slot">Same</span></li><li><span>Same</span></li>';
+    const after =
+      '<li><span id="slot">Saved</span></li><li data-key="A"><span>Same</span></li>';
+    const { doc, iframe, view } = frameWith(before, after);
+    try {
+      Object.assign(view, {
+        __airshipFrame: {
+          elementSource: async (el: Element) =>
+            el.localName === "span" ? source : null,
+        },
+      });
+      const origin = captureTextOrigin(doc.querySelector("span")!, source);
+      const reload = () => {
+        doc.body.innerHTML = after;
+        iframe.dispatchEvent(new Event("load"));
+        return true;
+      };
+      expect(
+        await syncTextFrame(iframe, new AbortController().signal, reload, {
+          ...receipt,
+          origin,
+        })
+      ).toBe("not verified");
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("updates a unique source in place without an identifier", async () => {
+    const { doc, iframe, view } = frameWith(
+      "<p><span>Same</span></p>",
+      "<p><span>Saved</span></p>"
+    );
+    try {
+      Object.assign(view, {
+        __airshipFrame: {
+          elementSource: async (el: Element) =>
+            el.localName === "span" ? source : null,
+        },
+      });
+      const node = doc.querySelector("span")!;
+      const reload = vi.fn();
+      expect(
+        await syncTextFrame(iframe, new AbortController().signal, reload, {
+          ...receipt,
+          origin: captureTextOrigin(node, source),
+        })
+      ).toBe("in-sync");
+      expect(node.textContent).toBe("Saved");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      iframe.remove();
+    }
+  });
 
   it("updates a uniquely mapped label beside an unmapped span in place", async () => {
     const sibling = '<span class="label">Same</span>';
