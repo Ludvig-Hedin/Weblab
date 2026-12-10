@@ -200,6 +200,17 @@ export async function renderMatrix(root, profile, studio) {
             if (!match) return null;
             const tag = match.localName;
             const chosen = [tag];
+            // Authored classes and link destinations survive responsive and hydrated DOM changes.
+            for (const name of match.classList) {
+              if (
+                name.includes("__") ||
+                /^([a-z][a-z-]+_|text-style-|heading-style-)/.test(name)
+              )
+                chosen.unshift(tag + "." + CSS.escape(name));
+            }
+            const href = match.getAttribute("href");
+            if (href && tag === "a")
+              chosen.unshift("a[href=" + CSS.escape(href) + "]");
             if (match.id) chosen.unshift("#" + CSS.escape(match.id));
             if (match.localName === "img") {
               const sources = fields.src ?? [match.getAttribute("src")];
@@ -252,8 +263,30 @@ export async function renderMatrix(root, profile, studio) {
             await shell.goto(host.editorUrl + route, {
               waitUntil: "domcontentloaded",
             });
+          const iframe = shell.locator("iframe").first();
+          await iframe.waitFor({ state: "attached" });
+          const frame = await (await iframe.elementHandle()).contentFrame();
+          assert(frame, "Studio has no loaded canvas");
+          await frame.waitForURL(
+            (u) => u.searchParams.get("__airship") === "frame",
+            { timeout: 30000 }
+          );
+          if (new URL(frame.url()).pathname !== route) {
+            const routeUrl = new URL(frame.url());
+            routeUrl.pathname = route;
+            await frame.goto(routeUrl.href, { waitUntil: "domcontentloaded" });
+          }
           canvas = shell.frameLocator("iframe").first().locator(path);
-          await canvas.waitFor({ state: "attached", timeout: 120000 });
+          try {
+            await canvas.waitFor({ state: "attached", timeout: 30000 });
+          } catch {
+            throw Error(
+              "Canvas target missing before save: " +
+                path +
+                " on " +
+                new URL(frame.url()).pathname
+            );
+          }
         }
         const expected = [];
         const priority = await target.evaluate(
@@ -270,6 +303,7 @@ export async function renderMatrix(root, profile, studio) {
             })
           );
         }
+        await shell?.bringToFront();
         async function verifyCanvas() {
           if (!canvas) return "Not run";
           if (interaction === "hover") {
@@ -277,39 +311,42 @@ export async function renderMatrix(root, profile, studio) {
             try {
               await session.send("DOM.enable");
               await session.send("CSS.enable");
-              const doc = await session.send("DOM.getDocument", {
-                depth: -1,
-                pierce: true,
-              });
-              const iframe = await session.send("DOM.querySelector", {
-                nodeId: doc.root.nodeId,
-                selector: "iframe",
-              });
-              const frame = await session.send("DOM.describeNode", {
-                nodeId: iframe.nodeId,
-                depth: 1,
-                pierce: true,
-              });
-              const hit = await session.send("DOM.querySelector", {
-                nodeId: frame.node.contentDocument.nodeId,
-                selector: path,
-              });
-              await session.send("CSS.forcePseudoState", {
-                nodeId: hit.nodeId,
-                forcedPseudoClasses: ["hover"],
-              });
-              return await observe();
+              async function forceHover() {
+                const doc = await session.send("DOM.getDocument", {
+                  depth: -1,
+                  pierce: true,
+                });
+                const iframe = await session.send("DOM.querySelector", {
+                  nodeId: doc.root.nodeId,
+                  selector: "iframe",
+                });
+                const frame = await session.send("DOM.describeNode", {
+                  nodeId: iframe.nodeId,
+                  depth: 1,
+                  pierce: true,
+                });
+                const hit = await session.send("DOM.querySelector", {
+                  nodeId: frame.node.contentDocument.nodeId,
+                  selector: path,
+                });
+                await session.send("CSS.forcePseudoState", {
+                  nodeId: hit.nodeId,
+                  forcedPseudoClasses: ["hover"],
+                });
+              }
+              return await observe(forceHover);
             } finally {
               await session.detach();
             }
           }
           return observe();
-          async function observe() {
+          async function observe(forceHover) {
             const started = Date.now();
             const wanted = expected[0];
             const limit = started + 9000;
             let actual;
             do {
+              if (forceHover) await forceHover().catch(() => undefined);
               actual = await canvas
                 .evaluate(snapshot, { fields, apply: false }, { timeout: 2000 })
                 .catch((error) => ({

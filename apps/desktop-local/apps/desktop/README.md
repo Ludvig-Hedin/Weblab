@@ -70,7 +70,7 @@ bun scripts/studio/edit-matrix.mjs --studio /absolute/path/to/prosper-weblab-tes
 bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4778
 ```
 
-The first command exercises Studio’s local edit and Undo protocol against the packaged app, checks the exact source diff and restoration, observes the desktop canvas without manually reloading after Save, and compares an independent site tab at 1440, 991, 767 and 390 px. Pass `--case=heading` to repeat one case. `--render` runs the source writer and independent site without the editor. Without either flag it only checks source edits and Undo. A CSS Module case needs rendered classes from a browser.
+The first command exercises Studio’s local edit and Undo protocol against the packaged app, checks the exact source diff and restoration, observes the desktop canvas without manually reloading after Save, and compares an independent site tab at 1440, 991, 767 and 390 px. Use `--case=heading` to repeat one case, or pass several `--case` arguments. Run sites one at a time when measuring refresh latency. `--render` runs the source writer and independent site without the editor. Without either flag it only checks source edits and Undo. A CSS Module case needs rendered classes from a browser.
 
 The second command drives selection, the inspector, pending Undo and Redo, Save and saved Undo through the editor controls. It uses the installed Google Chrome in headless mode and the packaged Electron runtime with an isolated home folder. The sites and editor use loopback ports. Both scripts block external browser requests, video and audio. They print their results to standard output and exit nonzero on failures. A data-driven text binding keeps its source expression and produces an explicit refusal.
 

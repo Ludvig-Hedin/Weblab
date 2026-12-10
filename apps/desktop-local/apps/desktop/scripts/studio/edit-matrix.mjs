@@ -70,6 +70,13 @@ const ageraPrompt = "sections/hero-prompt";
 const cases = {
   prosper: [
     ["heading", hero, "<h1 data-reveal", font, desktop],
+    [
+      "project colour",
+      hero,
+      "<h1 data-reveal",
+      { color: "var(--ochre)" },
+      desktop,
+    ],
     ["paragraph", hero, '<p data-reveal="rise"', spacing, tablet],
     [
       "container",
@@ -278,7 +285,16 @@ const cases = {
 };
 const studio = process.argv.includes("--studio");
 const render = studio || process.argv.includes("--render");
-const only = process.argv.find((arg) => arg.startsWith("--case="))?.slice(7);
+const selected = new Set(
+  process.argv
+    .filter((arg) => arg.startsWith("--case="))
+    .map((arg) => arg.slice(7))
+);
+function diagnostic(error) {
+  const message = error.message.split("\n")[0];
+  const locus = error.stack?.match(/edit-matrix\.mjs:(\d+):\d+/)?.[1];
+  return message + (locus ? " (matrix line " + locus + ")" : "");
+}
 const roots = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 assert(roots.length, "Pass at least one disposable *-weblab-test folder.");
 console.log(
@@ -323,7 +339,7 @@ for (const path of roots) {
       state = "default",
       scope,
     ] of cases[site]) {
-      if (only && label !== only) continue;
+      if (selected.size && !selected.has(label)) continue;
       const file = "src/components/" + component + ".tsx";
       const source = readFileSync(join(root, file), "utf8");
       const lines = source.split("\n");
@@ -467,6 +483,8 @@ for (const path of roots) {
             assert.equal(differences.length, 1);
             const [changed] = differences;
             assert(changed >= index && changed < end);
+            if (label === "project colour")
+              assert(afterLines[changed].includes("lg:[color:var(--ochre)]"));
             if (breakpoint.width)
               assert(
                 afterLines[changed].includes(
@@ -479,12 +497,11 @@ for (const path of roots) {
         assert(!result.styleWarning, result.styleWarning);
         if (readRendered) {
           try {
-            [computed, canvas] = await Promise.all([
-              readRendered.verify(),
-              readRendered
-                .verifyCanvas()
-                .catch((err) => "FAIL: " + err.message.split("\n")[0]),
-            ]);
+            // Observe the editor before the independent browser begins four renders.
+            canvas = await readRendered
+              .verifyCanvas()
+              .catch((err) => "FAIL: " + diagnostic(err));
+            computed = await readRendered.verify();
             if (studio && !canvas.startsWith("PASS")) process.exitCode = 1;
           } catch (error) {
             computed = "FAIL: " + error.message.split("\n")[0];
@@ -495,7 +512,7 @@ for (const path of roots) {
         if (label === "CMS text" && error.message.includes("comes from code"))
           verdict = "Unsupported: " + error.message;
         else {
-          verdict = "FAIL: " + error.message.split("\n")[0];
+          verdict = "FAIL: " + diagnostic(error);
           process.exitCode = 1;
         }
       } finally {

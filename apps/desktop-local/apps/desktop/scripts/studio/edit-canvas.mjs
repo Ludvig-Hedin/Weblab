@@ -140,6 +140,9 @@ try {
     waitUntil: "domcontentloaded",
     timeout: 360000,
   });
+  // The working tab in the isolated headless browser must be the editor;
+  // Next can defer browser updates in a background tab.
+  await page.bringToFront();
   console.error(site, "Waiting for hydrated frame");
   await page.waitForFunction((sel) => {
     const h = document
@@ -263,7 +266,7 @@ try {
   );
   assert(!bundle.styleWarning, bundle.styleWarning);
   // An unsaved inline preview alone must never pass the canvas check.
-  const frameCheck = until(
+  const inSync = await until(
     () =>
       page.evaluate(
         ([sel, p, w]) => {
@@ -298,7 +301,6 @@ try {
     );
     observed.push(want);
   }
-  const inSync = await frameCheck;
   console.error(
     "After save",
     await page.evaluate(
