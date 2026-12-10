@@ -142,6 +142,7 @@ import {
 } from "./studio/blocks";
 import type { StudioCanvas } from "./studio/canvas-api";
 import {
+  changedClasses,
   type PagePrint,
   pagePrint,
   serverMissed,
@@ -979,7 +980,10 @@ export class AirshipApp {
   private pageBeforeSave: { print: PagePrint | null; ready: boolean } | null =
     null;
   /** Studio: the files each direct save wrote, for its Undo. */
-  private readonly studioSaveFiles = new Map<string, string[]>();
+  private readonly studioSaveFiles = new Map<
+    string,
+    { files: string[]; classes: Set<string> }
+  >();
   /** Studio: the second canvas check after a save, cancelled by the next one. */
   private canvasRecheck: number | undefined;
   /** Studio: the running canvas check, cancelled by the next save. */
@@ -1148,6 +1152,7 @@ export class AirshipApp {
       resolver: stage.resolver,
       select: (node) => this.controller.select(node),
       selected: () => this.selected,
+      studio: () => Boolean(this.studioFrame),
       submit: () => {
         if (this.awaiting || !this.socket.isOpen()) {
           return false;
@@ -4774,7 +4779,13 @@ export class AirshipApp {
       this.controller.deselect();
       return;
     }
-    if (this.components.onDoubleClick(hit.node, at)) {
+    // A heading often renders an unstyled span per line or word. The heading
+    // owns the typography and the source location for that click.
+    const element =
+      this.studioFrame && hit.node.matches("span:not([class]):not([style])")
+        ? (hit.node.closest("h1,h2,h3,h4,h5,h6") ?? hit.node)
+        : hit.node;
+    if (this.components.onDoubleClick(element, at)) {
       return;
     }
     // Studio: a double-click on an instance opens its component, with what
@@ -4783,12 +4794,14 @@ export class AirshipApp {
       ? this.studioInstances.rootOf(hit.node)
       : null;
     if (instance) {
-      this.studioInstances.enter(instance);
-      this.controller.select(
-        this.studioInstances.retarget(hit.node),
-        hit.surface,
-        "replace"
+      this.studioInstances.enter(
+        hit.node.closest("[data-weblab-component]") ?? instance
       );
+      this.controller.select(element, hit.surface, "replace");
+      return;
+    }
+    if (this.studioFrame && this.selected?.node !== element) {
+      this.controller.select(element, hit.surface, "replace");
       return;
     }
     if (target) {
@@ -6834,7 +6847,10 @@ export class AirshipApp {
    * the page the dev server renders now, and bring it in line if hot reload
    * left it behind. A newer save cancels an older check.
    */
-  private syncStudioCanvas(followUp = true): void {
+  private syncStudioCanvas(
+    tracked?: ReadonlySet<string>,
+    followUp = true
+  ): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
     if (!frames.length) {
       return;
@@ -6844,14 +6860,15 @@ export class AirshipApp {
     const ctl = new AbortController();
     this.canvasSync = ctl;
     this.root.dataset.canvasSync = "checking";
-    const shapes = sharedShapes();
+    const shapes = sharedShapes(tracked);
     Promise.all(
       frames.map((iframe) =>
         syncFrame(
           iframe,
           ctl.signal,
           (frame) => this.reloadFrame(frame),
-          shapes
+          shapes,
+          tracked
         )
       )
     )
@@ -6866,7 +6883,7 @@ export class AirshipApp {
         // old page until then, so canvas and server looked the same.
         if (followUp) {
           this.canvasRecheck = window.setTimeout(
-            () => this.syncStudioCanvas(false),
+            () => this.syncStudioCanvas(tracked, false),
             CANVAS_RECHECK_MS
           );
         }
@@ -7224,8 +7241,10 @@ export class AirshipApp {
         this.studioSaves = this.studioSaves.filter((id) => id !== ev.jobId);
         this.studioFrame?.schedule();
         if (ev.ok) {
-          this.wakeIfUnchanged(this.studioSaveFiles.get(ev.jobId) ?? []);
-          this.syncStudioCanvas();
+          const saved = this.studioSaveFiles.get(ev.jobId);
+          this.wakeIfUnchanged(saved?.files ?? []);
+          this.syncStudioCanvas(saved?.classes);
+          this.studioSaveFiles.delete(ev.jobId);
           this.refreshStudioInventory();
         }
         // Two calls rather than one with a ternary on both arguments: the tone
@@ -7299,7 +7318,10 @@ export class AirshipApp {
     ) {
       this.studioSaves.push(bundle.jobId);
       const files = bundle.diffs.map(({ file }) => file);
-      this.studioSaveFiles.set(bundle.jobId, files);
+      this.studioSaveFiles.set(bundle.jobId, {
+        classes: changedClasses(bundle.diffs),
+        files,
+      });
       this.wakeIfUnchanged(files);
     }
     const check = this.studioSaveCheck;
@@ -7459,7 +7481,9 @@ export class AirshipApp {
       // Read by the test drive; not shown to anyone.
       this.root.dataset.canvasSync = "handoff";
       dropWhenReplaced(this.structureSet.insertedNodes())
-        .then(() => this.syncStudioCanvas())
+        .then(() =>
+          this.syncStudioCanvas(this.studioSaveFiles.get(bundle.jobId)?.classes)
+        )
         .catch((error: unknown) => {
           this.root.dataset.canvasSync = `handoff failed: ${String(error)}`;
         });

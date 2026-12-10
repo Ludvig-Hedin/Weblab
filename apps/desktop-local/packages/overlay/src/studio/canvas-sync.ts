@@ -52,12 +52,58 @@ function skipped(node: Element): boolean {
 }
 
 /**
+ * Static JSX class tokens touched by this save. Compare only these tokens:
+ * site scripts can legitimately add unrelated classes after hydration.
+ */
+const jsxSource = /\.[jt]sx$/;
+const literalClass = /\bclassName\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const whitespace = /\s+/;
+
+function countLine(counts: Map<string, number>, line: string): void {
+  const [sign] = line;
+  if (sign !== "+" && sign !== "-") {
+    return;
+  }
+  for (const [, double, single] of line.matchAll(literalClass)) {
+    for (const token of (double ?? single ?? "")
+      .split(whitespace)
+      .filter(Boolean)) {
+      counts.set(token, (counts.get(token) ?? 0) + (sign === "+" ? 1 : -1));
+    }
+  }
+}
+
+export function changedClasses(
+  diffs: readonly { file: string; patch: string }[]
+): Set<string> {
+  const tokens = new Set<string>();
+  for (const { file, patch } of diffs) {
+    if (!jsxSource.test(file)) {
+      continue;
+    }
+    const counts = new Map<string, number>();
+    for (const line of patch.split("\n")) {
+      countLine(counts, line);
+    }
+    for (const [token, count] of counts) {
+      if (count) {
+        tokens.add(token);
+      }
+    }
+  }
+  return tokens;
+}
+
+/**
  * The page's element outline: one `depth:tag` entry per element under `body`,
  * plus the component an instance root belongs to. Text and classes are left
  * out on purpose: client code may change them after
  * load, but it does not add or remove the blocks Studio writes.
  */
-export function pageShape(body: Element | null): string[] {
+export function pageShape(
+  body: Element | null,
+  tracked?: ReadonlySet<string>
+): string[] {
   const out: string[] = [];
   const walk = (parent: Element, depth: number): void => {
     for (const child of Array.from(parent.children)) {
@@ -67,9 +113,14 @@ export function pageShape(body: Element | null): string[] {
       // A component instance's marker counts: Detach removes only that.
       const component = child.getAttribute(COMPONENT_MARK);
       const tag = child.tagName.toLowerCase();
-      out.push(
-        component === null ? `${depth}:${tag}` : `${depth}:${tag}#${component}`
-      );
+      const base =
+        component === null ? `${depth}:${tag}` : `${depth}:${tag}#${component}`;
+      const classes = tracked?.size
+        ? Array.from(child.classList)
+            .filter((name) => tracked.has(name))
+            .sort()
+        : [];
+      out.push(classes.length ? `${base} ${classes.join(" ")}` : base);
       if (!child.hasAttribute(EMBED_MARK)) {
         walk(child, depth + 1);
       }
@@ -117,7 +168,10 @@ export function settled(doc: Document, signal: AbortSignal): Promise<void> {
 }
 
 /** What the dev server renders for this frame's page now. */
-export async function serverShape(view: Window): Promise<string[] | null> {
+export async function serverShape(
+  view: Window,
+  tracked?: ReadonlySet<string>
+): Promise<string[] | null> {
   try {
     const res = await view.fetch(view.location.href, {
       cache: "no-store",
@@ -129,7 +183,7 @@ export async function serverShape(view: Window): Promise<string[] | null> {
     const html = await res.text();
     // Parsed in the editor's realm: only the outline is read from it.
     const parsed = new DOMParser().parseFromString(html, "text/html");
-    return pageShape(parsed.body);
+    return pageShape(parsed.body, tracked);
   } catch {
     // The dev server is restarting, or the page moved. Nothing to compare.
     return null;
@@ -143,13 +197,13 @@ export type ShapeReader = (view: Window) => Promise<string[] | null>;
  * One read per page for a whole check: frames side by side show the same
  * page, and one server render answers them all.
  */
-export function sharedShapes(): ShapeReader {
+export function sharedShapes(tracked?: ReadonlySet<string>): ShapeReader {
   const seen = new Map<string, Promise<string[] | null>>();
   return (view) => {
     const key = view.location.href;
     let shape = seen.get(key);
     if (!shape) {
-      shape = serverShape(view);
+      shape = serverShape(view, tracked);
       seen.set(key, shape);
     }
     return shape;
@@ -182,7 +236,8 @@ export async function syncFrame(
   iframe: HTMLIFrameElement,
   signal: AbortSignal,
   reload: (iframe: HTMLIFrameElement) => void,
-  shapes: ShapeReader = serverShape
+  shapes: ShapeReader = serverShape,
+  tracked?: ReadonlySet<string>
 ): Promise<SyncResult> {
   const view = iframe.contentWindow;
   const doc = iframe.contentDocument;
@@ -194,7 +249,7 @@ export async function syncFrame(
   if (!want || signal.aborted) {
     return "skipped";
   }
-  if (sameShape(pageShape(doc.body), want)) {
+  if (sameShape(pageShape(doc.body, tracked), want)) {
     return "in-sync";
   }
   const router = routerOf(view);
@@ -204,7 +259,7 @@ export async function syncFrame(
     if (signal.aborted) {
       return "skipped";
     }
-    if (sameShape(pageShape(doc.body), want)) {
+    if (sameShape(pageShape(doc.body, tracked), want)) {
       return "refreshed";
     }
   }
@@ -213,7 +268,7 @@ export async function syncFrame(
     for (const node of leftovers) {
       node.remove();
     }
-    if (sameShape(pageShape(doc.body), want)) {
+    if (sameShape(pageShape(doc.body, tracked), want)) {
       return "previews-cleared";
     }
   }

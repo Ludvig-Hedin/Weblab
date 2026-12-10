@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  changedClasses,
   PREVIEW_MARK,
   pageShape,
   sameShape,
@@ -14,6 +15,25 @@ const body = (html: string): HTMLElement => {
 };
 
 describe("pageShape", () => {
+  it("detects a stale saved class while ignoring unrelated client-side classes", () => {
+    const tracked = changedClasses([
+      {
+        file: "hero.tsx",
+        patch:
+          '-<h1 className="title">\n+<h1 className="title lg:[color:red]">',
+      },
+    ]);
+    expect([...tracked]).toEqual(["lg:[color:red]"]);
+    const render = (classes: string) =>
+      pageShape(body(`<h1 class="${classes}"></h1>`), tracked);
+    expect(render("title revealed")).not.toEqual(
+      render("title lg:[color:red]")
+    );
+    expect(render("title lg:[color:red] revealed")).toEqual(
+      render("title lg:[color:red]")
+    );
+  });
+
   it("lists the page's elements by depth and tag", () => {
     expect(pageShape(body("<main><p>a</p><hr></main>"))).toEqual([
       "0:main",
