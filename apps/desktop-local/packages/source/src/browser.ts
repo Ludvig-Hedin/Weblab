@@ -147,7 +147,9 @@ export async function resolveFrames(
  * HMR preamble and rewrites JSX, so raw frame lines are off by tens of lines
  * and name a URL rather than a file the agent can edit.
  */
-async function elementSource(el: Element): Promise<SourceLocation | null> {
+export async function elementSource(
+  el: Element
+): Promise<SourceLocation | null> {
   const stack = ownerStackOf(el);
   if (!stack) {
     return null;

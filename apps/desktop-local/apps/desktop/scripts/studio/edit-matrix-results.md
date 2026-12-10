@@ -4,6 +4,8 @@ The acceptance runs used disposable, remote-free local clones of Prosper (`076fa
 
 ## Follow-up verification
 
+- Sixth fix round. Cardinal 10/10 and Agera 10/10 passed source save, exact Undo, four-width site and Studio canvas. Prosper’s heading passed. The first literal-text check targeted the homepage and timed out before editing. The isolated check on its actual route, `/carousel`, passed all three measures.
+
 - Fifth fix round. Cardinal passed 10/10 source, four-width site and canvas checks. Prosper passed 11/11 source and four-width checks and 9/11 canvas checks. Container and footer display missed the canvas deadline and passed alone in 2,972 ms and 6,076 ms. CMS text was refused as expected. All 36 canvas tests and 16 write fixtures passed. The unmapped-save fixture passed twice. A separate queued-save fixture timed out once and passed on rerun. Both builds passed.
 
 - Fourth fix round, packaged Studio. Source and exact Undo, four-width site, and canvas passed 10/10 on Agera and 10/10 on Cardinal. One Cardinal startup ran out of disk before the first edit and was restarted with a clean compiler cache. Prosper passed 11/11 source and four-width checks and 9/11 canvas checks in the full matrix. Project colour and container exceeded nine seconds, then passed alone in 7,067 ms and 3,396 ms respectively. CMS text was refused as expected. The separate Prosper class-conflict inspector check, 44 overlay tests, 34 server fixtures, touched-file lint, package typechecks and both builds passed.

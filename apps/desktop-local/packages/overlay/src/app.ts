@@ -144,6 +144,7 @@ import {
 import type { StudioCanvas } from "./studio/canvas-api";
 import {
   applySavedClasses,
+  type CanvasTextUpdate,
   changedClasses,
   noteStartingStyles,
   type PagePrint,
@@ -152,6 +153,7 @@ import {
   serverMissed,
   sharedShapes,
   syncFrame,
+  syncTextFrame,
 } from "./studio/canvas-sync";
 import {
   changesSince,
@@ -952,6 +954,7 @@ export class AirshipApp {
   }
   /** Studio: what the running save carries; see `studio/carry.ts`. */
   private studioSent: SentSnapshot | null = null;
+  private studioSentText?: WeakRef<Element>;
   /** Studio: class usage across the project, from `studio:classes`. */
   private studioClasses = new Map<string, number>();
   /** Studio: which way the project's breakpoints cascade. */
@@ -989,7 +992,7 @@ export class AirshipApp {
     string,
     {
       files: string[];
-      text?: JobDiffBundle["studioTextUpdate"];
+      text?: CanvasTextUpdate;
       classes: Set<string>;
       updates: { node: WeakRef<Element>; before: string[]; after: string[] }[];
     }
@@ -999,7 +1002,7 @@ export class AirshipApp {
     id: string;
     classes: Set<string>;
     reverse: JobDiffBundle["studioClassUpdates"];
-    text?: JobDiffBundle["studioTextUpdate"];
+    text?: CanvasTextUpdate;
   };
   /** Studio: the second canvas check after a save, cancelled by the next one. */
   private canvasRecheck: number | undefined;
@@ -5662,6 +5665,18 @@ export class AirshipApp {
     // Studio: remember what this save carries, so edits made while it runs
     // survive the clear that follows it.
     this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
+    const textOp = request.studioSource?.find((op) => op.op === "text");
+    const textEntry =
+      textOp &&
+      this.structureSet
+        .textEntries()
+        .find(
+          (entry) =>
+            entry.source === textOp.target.source ||
+            (entry.source?.studioPreview &&
+              entry.source.studioPreview === textOp.target.source.studioPreview)
+        );
+    this.studioSentText = textEntry && new WeakRef(textEntry.node);
     if (target?.source?.studioPreview) {
       const id = target.source.studioPreview;
       const entry = this.changeSet
@@ -6908,7 +6923,7 @@ export class AirshipApp {
     tracked?: ReadonlySet<string>,
     followUp = true,
     updates?: JobDiffBundle["studioClassUpdates"],
-    text?: JobDiffBundle["studioTextUpdate"],
+    text?: CanvasTextUpdate,
     reloaded = new WeakSet<HTMLIFrameElement>()
   ): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
@@ -6920,28 +6935,25 @@ export class AirshipApp {
     const ctl = new AbortController();
     this.canvasSync = ctl;
     this.root.dataset.canvasSync = "checking";
-    const shapes = sharedShapes(tracked, updates, ctl.signal, text);
-    Promise.all(
-      frames.map((iframe) =>
-        syncFrame(
-          iframe,
-          ctl.signal,
-          (frame) => {
-            if (
-              reloaded.has(frame) ||
-              !this.reloadFrame(
-                frame,
-                Boolean(updates?.length || tracked?.size || text)
-              )
-            ) {
-              return false;
-            }
-            reloaded.add(frame);
-            return true;
-          },
-          shapes,
-          tracked
+    const shapes = sharedShapes(tracked, updates, ctl.signal);
+    const reload = (frame: HTMLIFrameElement) => {
+      if (
+        reloaded.has(frame) ||
+        !this.reloadFrame(
+          frame,
+          Boolean(updates?.length || tracked?.size || text)
         )
+      ) {
+        return false;
+      }
+      reloaded.add(frame);
+      return true;
+    };
+    Promise.all(
+      frames.map((frame) =>
+        text
+          ? syncTextFrame(frame, ctl.signal, reload, text, reloaded.has(frame))
+          : syncFrame(frame, ctl.signal, reload, shapes, tracked)
       )
     )
       .then((results) => {
@@ -7497,9 +7509,14 @@ export class AirshipApp {
           return [{ after, before, node: new WeakRef(entry.node) }];
         }
       );
+      const text = bundle.studioTextUpdate && {
+        ...bundle.studioTextUpdate,
+        node: this.studioSentText,
+      };
+      this.studioSentText = undefined;
       this.studioSaveFiles.set(bundle.jobId, {
         classes: changedClasses(bundle.diffs),
-        text: bundle.studioTextUpdate,
+        text,
         files,
         updates,
       });
@@ -7508,7 +7525,7 @@ export class AirshipApp {
           this.studioSaveFiles.get(bundle.jobId)?.classes,
           true,
           bundle.studioClassUpdates,
-          bundle.studioTextUpdate
+          text
         );
       }
       this.wakeIfUnchanged(files);
@@ -7685,7 +7702,7 @@ export class AirshipApp {
             this.studioSaveFiles.get(bundle.jobId)?.classes,
             true,
             bundle.studioClassUpdates,
-            bundle.studioTextUpdate
+            this.studioSaveFiles.get(bundle.jobId)?.text
           )
         )
         .catch((error: unknown) => {

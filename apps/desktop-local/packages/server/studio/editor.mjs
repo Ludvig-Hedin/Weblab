@@ -467,10 +467,12 @@ function singleTextUpdate(targets, ops) {
   if (targets.length || ops.length !== 1 || op.op !== "text") {
     return;
   }
+  const { file, line, column } = op.target.source;
   return {
     after: op.to,
     before: op.from,
     classes: op.target.element.classes,
+    source: { file, line, ...(column !== undefined && { column }) },
     tagName: op.target.element.tagName,
   };
 }

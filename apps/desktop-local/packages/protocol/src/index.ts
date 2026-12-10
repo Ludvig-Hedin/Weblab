@@ -970,6 +970,7 @@ export interface JobDiffBundle extends JobHistorySummary {
   }[];
   /** A verified single literal-text write can reconcile just that leaf. */
   studioTextUpdate?: {
+    source?: SourceLocation;
     tagName: string;
     classes: string[];
     before: string;

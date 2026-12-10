@@ -1,5 +1,7 @@
 import type { JobDiffBundle } from "@airship/protocol";
 
+import type { FrameAgent } from "../frame-agent";
+
 /**
  * Studio: keep the canvas showing what the site's files say.
  *
@@ -363,62 +365,80 @@ function awaitingSavedClasses(
   });
 }
 
-type TextUpdate = NonNullable<JobDiffBundle["studioTextUpdate"]>;
+export type CanvasTextUpdate = NonNullable<
+  JobDiffBundle["studioTextUpdate"]
+> & {
+  node?: WeakRef<Element>;
+};
 
-function textLeaves(body: Element, update: TextUpdate, value: string) {
-  return Array.from(body.getElementsByTagName(update.tagName)).filter(
-    (node) =>
-      !node.childElementCount &&
-      node.textContent === value &&
-      update.classes.every((name) => node.classList.contains(name))
-  );
-}
-
-// Hydration may change the rest of the page. A literal-only save concerns
-// one plain leaf and needs confirmation from the freshly served document.
-function alignServerText(live: Element, served: Element, update: TextUpdate) {
-  const targets = textLeaves(served, update, update.after);
-  if (!targets.length) {
+// The receipt confirms the source write. Only the original DOM node or a
+// unique JSX call site can identify its target after hydration or in a peer frame.
+async function reconcileText(
+  view: Window,
+  update: CanvasTextUpdate,
+  signal: AbortSignal,
+  verifyOnly = false
+) {
+  const doc = view.document;
+  let node = update.node?.deref();
+  if (!node?.isConnected || node.ownerDocument !== doc) {
+    const { source } = update;
+    const resolve = (view as Window & { __airshipFrame?: FrameAgent })
+      .__airshipFrame?.elementSource;
+    if (!(resolve && source?.line)) {
+      return false;
+    }
+    const candidates = Array.from(doc.getElementsByTagName(update.tagName));
+    const matches = await Promise.all(
+      candidates.map(async (candidate) => {
+        const location = await resolve(candidate).catch(() => null);
+        return location?.file === source.file &&
+          location.line === source.line &&
+          location.column === source.column
+          ? candidate
+          : null;
+      })
+    );
+    const found = matches.filter((candidate) => candidate !== null);
+    node = found.length === 1 ? found[0] : undefined;
+  }
+  if (signal.aborted || doc !== view.document) {
     return null;
   }
   if (
-    targets.length !== 1 ||
-    textLeaves(served, update, update.before).length
+    !node?.isConnected ||
+    node.ownerDocument !== doc ||
+    node.localName !== update.tagName.toLowerCase() ||
+    node.childElementCount
   ) {
-    return "reload";
+    return false;
   }
-  const position = elementPosition(targets[0]);
-  const candidates = [
-    ...textLeaves(live, update, update.before),
-    ...textLeaves(live, update, update.after),
-  ];
-  const [old] = candidates;
-  if (candidates.length !== 1 || elementPosition(old) !== position) {
-    return "reload";
+  if (node.textContent === update.after) {
+    return true;
   }
-  if (old.textContent === update.after) {
-    return "in-sync";
+  if (verifyOnly) {
+    return false;
   }
-  if (
-    old.childNodes.length !== 1 ||
-    old.firstChild?.nodeType !== Node.TEXT_NODE
+  if (node.childNodes.length === 0) {
+    node.append(doc.createTextNode(update.after));
+  } else if (
+    node.childNodes.length === 1 &&
+    node.firstChild?.nodeType === Node.TEXT_NODE
   ) {
-    return "reload";
+    node.firstChild.nodeValue = update.after;
+  } else {
+    return false;
   }
-  old.firstChild.nodeValue = update.after;
-  return "in-sync";
+  return true;
 }
 
-export type ShapeReader = (
-  view: Window
-) => Promise<string[] | "reload" | "in-sync" | null>;
+export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
 
 /** Share the server response, but reconcile each frame against its own live DOM. */
 export function sharedShapes(
   tracked?: ReadonlySet<string>,
   updates: readonly SavedClasses[] = [],
-  signal?: AbortSignal,
-  text?: TextUpdate
+  signal?: AbortSignal
 ): ShapeReader {
   const seen = new Map<string, Promise<HTMLElement | null>>();
   const retries = new Map<string, Promise<HTMLElement | null>>();
@@ -438,8 +458,7 @@ export function sharedShapes(
     if (
       served &&
       !signal?.aborted &&
-      (awaitingSavedClasses(doc.body, served, updates) ||
-        (text && !textLeaves(served, text, text.after).length))
+      awaitingSavedClasses(doc.body, served, updates)
     ) {
       served = await request(retries, key, view);
     }
@@ -464,9 +483,6 @@ export function sharedShapes(
     }
     if (awaitingSavedClasses(doc.body, served, updates)) {
       return null;
-    }
-    if (text) {
-      return alignServerText(doc.body, served, text);
     }
     if (!alignServerClasses(doc.body, served, updates)) {
       return "reload";
@@ -494,6 +510,62 @@ export type SyncResult =
   | "previews-cleared"
   | "reloaded"
   | "skipped";
+
+export async function syncTextFrame(
+  iframe: HTMLIFrameElement,
+  signal: AbortSignal,
+  reload: (iframe: HTMLIFrameElement) => boolean | undefined,
+  text: CanvasTextUpdate,
+  verifyOnly = false
+): Promise<SyncResult> {
+  const view = iframe.contentWindow;
+  const doc = iframe.contentDocument;
+  if (!(view && doc?.body) || signal.aborted) {
+    return "skipped";
+  }
+  await settled(doc, signal);
+  if (signal.aborted || doc !== iframe.contentDocument) {
+    return "skipped";
+  }
+  if (await reconcileText(view, text, signal, verifyOnly)) {
+    return "in-sync";
+  }
+  if (verifyOnly || signal.aborted) {
+    return "skipped";
+  }
+  // Listen before starting navigation. A load alone does not confirm that
+  // hydration restored the edited element.
+  const listeners = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const loaded = new Promise<boolean>((resolve) => {
+      iframe.addEventListener("load", () => resolve(true), {
+        once: true,
+        signal: listeners.signal,
+      });
+      signal.addEventListener("abort", () => resolve(false), {
+        once: true,
+        signal: listeners.signal,
+      });
+      timer = setTimeout(() => resolve(false), SETTLE_MAX_MS);
+    });
+    if (reload(iframe) === false || !(await loaded) || signal.aborted) {
+      return "skipped";
+    }
+    const fresh = iframe.contentDocument;
+    if (!(fresh && iframe.contentWindow)) {
+      return "skipped";
+    }
+    await settled(fresh, signal);
+    return !signal.aborted &&
+      (await reconcileText(iframe.contentWindow, text, signal, true))
+      ? "reloaded"
+      : "skipped";
+  } finally {
+    clearTimeout(timer);
+    listeners.abort();
+  }
+}
 
 /**
  * Bring one frame in line with the server. Returns what it had to do.
@@ -523,9 +595,6 @@ export async function syncFrame(
   }
   const reloadFrame = (): SyncResult =>
     reload(iframe) === false ? "skipped" : "reloaded";
-  if (want === "in-sync") {
-    return want;
-  }
   if (want === "reload") {
     return reloadFrame();
   }

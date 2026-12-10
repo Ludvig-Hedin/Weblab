@@ -439,7 +439,7 @@ function companionUtilities(word, scope, rows, target, rules) {
           other !== word && utilityMaySet(other, scope, row.property, rules)
       );
     if (
-      !(row.bare && row.value) ||
+      !((row.bare || row.scoped) && row.value) ||
       row.property.startsWith("--") ||
       conflicting
     ) {
@@ -481,7 +481,7 @@ function replacementParts(
   protectedNames
 ) {
   const protectedName = protectedNames?.has(word);
-  if (rows?.some((row) => !row.bare)) {
+  if (rows?.some((row) => !(row.bare || row.scoped))) {
     throw uncertainUtility(word);
   }
   if (!protectedName && utilityMatches(word, scope, target.property, rules)) {

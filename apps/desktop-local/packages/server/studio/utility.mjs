@@ -132,9 +132,98 @@ export function utilityMatches(token, prefix, property, rules) {
   return bare.replace(importantMarker, "").startsWith(`[${property}:`);
 }
 
+const variantWidths =
+  /^media:\((width>=|min-width:|width<)(\d+(?:\.\d+)?)(px|rem)\)$/;
+const supportVariant = /^supports-\[([a-z-]+)\]:$/;
+const commaSpaces = /,\s+/g;
+const compactSpaces = /\s+/g;
+const selectorVariants = new Map([
+  ["", ""],
+  [":hover", "hover:"],
+  [":active", "active:"],
+  [":focus-visible", "focus-visible:"],
+  ['[aria-current="page"]', "aria-[current=page]:"],
+  [
+    ":is([aria-current=page],.w--current)",
+    "[&:is([aria-current=page],.w--current)]:",
+  ],
+]);
+
+// Keep combinators (including whitespace). A descendant's hover is different
+// from the selected element's own hover, even in a flattened stylesheet.
+function declarationScope(selector, rule, declaration, layer) {
+  const conditions = [];
+  let suffix = "";
+  for (let { parent } = declaration; parent !== layer; parent = parent.parent) {
+    if (parent.type === "atrule") {
+      conditions.push(
+        `${parent.name}:${parent.params.replace(compactSpaces, "")}`
+      );
+      continue;
+    }
+    const ast =
+      parent === rule ? selector : selectorParser().astSync(parent.selector);
+    if (
+      ast.nodes.length !== 1 ||
+      (parent !== rule && ast.first.first?.type !== "nesting")
+    ) {
+      return null;
+    }
+    suffix = ast.first.nodes.slice(1).map(String).join("") + suffix;
+  }
+  const state = selectorVariants.get(suffix.replace(commaSpaces, ","));
+  return state === undefined ? null : { conditions, state };
+}
+
+function widthPrefixes(match, screens) {
+  const px = Number(match[2]) * (match[3] === "rem" ? 16 : 1);
+  if (match[1] === "width<") {
+    return [`max-[${px}px]:`];
+  }
+  return [
+    `[@media(min-width:${px}px)]:`,
+    ...Object.keys(screens)
+      .filter((key) => screens[key] === px)
+      .map((key) => `${key}:`),
+  ];
+}
+
+// Only consume wrappers that the saved prefix actually re-emits.
+function matchesVariant(prefixes, { conditions, state }, screens) {
+  let scope = prefixes;
+  const remaining = [...conditions];
+  const widthIndex = remaining.findIndex((value) => variantWidths.test(value));
+  if (widthIndex !== -1) {
+    const [width] = remaining.splice(widthIndex, 1);
+    const prefix = widthPrefixes(variantWidths.exec(width), screens).find(
+      (candidate) => scope.startsWith(candidate)
+    );
+    if (!prefix) {
+      return false;
+    }
+    scope = scope.slice(prefix.length);
+  }
+  if (!scope.startsWith(state)) {
+    return false;
+  }
+  const hoverIndex = remaining.indexOf("media:(hover:hover)");
+  if (state === "hover:" && hoverIndex !== -1) {
+    remaining.splice(hoverIndex, 1);
+  }
+  const rest = scope.slice(state.length);
+  const support = supportVariant.exec(rest);
+  if (support) {
+    return (
+      remaining.length === 1 &&
+      remaining[0] === `supports:(${support[1]}:var(--tw))`
+    );
+  }
+  return !(rest || remaining.length);
+}
+
 // Read utility declarations from the compiled utility layer. Only a simple,
 // unconditioned utility is eligible for conversion to a named class.
-export function compiledUtilities(sheets, names) {
+export function compiledUtilities(sheets, names, screens = {}) {
   const rules = new Map();
   for (const sheet of sheets ?? []) {
     postcss.parse(sheet.css).walkRules((rule) => {
@@ -156,6 +245,7 @@ export function compiledUtilities(sheets, names) {
         }
       });
       const bare =
+        owner.parent?.type === "root" &&
         rule.parent === owner &&
         ast.nodes.length === 1 &&
         ast.first.nodes.length === 1 &&
@@ -164,12 +254,21 @@ export function compiledUtilities(sheets, names) {
           (node) => node.type === "decl" || node.type === "comment"
         );
       for (const token of tokens) {
+        const classOwner =
+          ast.first.first?.type === "class" && ast.first.first.value === token;
+        const [scope] = splitUtility(token);
         const decls = rules.get(token) ?? [];
         rule.walkDecls((decl) => {
+          const context =
+            scope &&
+            classOwner &&
+            owner.parent?.type === "root" &&
+            declarationScope(ast, rule, decl, owner);
           decls.push({
             bare,
             important: !!decl.important,
             property: decl.prop,
+            scoped: Boolean(context && matchesVariant(scope, context, screens)),
             value: decl.value,
           });
         });

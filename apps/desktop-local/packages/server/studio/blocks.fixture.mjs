@@ -810,10 +810,11 @@ test(
       [title]
     );
     assert.deepEqual(result.studioTextUpdate, {
-      tagName: "h1",
-      classes: ["title"],
-      before: "Hello",
       after: "Hello {world}",
+      before: "Hello",
+      classes: ["title"],
+      source: { file: page, line: title.target.source.line },
+      tagName: "h1",
     });
     assert.ok(
       read(page).includes('<h1 className="title">{"Hello {world}"}</h1>')

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Text saves and Undo follow the edited label through hydration. Studio can replace a width at its breakpoint or hover state while preserving utilities with additional conditions.
+
 - Studio refuses width edits that would remove a utility’s hover or conditional styles and reloads the canvas once when duplicate labels make a text edit ambiguous.
 
 - Studio can save important display changes alongside spacing and alignment. The canvas reloads once when it cannot identify a saved class change and updates a verified literal text edit in place.

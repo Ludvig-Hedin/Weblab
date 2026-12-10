@@ -12,6 +12,7 @@ import {
   serverMissed,
   sharedShapes,
   syncFrame,
+  syncTextFrame,
 } from "./canvas-sync";
 
 const body = (html: string): HTMLElement => {
@@ -437,56 +438,118 @@ describe("syncFrame", () => {
     }
   });
 
-  it("reconciles a literal text save without reloading for unrelated hydrated content", async () => {
-    const { doc, iframe } = frameWith(
-      '<main><aside>Client only</aside></main><footer><div class="label">Cardinal</div></footer>',
-      '<main></main><footer><div class="label">Studio matrix</div></footer>'
-    );
-    try {
-      const reload = vi.fn();
-      const read = sharedShapes(undefined, [], undefined, {
-        tagName: "div",
-        classes: ["label"],
-        before: "Cardinal",
-        after: "Studio matrix",
-      });
-      expect(
-        await syncFrame(iframe, new AbortController().signal, reload, read)
-      ).toBe("in-sync");
-      expect(doc.querySelector(".label")?.textContent).toBe("Studio matrix");
-      expect(reload).not.toHaveBeenCalled();
-    } finally {
-      iframe.remove();
-    }
-  });
+  const label = (id: string, value: string) =>
+    `<span data-item="${id}" class="label">${value}</span>`;
+  const source = { column: 8, file: "labels.tsx", line: 12 };
+  const receipt = {
+    after: "Saved",
+    before: "Same",
+    classes: ["label"],
+    source,
+    tagName: "span",
+  };
 
-  it("reloads once when hydration reorders two identical labels", async () => {
-    const label = (id: string, value: string) =>
-      `<span data-item="${id}" class="label">${value}</span>`;
-    const { doc, iframe, view } = frameWith(
+  it.each([
+    ["unique text", label("A", "Same"), label("A", "Saved")],
+    [
+      "a reordered stale sibling",
+      label("B", "Same") + label("A", "Hydrated"),
+      label("A", "Saved") + label("B", "Other"),
+    ],
+    [
+      "an already updated selection",
+      label("B", "Same") + label("A", "Saved"),
+      label("A", "Saved") + label("B", "Other"),
+    ],
+    [
+      "duplicate labels",
       label("B", "Same") + label("A", "Same"),
-      label("A", "Saved") + label("B", "Same")
-    );
-    try {
-      const reload = vi.fn();
-      const read = sharedShapes(undefined, [], undefined, {
-        after: "Saved",
-        before: "Same",
-        classes: ["label"],
-        tagName: "span",
-      });
-      expect(
-        await syncFrame(iframe, new AbortController().signal, reload, read)
-      ).toBe("reloaded");
-      expect(reload).toHaveBeenCalledTimes(1);
-      expect(doc.querySelector('[data-item="B"]')?.textContent).toBe("Same");
-      expect(doc.querySelector('[data-item="A"]')?.textContent).toBe("Same");
-      doc.querySelector('[data-item="B"]')?.replaceChildren("Saved");
-      expect(await read(view)).toBe("reload");
-    } finally {
-      iframe.remove();
+      label("A", "Saved") + label("B", "Same"),
+    ],
+  ])(
+    "reconciles %s in place using the edited node",
+    async (_name, live, server) => {
+      const { doc, iframe } = frameWith(live, server);
+      try {
+        const target = doc.querySelector('[data-item="A"]');
+        if (!target) {
+          throw new Error("Missing selected test label");
+        }
+        const other = doc.querySelector('[data-item="B"]');
+        const original = other?.outerHTML;
+        const reload = vi.fn();
+        const text = {
+          ...receipt,
+          node: new WeakRef(target),
+        };
+        expect(
+          await syncTextFrame(
+            iframe,
+            new AbortController().signal,
+            reload,
+            text
+          )
+        ).toBe("in-sync");
+        expect(target.textContent).toBe("Saved");
+        expect(other?.outerHTML).toBe(original);
+        expect(reload).not.toHaveBeenCalled();
+      } finally {
+        iframe.remove();
+      }
     }
-  });
+  );
+
+  it.each(["Saved", "Still stale", undefined])(
+    "verifies the selected source after reload when its text is %s",
+    async (reloadedText) => {
+      const { doc, iframe, view } = frameWith(
+        label("A", "Same"),
+        label("A", "Saved")
+      );
+      try {
+        const selected = doc.body.firstElementChild;
+        if (!selected) {
+          throw new Error("Missing selected test label");
+        }
+        const node = new WeakRef(selected);
+        doc.body.innerHTML = label("B", "Saved");
+        const agent = {
+          elementSource: vi.fn(async (el: Element) =>
+            el.getAttribute("data-item") === "A"
+              ? source
+              : { ...source, line: 22 }
+          ),
+        };
+        Object.assign(view, { __airshipFrame: agent });
+        const reload = vi.fn(() => {
+          if (reloadedText !== undefined) {
+            doc.body.insertAdjacentHTML("beforeend", label("A", reloadedText));
+          }
+          iframe.dispatchEvent(new Event("load"));
+          return true;
+        });
+        const text = {
+          ...receipt,
+          node,
+        };
+        expect(
+          await syncTextFrame(
+            iframe,
+            new AbortController().signal,
+            reload,
+            text
+          )
+        ).toBe(reloadedText === "Saved" ? "reloaded" : "skipped");
+        expect(reload).toHaveBeenCalledOnce();
+        expect(doc.querySelector('[data-item="A"]')?.textContent).toBe(
+          reloadedText
+        );
+        expect(agent.elementSource).toHaveBeenCalled();
+      } finally {
+        iframe.remove();
+      }
+    }
+  );
 
   it("does not accept a pre-save server response as proof that the canvas is current", async () => {
     const old = '<main><h1 class="hero">Title</h1></main>';

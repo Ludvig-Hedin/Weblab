@@ -460,14 +460,15 @@ for (const token of ["w-17", "w-17!"]) {
       const classes = [token, "md:w-full"];
       const element = { classes, tagName: "main" };
       const file = "app/page.tsx";
-      write(file, markup.replace("card flex", classes.join(" ")));
+      const source = markup.replace("card flex", classes.join(" "));
+      write(file, source);
       const theme =
         "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @utility w-17 { width:68px; aspect-ratio:2; } @layer utilities { @tailwind utilities; }";
       const original = await compile(theme);
       const sheets = [
         { path: "/_next/static/css/app.css", css: original.build(classes) },
       ];
-      await save(
+      const result = await save(
         root,
         profile,
         capture(root, file, 1, { element, sheets }),
@@ -514,6 +515,63 @@ for (const token of ["w-17", "w-17!"]) {
           token.endsWith("!")
         );
       }
+      await undo(
+        root,
+        profile,
+        result.diffs,
+        noRootChange,
+        new AbortController().signal
+      );
+      assert.equal(read(file), source);
+    })
+  );
+}
+
+for (const [token, context] of [
+  ["md:w-17", { breakpoint: { direction: "min", id: "md", width: 768 } }],
+  ["hover:w-17", { state: "hover" }],
+]) {
+  test(
+    `replaces ${token} inside its compiled variant and undoes exactly`,
+    fixture(async ({ root, profile, read, write }) => {
+      const file = "app/page.tsx";
+      const source = markup.replace("card flex", token);
+      write(file, source);
+      const element = { classes: [token], tagName: "main" };
+      const compiler = await compile(
+        "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @layer utilities { @tailwind utilities; }"
+      );
+      const sheets = [
+        { css: compiler.build([token]), path: "/_next/static/css/app.css" },
+      ];
+      const result = await save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              ...context,
+              changes: [{ from: "68px", property: "width", to: "42px" }],
+              element,
+              studioMode: "only-this-one",
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      );
+      assert.equal(read(file), source.replace("w-17", "[width:42px]"));
+      await undo(
+        root,
+        profile,
+        result.diffs,
+        noRootChange,
+        new AbortController().signal
+      );
+      assert.equal(read(file), source);
     })
   );
 }
@@ -636,14 +694,15 @@ for (const token of ["flex!", "!flex"]) {
     fixture(async ({ root, profile, read, write }) => {
       const file = "app/page.tsx";
       const element = { classes: ["card", token], tagName: "main" };
-      write(file, markup.replace("card flex", element.classes.join(" ")));
+      const source = markup.replace("card flex", element.classes.join(" "));
+      write(file, source);
       const compiler = await compile(
         "@layer utilities { @tailwind utilities; }"
       );
       const sheets = [
         { path: "/_next/static/css/app.css", css: compiler.build([token]) },
       ];
-      await save(
+      const result = await save(
         root,
         profile,
         capture(root, file, 1, { element, sheets }),
@@ -665,6 +724,14 @@ for (const token of ["flex!", "!flex"]) {
         read(file),
         markup.replace("card flex", "card [display:grid]!")
       );
+      await undo(
+        root,
+        profile,
+        result.diffs,
+        noRootChange,
+        new AbortController().signal
+      );
+      assert.equal(read(file), source);
     })
   );
 }

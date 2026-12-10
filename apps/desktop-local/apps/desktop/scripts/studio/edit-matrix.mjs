@@ -121,6 +121,12 @@ const cases = {
       { opacity: "0.63" },
       desktop,
     ],
+    [
+      "literal text",
+      "sections/testimonial-carousel",
+      '<span className="hidden px-2 sm:inline">',
+      { text: ["Back to start", "Studio matrix"] },
+    ],
     ["CMS text", hero, "<h1 data-reveal", { text: ["", "Studio matrix"] }],
     [
       "image swap",

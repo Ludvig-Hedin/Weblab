@@ -226,7 +226,10 @@ export async function renderMatrix(root, profile, studio) {
         state: interaction,
         overriddenClass,
       }) {
-        const route = component === "sections/where-we-are" ? "/about" : "/";
+        const route = {
+          "sections/testimonial-carousel": "/carousel",
+          "sections/where-we-are": "/about",
+        }[component] ?? "/";
         await freshSite(route);
         await page.setViewportSize({ width: 1440, height: 950 });
         const located = await page.waitForFunction(

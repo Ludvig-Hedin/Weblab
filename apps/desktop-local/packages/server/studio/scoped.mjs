@@ -104,8 +104,8 @@ function oneOffEdit(root, preview, target, change, context) {
     throw new Error("The active class rule could not be verified.");
   }
   requireTailwind(root);
-  const rules = compiledUtilities(preview.sheets, element.classes);
   const { authored, screens } = utilityContext(inventory);
+  const rules = compiledUtilities(preview.sheets, element.classes, screens);
   const edit = planUtility(
     context.current,
     {
