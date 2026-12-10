@@ -99,8 +99,22 @@ const runtimeImports = Object.fromEntries(
   ].map((name) => [name, "class-free"])
 );
 
+// Selecting a section and drilling into its text often requests the same graph.
+// Reuse only the last preview, after comparing every source byte and input.
+let lastPreview;
 export function inventory(root, selectedFile, linked = [], preview = false) {
   const files = sourceFiles(root, preview);
+  const input = JSON.stringify([root, selectedFile, linked]);
+  if (preview && lastPreview?.input === input) {
+    const previous = lastPreview.project.files;
+    const paths = Object.keys(files);
+    if (
+      paths.length === Object.keys(previous).length &&
+      paths.every((path) => previous[path] === files[path])
+    ) {
+      return lastPreview.project;
+    }
+  }
   const configPath = files["tsconfig.json"] ? "tsconfig.json" : "jsconfig.json";
   let config;
   if (files[configPath]) {
@@ -141,7 +155,11 @@ export function inventory(root, selectedFile, linked = [], preview = false) {
     runtimeImports,
     config
   );
-  return { files, graph };
+  const project = { files, graph };
+  if (preview) {
+    lastPreview = { input, project };
+  }
+  return project;
 }
 
 function requireComplete(graph) {

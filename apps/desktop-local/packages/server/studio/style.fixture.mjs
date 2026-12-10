@@ -516,3 +516,20 @@ test(
     }
   })
 );
+
+test(
+  "repeat selections reuse the parsed import graph until any source changes",
+  fixture(({ root, write }) => {
+    const snapshot = () =>
+      capture(root, page, 1, {
+        element: { classes: ["card", "flex"], tagName: "main" },
+      }).inventory;
+    const first = snapshot();
+    assert(first);
+    assert.equal(snapshot(), first);
+    write(css, baseCss.replace("display: flex", "display: grid"));
+    const changed = snapshot();
+    assert.notEqual(changed, first);
+    assert(changed.files[css].includes("display: grid"));
+  })
+);
