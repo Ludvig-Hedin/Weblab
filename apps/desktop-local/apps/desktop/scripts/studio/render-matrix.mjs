@@ -1,0 +1,370 @@
+// Independent computed-style evidence. All browser traffic stays on this site's loopback port.
+import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { createServer } from "node:net";
+import { basename } from "node:path";
+import { startStudio, connectEditor } from "./matrix-studio.mjs";
+import { setTimeout as delay } from "node:timers/promises";
+import { unlayeredProperties } from "../../../../packages/overlay/src/studio/utility-priority.ts";
+import { chromium } from "playwright";
+
+const widths = [1440, 991, 767, 390];
+const media = /\.(mp4|webm|mov|m4a|mp3|wav)(\?|$)/i;
+async function startSite(root, profile) {
+  const port = await new Promise((ok, fail) => {
+    const probe = createServer();
+    probe.once("error", fail);
+    probe.listen(0, "127.0.0.1", () => {
+      const p = probe.address().port;
+      probe.close(() => ok(p));
+    });
+  });
+  const url = "http://127.0.0.1:" + port;
+  const child = spawn(
+    process.execPath,
+    ["run", "dev", "--hostname", "127.0.0.1", "--port", String(port)],
+    {
+      cwd: root,
+      env: {
+        HOME: profile,
+        PATH: process.env.PATH,
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    }
+  );
+  let log = "";
+  for (const stream of [child.stdout, child.stderr])
+    stream.on("data", (s) => {
+      log = (log + s.toString()).slice(-8192);
+    });
+  const stop = () => {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      /* Already exited. */
+    }
+  };
+  try {
+    const limit = Date.now() + 150000;
+    while (!/Ready in|✓ Ready|Local:/.test(log)) {
+      assert.equal(child.exitCode, null, log);
+      assert(Date.now() < limit, "Next did not start");
+      await delay(200);
+    }
+    return { stop, siteUrl: url };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
+export async function renderMatrix(root, profile, studio) {
+  const ports = {
+    "prosper-weblab-test": 4760,
+    "agera-weblab-test": 4762,
+    "cardinal-weblab-test": 4764,
+  };
+  const host = studio
+    ? await startStudio(root, profile, ports[basename(root)])
+    : await startSite(root, profile);
+  const url = host.siteUrl;
+  let browser, control;
+  async function close() {
+    try {
+      control?.close();
+      await browser?.close();
+    } finally {
+      host.stop();
+    }
+  }
+  try {
+    if (studio) control = await connectEditor(host.editorUrl);
+    browser = await chromium.launch({
+      executablePath:
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      channel: "chrome",
+      headless: true,
+    });
+    const context = await browser.newContext({
+      reducedMotion: "reduce",
+      viewport: { width: 1440, height: 950 },
+    });
+    await context.route("**/*", (route) => {
+      const u = new URL(route.request().url());
+      return media.test(u.href) ||
+        (u.protocol.startsWith("http") &&
+          u.origin !== url &&
+          u.origin !== host.editorUrl)
+        ? route.abort()
+        : route.continue();
+    });
+    let page, cdp;
+    const shell = studio ? await context.newPage() : null;
+    shell?.setDefaultNavigationTimeout(360000);
+    async function freshSite(route) {
+      await page?.close();
+      page = await context.newPage();
+      page.setDefaultTimeout(90000);
+      page.setDefaultNavigationTimeout(360000);
+      cdp = await context.newCDPSession(page);
+      await cdp.send("DOM.enable");
+      await cdp.send("CSS.enable");
+      await page.goto(url + route, { waitUntil: "domcontentloaded" });
+    }
+    async function state(path, hover) {
+      if (!hover) return;
+      const { root: document } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", {
+        nodeId: document.nodeId,
+        selector: path,
+      });
+      if (nodeId)
+        await cdp.send("CSS.forcePseudoState", {
+          nodeId,
+          forcedPseudoClasses: ["hover"],
+        });
+    }
+    function snapshot(el, args) {
+      const { fields, apply } = args;
+      if (fields.text)
+        return { text: apply ? fields.text[1] : el.textContent.trim() };
+      if (fields.src)
+        return { src: apply ? fields.src[1] : el.getAttribute("src") };
+      const original = el.getAttribute("style");
+      try {
+        if (apply) {
+          el.style.setProperty("transition", "none", "important");
+          el.style.setProperty("animation", "none", "important");
+          for (const [prop, value] of Object.entries(fields))
+            el.style.setProperty(prop, value, "important");
+        }
+        const css = getComputedStyle(el);
+        return Object.fromEntries(
+          Object.keys(fields).map((prop) => [prop, css.getPropertyValue(prop)])
+        );
+      } finally {
+        if (apply) {
+          if (original === null) el.removeAttribute("style");
+          else el.setAttribute("style", original);
+        }
+      }
+    }
+    return {
+      close,
+      control,
+      async before({
+        component,
+        element,
+        opening,
+        fields,
+        breakpoint,
+        state: interaction,
+      }) {
+        const route = component === "sections/where-we-are" ? "/about" : "/";
+        await freshSite(route);
+        await page.setViewportSize({ width: 1440, height: 950 });
+        const located = await page.waitForFunction(
+          ({ tagName, classes, opening, fields, component }) => {
+            const cssModule = /className=\{styles\.(\w+)\}/.exec(opening)?.[1];
+            const attr = /\b(?:src|aria-label|id)="([^"]+)"/.exec(opening);
+            const location =
+              {
+                "site/site-footer": "footer nav ",
+                "layout/site-footer": "footer ",
+                "site/site-header": "header ",
+                "layout/navbar": "nav ",
+                "sections/scroll-hero": ".section_scroll-hero ",
+              }[component] ?? "";
+            const candidates =
+              component === "sections/scroll-hero" && tagName === "header"
+                ? document.querySelectorAll("header.section_scroll-hero")
+                : document.querySelectorAll(location + tagName);
+            const match = [...candidates].find(
+              (el) =>
+                (!cssModule ||
+                  [...el.classList].some((c) =>
+                    c.endsWith("__" + cssModule)
+                  )) &&
+                classes.every((c) => el.classList.contains(c)) &&
+                (!attr ||
+                  [
+                    el.getAttribute("src"),
+                    el.getAttribute("aria-label"),
+                    el.id,
+                  ].includes(attr[1])) &&
+                (!fields.text ||
+                  !fields.text[0] ||
+                  el.textContent.trim() === fields.text[0])
+            );
+            if (!match) return null;
+            const tag = match.localName;
+            const chosen = [tag];
+            if (match.id) chosen.unshift("#" + CSS.escape(match.id));
+            if (match.localName === "img") {
+              const sources = fields.src ?? [match.getAttribute("src")];
+              if (sources.every(Boolean))
+                chosen.unshift(
+                  sources
+                    .map((src) => "img[src=" + CSS.escape(src) + "]")
+                    .join(",")
+                );
+            }
+            for (const prefix of [
+              "",
+              location,
+              "main ",
+              "footer ",
+              "header ",
+            ]) {
+              for (const candidate of chosen) {
+                const selector = prefix + candidate;
+                const hits = document.querySelectorAll(selector);
+                if (hits.length === 1 && hits[0] === match) return selector;
+              }
+            }
+            const parts = [];
+            for (let n = match; n && n !== document.body; n = n.parentElement) {
+              if (n !== match) {
+                const anchor = n.id ? "#" + CSS.escape(n.id) : n.localName;
+                if (document.querySelectorAll(anchor).length === 1)
+                  return anchor + ">" + parts.join(">");
+              }
+              const siblings = [...n.parentElement.children].filter(
+                (v) => v.tagName === n.tagName
+              );
+              parts.unshift(
+                n.localName + ":nth-of-type(" + (siblings.indexOf(n) + 1) + ")"
+              );
+            }
+            return "body>" + parts.join(">");
+          },
+          { ...element, opening, fields, component }
+        );
+        const path = await located.jsonValue();
+        await located.dispose();
+        assert(path, "Target is absent from " + route);
+        const target = page.locator(path);
+        let canvas;
+        if (shell) {
+          // A route change between cases is allowed. Once saved, this frame must update itself.
+          if (shell.url() !== host.editorUrl + route)
+            await shell.goto(host.editorUrl + route, {
+              waitUntil: "domcontentloaded",
+            });
+          canvas = shell.frameLocator("iframe").first().locator(path);
+          await canvas.waitFor({ state: "attached", timeout: 120000 });
+        }
+        const expected = [];
+        const priority = await target.evaluate(
+          unlayeredProperties,
+          Object.keys(fields)
+        );
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 950 });
+          await state(path, interaction === "hover");
+          expected.push(
+            await target.evaluate(snapshot, {
+              fields,
+              apply: width >= (breakpoint?.width ?? 0),
+            })
+          );
+        }
+        async function verifyCanvas() {
+          if (!canvas) return "Not run";
+          if (interaction === "hover") {
+            const session = await context.newCDPSession(shell);
+            try {
+              await session.send("DOM.enable");
+              await session.send("CSS.enable");
+              const doc = await session.send("DOM.getDocument", {
+                depth: -1,
+                pierce: true,
+              });
+              const iframe = await session.send("DOM.querySelector", {
+                nodeId: doc.root.nodeId,
+                selector: "iframe",
+              });
+              const frame = await session.send("DOM.describeNode", {
+                nodeId: iframe.nodeId,
+                depth: 1,
+                pierce: true,
+              });
+              const hit = await session.send("DOM.querySelector", {
+                nodeId: frame.node.contentDocument.nodeId,
+                selector: path,
+              });
+              await session.send("CSS.forcePseudoState", {
+                nodeId: hit.nodeId,
+                forcedPseudoClasses: ["hover"],
+              });
+              return await observe();
+            } finally {
+              await session.detach();
+            }
+          }
+          return observe();
+          async function observe() {
+            const started = Date.now();
+            const wanted = expected[0];
+            const limit = started + 9000;
+            let actual;
+            do {
+              actual = await canvas
+                .evaluate(snapshot, { fields, apply: false }, { timeout: 2000 })
+                .catch((error) => ({
+                  observationError: error.message.split("\n")[0],
+                }));
+              if (
+                actual &&
+                Object.keys(wanted).every((key) => actual[key] === wanted[key])
+              )
+                return "PASS (" + (Date.now() - started) + " ms)";
+              await delay(120);
+            } while (Date.now() < limit);
+            return (
+              "FAIL: stale after nine seconds (" + JSON.stringify(actual) + ")"
+            );
+          }
+        }
+        async function verify() {
+          await page.reload({ waitUntil: "domcontentloaded" });
+          const failures = [];
+          for (const [i, width] of widths.entries()) {
+            await page.setViewportSize({ width, height: 950 });
+            await state(path, interaction === "hover");
+            await target.waitFor({ state: "attached", timeout: 20000 });
+            const actual = await target.evaluate(snapshot, {
+              fields,
+              apply: false,
+            });
+            for (const [prop, want] of Object.entries(expected[i]))
+              if (actual[prop] !== want)
+                failures.push(
+                  width +
+                    " " +
+                    prop +
+                    " = " +
+                    actual[prop] +
+                    " (wanted " +
+                    want +
+                    ")"
+                );
+          }
+          return failures.length
+            ? "FAIL: " + failures.join(", ")
+            : "PASS (1440/991/767/390)";
+        }
+        return {
+          verify,
+          verifyCanvas,
+          priority,
+          classes: await target.evaluate((n) => Array.from(n.classList)),
+        };
+      },
+    };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}

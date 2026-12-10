@@ -61,21 +61,38 @@ workspaces' dependencies and run `bun install --no-save` inside
 desktop package to check the bundle, generated Next.js types, and ZIP fixtures
 without opening Studio.
 
+### Repeat the real-site editing matrix
+
+Run from `apps/desktop-local/apps/desktop` after `bun run build:studio`. Each argument is a disposable local clone named `prosper-weblab-test`, `agera-weblab-test` or `cardinal-weblab-test`, on branch `weblab-test`, with no remote, a clean `src/` and dependencies installed. The matrix uses local typed content. Leave environment files out of the clones.
+
+```sh
+bun scripts/studio/edit-matrix.mjs --studio /absolute/path/to/prosper-weblab-test
+bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4778
+```
+
+The first command exercises Studio’s local edit and Undo protocol against the packaged app, checks the exact source diff and restoration, observes the desktop canvas without manually reloading after Save, and compares an independent site tab at 1440, 991, 767 and 390 px. Pass `--case=heading` to repeat one case. `--render` runs the source writer and independent site without the editor. Without either flag it only checks source edits and Undo. A CSS Module case needs rendered classes from a browser.
+
+The second command drives selection, the inspector, pending Undo and Redo, Save and saved Undo through the editor controls. It uses the installed Google Chrome in headless mode and the packaged Electron runtime with an isolated home folder. The sites and editor use loopback ports. Both scripts block external browser requests, video and audio. They print their results to standard output and exit nonzero on failures. A data-driven text binding keeps its source expression and produces an explicit refusal.
+
 ### Style and class writes
 
-Studio's write protocol supports a single style change at a breakpoint and
-state. The default target is the attached CSS class or combo. **Only this
+Studio can save several style changes together across elements, breakpoints and states. The default target is the attached CSS class or combo. **Only this
 one** writes a Tailwind utility to the selected static JSX element. Sites
 created by Studio use desktop as base and 991, 767 and 479 px maximum-width
 breakpoints. Opened and cloned projects use mobile-first as the compatibility
 default. Site settings shows the direction. Tailwind's max variant uses
 the next integer threshold because its comparison is strict. Current
 targets `aria-current="page"` and retains Webflow Current rules when present.
+For elements with a statically identifiable CSS Module class, Studio preserves the imported member and appends the utility. When the selected element already matches an unlayered declaration for that property, a one-off utility carries Tailwind’s important modifier.
+
+For mobile-first sites, an exact named Tailwind breakpoint in the project theme is used when available. Choose **Site colours** in the colour picker to bind a CSS variable. An exact project colour also binds when entered by value. **Detach** keeps a literal value.
+
+Click a section that comes from a page-wide component to select it. Double-click its text to select the element inside. The inspector still identifies shared components and the pages they affect. After a save or Undo the canvas compares the changed class tokens with the locally served page.
+
 Site settings → **Save through agent** continues to control
 legacy saves. Direct class operations require direct saving to be enabled.
 
-When the declaration loses or the effect is unknown, Save writes the change
-and shows **May be overridden here**, naming the competing rule when available.
+When Studio finds a competing declaration that wins, Save writes the change and shows **May be overridden here**. An unavailable stylesheet match is inconclusive.
 For compiled Next stylesheets, Studio checks whether the authored selector
 matches a unique set of rules in the frame's CSSOM. When it cannot prove the
 match, the effect is unknown. After a predicted win, the overlay also checks
