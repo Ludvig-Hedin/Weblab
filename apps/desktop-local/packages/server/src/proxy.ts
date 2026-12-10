@@ -299,7 +299,8 @@ export function createProxyServer(deps: ProxyDeps): http.Server {
 function handleHttp(
   req: http.IncomingMessage,
   res: http.ServerResponse,
-  deps: ProxyDeps
+  deps: ProxyDeps,
+  retryFrame = false
 ): void {
   // Host gate first, ahead of even the editor's own assets: under DNS
   // rebinding the attacker's Origin and Host *match*, so this — not the
@@ -357,6 +358,7 @@ function handleHttp(
 
   const proxyReq = http.request(
     {
+      agent: retryFrame ? false : undefined,
       headers,
       host: deps.targetHost,
       method: req.method,
@@ -448,14 +450,31 @@ function handleHttp(
     }
   );
 
-  proxyReq.on("error", (err) => {
+  proxyReq.on("error", (err: NodeJS.ErrnoException) => {
+    if (
+      !(retryFrame || res.headersSent || res.destroyed) &&
+      resolved === "frame" &&
+      req.method === "GET" &&
+      !req.headers["content-length"] &&
+      !req.headers["transfer-encoding"] &&
+      err.code === "ECONNRESET"
+    ) {
+      // A dev server may close a connection while the canvas loads. Retry
+      // this bodyless document read once using a new local connection.
+      handleHttp(req, res, deps, true);
+      return;
+    }
     res.writeHead(502, { "content-type": "text/plain" });
     res.end(
       `Weblab could not reach your site's dev server at ${deps.targetHost}:${deps.targetPort}\n${err.message}`
     );
   });
 
-  req.pipe(proxyReq);
+  if (retryFrame) {
+    proxyReq.end();
+  } else {
+    req.pipe(proxyReq);
+  }
 }
 
 function injectOverlay(body: string, config: AirshipWindowConfig): string {
