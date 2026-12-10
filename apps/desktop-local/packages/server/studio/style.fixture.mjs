@@ -641,3 +641,28 @@ test(
     assert.equal(locateStudioElement(root, files, view), null);
   })
 );
+
+test(
+  "an unmapped conditional button is located under its imported CSS Module parent",
+  fixture(({ root, write }) => {
+    const view = {
+      classes: ["btn", "btn--solid"],
+      selector: "header > div.site-header-module__hM9mMW__right > button.btn",
+      tagName: "button",
+    };
+    const source =
+      'import styles from "./site-header.module.css";\nexport function Header({href}) { return <div className={styles.right}>{href ? <a className="btn btn--solid" /> : <button className="btn btn--solid" />}</div>; }';
+    write(page, source);
+    write(
+      "app/other.tsx",
+      source.replace("site-header.module.css", "unrelated.module.css")
+    );
+    const files = [page, "app/other.tsx"];
+    assert.deepEqual(locateStudioElement(root, files, view), {
+      file: page,
+      line: 2,
+    });
+    write("app/other.tsx", source);
+    assert.equal(locateStudioElement(root, files, view), null);
+  })
+);
