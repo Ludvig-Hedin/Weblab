@@ -98,6 +98,7 @@ import { clickAction } from "./inspector/sections/click-action";
 import { applyPreview, clearPreview } from "./inspector/style-model";
 import {
   isEditableText,
+  studioTextLayer,
   textEditTarget,
   textTargetIn,
 } from "./inspector/text-edit";
@@ -146,6 +147,7 @@ import {
   changedClasses,
   type PagePrint,
   pagePrint,
+  refreshSavedStyles,
   serverMissed,
   sharedShapes,
   syncFrame,
@@ -4786,10 +4788,7 @@ export class AirshipApp {
     }
     // A heading often renders an unstyled span per line or word. The heading
     // owns the typography and the source location for that click.
-    const element =
-      this.studioFrame && hit.node.matches("span:not([class]):not([style])")
-        ? (hit.node.closest("h1,h2,h3,h4,h5,h6") ?? hit.node)
-        : hit.node;
+    const element = this.studioFrame ? studioTextLayer(hit.node) : hit.node;
     if (this.components.onDoubleClick(element, at)) {
       return;
     }
@@ -7300,6 +7299,14 @@ export class AirshipApp {
     }
   }
 
+  private refreshFrameStyles(revision: string): void {
+    for (const frame of this.stage.loadedFrames?.() ?? []) {
+      if (frame.contentDocument) {
+        refreshSavedStyles(frame.contentDocument, revision);
+      }
+    }
+  }
+
   private reconcileSavedUndo(jobId: string): void {
     const saved = this.studioSaveFiles.get(jobId);
     for (const update of saved?.updates ?? []) {
@@ -7308,6 +7315,7 @@ export class AirshipApp {
         applySavedClasses(node, update.after, update.before);
       }
     }
+    this.refreshFrameStyles(`undo-${jobId}`);
     this.wakeIfUnchanged(saved?.files ?? []);
     this.syncStudioCanvas(saved?.classes);
     this.studioSaveFiles.delete(jobId);
@@ -7328,7 +7336,7 @@ export class AirshipApp {
     return true;
   }
 
-  private onDone(bundle: JobDiffBundle): void {
+  private trackStudioSave(bundle: JobDiffBundle): void {
     if (
       this.studioFrame &&
       bundle.status === "done" &&
@@ -7337,6 +7345,12 @@ export class AirshipApp {
     ) {
       this.studioSaves.push(bundle.jobId);
       const files = bundle.diffs.map(({ file }) => file);
+      if (
+        bundle.studioClassUpdates?.length ||
+        files.some((path) => path.endsWith(".css"))
+      ) {
+        this.refreshFrameStyles(bundle.jobId);
+      }
       const entries = this.changeSet.entries();
       const updates = (bundle.studioClassUpdates ?? []).flatMap(
         ({ id, before, after }) => {
@@ -7355,8 +7369,17 @@ export class AirshipApp {
         files,
         updates,
       });
+      // A direct save from another editor shares this daemon. An idle canvas
+      // follows the saved source without clearing local pending edits.
+      if (!(this.applyingVisual || this.hasPendingEdits())) {
+        this.syncStudioCanvas(this.studioSaveFiles.get(bundle.jobId)?.classes);
+      }
       this.wakeIfUnchanged(files);
     }
+  }
+
+  private onDone(bundle: JobDiffBundle): void {
+    this.trackStudioSave(bundle);
     const check = this.studioSaveCheck;
     this.studioSaveCheck = undefined;
     this.awaiting = false;

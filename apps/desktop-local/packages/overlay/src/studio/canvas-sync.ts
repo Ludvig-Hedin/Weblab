@@ -138,6 +138,28 @@ export function sameShape(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
+ * A carousel may add client-only siblings after hydration. During a class
+ * save, matching tagged elements still prove the changed tokens are present.
+ * Empty evidence must fall back to the full outline.
+ */
+export function matchesSavedShape(
+  actual: string[],
+  expected: string[],
+  tracked?: ReadonlySet<string>
+): boolean {
+  if (sameShape(actual, expected)) {
+    return true;
+  }
+  if (!tracked?.size) {
+    return false;
+  }
+  const marked = (lines: string[]) =>
+    lines.filter((line) => line.includes(" "));
+  const wanted = marked(expected);
+  return wanted.length > 0 && sameShape(marked(actual), wanted);
+}
+
+/**
  * Resolve once nothing under `body` has changed for `QUIET_MS`. Timed on the
  * editor's own clock: a timer started on the frame's window from here may
  * never fire.
@@ -258,7 +280,7 @@ export async function syncFrame(
   if (!want || signal.aborted) {
     return "skipped";
   }
-  if (sameShape(pageShape(doc.body, tracked), want)) {
+  if (matchesSavedShape(pageShape(doc.body, tracked), want, tracked)) {
     return startedRefresh ? "refreshed" : "in-sync";
   }
   if (!startedRefresh && router?.refresh) {
@@ -267,7 +289,7 @@ export async function syncFrame(
     if (signal.aborted) {
       return "skipped";
     }
-    if (sameShape(pageShape(doc.body, tracked), want)) {
+    if (matchesSavedShape(pageShape(doc.body, tracked), want, tracked)) {
       return "refreshed";
     }
   }
@@ -275,7 +297,10 @@ export async function syncFrame(
   for (const node of leftovers) {
     node.remove();
   }
-  if (leftovers.length && sameShape(pageShape(doc.body, tracked), want)) {
+  if (
+    leftovers.length &&
+    matchesSavedShape(pageShape(doc.body, tracked), want, tracked)
+  ) {
     return "previews-cleared";
   }
   if (signal.aborted) {
@@ -346,6 +371,30 @@ export async function serverMissed(
   return Boolean(
     now && now.href === earlier.href && now.print === earlier.print
   );
+}
+
+/**
+ * A saved Tailwind class can arrive before Next updates the frame's CSS.
+ * Revalidate the actual local stylesheets in place, preserving their cascade
+ * order. React keeps the same link nodes and the browser shares the response
+ * across frames. Project assets and third-party styles are left alone.
+ */
+export function refreshSavedStyles(doc: Document, revision: string): void {
+  for (const link of doc.querySelectorAll<HTMLLinkElement>(
+    'link[rel~="stylesheet"][href]'
+  )) {
+    const url = new URL(link.href, doc.baseURI);
+    if (
+      url.origin !== doc.location.origin ||
+      !url.pathname.startsWith("/_next/static/") ||
+      !url.pathname.endsWith(".css") ||
+      url.searchParams.get("__weblab_css") === revision
+    ) {
+      continue;
+    }
+    url.searchParams.set("__weblab_css", revision);
+    link.href = url.href;
+  }
 }
 
 /** Apply only the writer's confirmed class delta to the very node that requested it.

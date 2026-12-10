@@ -23,3 +23,10 @@ instrument({
     // stacks are captured. Element source is resolved lazily on pick, not here.
   },
 });
+
+// React hydrates the site's head by position. Leaving our parser-blocking
+// script in front of the site's scripts pairs them with the wrong source.
+const bootstrap = document.currentScript;
+if (bootstrap?.getAttribute("src") === "/__airship/hook.js") {
+  bootstrap.remove();
+}

@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import {
   applySavedClasses,
   changedClasses,
+  matchesSavedShape,
   PREVIEW_MARK,
   pageShape,
+  refreshSavedStyles,
   sameShape,
   serverMissed,
   sharedShapes,
@@ -17,6 +19,34 @@ const body = (html: string): HTMLElement => {
 };
 
 describe("pageShape", () => {
+  it("revalidates only Next's own CSS without changing link order or losing query parameters", () => {
+    const local = document.createElement("link");
+    const external = document.createElement("link");
+    local.rel = "stylesheet";
+    external.rel = "stylesheet";
+    local.href = "/_next/static/chunks/site.css?v=1";
+    external.href = "https://example.test/fonts.css";
+    document.head.append(local, external);
+    try {
+      refreshSavedStyles(document, "save-1");
+      expect(local.href).toContain("v=1&__weblab_css=save-1");
+      expect(local.nextElementSibling).toBe(external);
+      expect(external.href).toBe("https://example.test/fonts.css");
+    } finally {
+      local.remove();
+      external.remove();
+    }
+  });
+  it("keeps a correctly updated frame with extra client-only siblings", () => {
+    const tokens = new Set(["lg:new"]);
+    const expected = ["0:h1 lg:new", "0:footer"];
+    expect(matchesSavedShape([...expected, "0:aside"], expected, tokens)).toBe(
+      true
+    );
+    expect(
+      matchesSavedShape(["0:h1", "0:footer", "0:aside"], expected, tokens)
+    ).toBe(false);
+  });
   it("uses the saved class delta immediately and undoes it without removing runtime classes", () => {
     const node = document.createElement("h1");
     document.body.append(node);
