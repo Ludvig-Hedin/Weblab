@@ -37,6 +37,25 @@ describe("saved class colour evidence", () => {
     expect(await check?.()).toBe("changed");
   });
 
+  it("checks a late stylesheet load and stops listening after Undo", async () => {
+    vi.useFakeTimers();
+    const { title, sheet, change } = fixture();
+    const observe = savedClassColor(title, change);
+    if (!observe) {
+      throw new Error("missing colour check");
+    }
+    const lifecycle = new AbortController();
+    const cancelled = observe(false, lifecycle.signal);
+    lifecycle.abort();
+    expect(await cancelled).toBeUndefined();
+    const result = observe();
+    await vi.advanceTimersByTimeAsync(15_000);
+    sheet.textContent = ".hero { color: #c2410c; } h1.hero { color: black; }";
+    sheet.dispatchEvent(new Event("load"));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await result).toBe("unchanged");
+  });
+
   it("refuses existing rules and ambiguous selections", () => {
     const { title, sheet, change } = fixture();
     sheet.textContent = ".hero { color: #c2410c; }";

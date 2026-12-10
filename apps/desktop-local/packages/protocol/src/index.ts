@@ -962,7 +962,12 @@ export interface JobDiffBundle extends JobHistorySummary {
   followUps?: string[];
   prompt: string;
   /** Actual class lists from a completed direct write, keyed by selection receipt. */
-  studioClassUpdates?: { id: string; before: string[]; after: string[] }[];
+  studioClassUpdates?: {
+    id: string;
+    before: string[];
+    after: string[];
+    imageSrc?: string;
+  }[];
   studioEffect?: StudioEffect;
   studioUnsafe?: StudioUnsafeSite[];
   styleWarning?: string;

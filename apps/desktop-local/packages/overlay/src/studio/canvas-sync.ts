@@ -193,6 +193,7 @@ export function settled(doc: Document, signal: AbortSignal): Promise<void> {
 interface SavedClasses {
   after: string[];
   before: string[];
+  imageSrc?: string;
 }
 async function serverBody(view: Window): Promise<HTMLElement | null> {
   try {
@@ -274,6 +275,24 @@ export function sharedShapes(
   return async (view) => {
     const key = view.location.href;
     const doc = view.document;
+    // A literal asset and its complete pre-save classes identify the edited
+    // image while the dev server is still compiling its next HTML response.
+    for (const { before, after, imageSrc } of updates) {
+      if (!(imageSrc && before.length)) {
+        continue;
+      }
+      const matches = doc.querySelectorAll(
+        `img[src="${CSS.escape(imageSrc)}"]`
+      );
+      const [image] = matches;
+      if (
+        matches.length === 1 &&
+        image &&
+        before.every((token) => image.classList.contains(token))
+      ) {
+        applySavedClasses(image, before, after);
+      }
+    }
     let pending = seen.get(key);
     if (!pending) {
       pending = serverBody(view);

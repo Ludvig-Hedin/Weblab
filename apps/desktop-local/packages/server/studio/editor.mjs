@@ -15,6 +15,7 @@ import {
 import {
   displayEffect,
   elementTarget,
+  literalImageSrc,
   planClass,
   planDisplay,
   rebasedLine,
@@ -270,6 +271,10 @@ function prepareTarget(root, preview, target, direction, files, classesBy) {
     files.set(step.file, { after: step.after, before: step.before });
     steps.push(step);
   }
+  const last = steps.findLast((step) => step.classes);
+  if (last && element.tagName === "img") {
+    last.imageSrc = literalImageSrc(current, { ...element, line });
+  }
   return steps;
 }
 
@@ -312,6 +317,7 @@ function prepare(root, previews, targets, direction, ops = []) {
       const id = target.source?.studioPreview;
       if (id && step.classes) {
         classUpdates.set(id, {
+          ...(step.imageSrc && { imageSrc: step.imageSrc }),
           after: step.classes,
           before: target.element.classes,
           id,

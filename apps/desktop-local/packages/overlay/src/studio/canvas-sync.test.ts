@@ -170,6 +170,27 @@ function frameWith(canvasHtml: string, serverHtml: string) {
 }
 
 describe("syncFrame", () => {
+  it("uses a saved static image identity while the server is rendering", async () => {
+    const { doc, iframe, view } = frameWith(
+      '<header><span class="logo"></span></header><footer><img class="logo" src="/wordmark.svg"></footer>',
+      ""
+    );
+    let respond!: (res: Response) => void;
+    view.fetch = () =>
+      new Promise((resolve) => {
+        respond = resolve;
+      });
+    const read = sharedShapes(new Set(["wide"]), [
+      { after: ["wide"], before: ["logo"], imageSrc: "/wordmark.svg" },
+    ]);
+    const result = read(view);
+    expect(doc.querySelector("img")?.className).toBe("wide");
+    expect(doc.querySelector("span")?.className).toBe("logo");
+    respond(new Response(doc.body.innerHTML));
+    await result;
+    iframe.remove();
+  });
+
   it("does nothing when the canvas already matches", async () => {
     const { iframe } = frameWith(
       "<main><p></p></main>",

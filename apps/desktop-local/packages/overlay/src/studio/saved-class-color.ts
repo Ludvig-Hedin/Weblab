@@ -57,6 +57,22 @@ function hasColor(
   });
 }
 
+function confirmedTarget(
+  doc: Document,
+  target: string,
+  selectors: ReadonlySet<string>,
+  desired: string
+) {
+  const matches = doc.querySelectorAll<HTMLElement>(target);
+  const [current] = matches;
+  return matches.length === 1 &&
+    current &&
+    !current.style.color &&
+    hasColor(doc, selectors, desired)
+    ? current
+    : undefined;
+}
+
 /** Check a literal class colour even when the complete site exceeds the
  * cascade analyser's size limit. Only a newly delivered declaration proves
  * that this copy of the page has received the save. */
@@ -85,35 +101,87 @@ export function savedClassColor(node: Element, change: StyleChange) {
   }
   const { href } = view.location;
   const width = view.innerWidth;
-  return async () => {
-    const until = performance.now() + 9000;
-    let previous = "";
-    while (performance.now() < until) {
-      if (view.location.href !== href || view.innerWidth !== width) {
-        return;
+  const frame = view.frameElement as HTMLIFrameElement | null;
+  return (_predicted?: boolean, signal?: AbortSignal) =>
+    new Promise<"changed" | "unchanged" | undefined>((resolve) => {
+      let observed: Document | undefined;
+      let previous = "";
+      let timer: ReturnType<typeof setTimeout>;
+      const observer = new MutationObserver(schedule);
+      // A save can outlive the original document during hot reload. Listen
+      // for CSS delivery on its replacement as well as late-loading links.
+      const expiry = setTimeout(finish, 120_000);
+      function finish(result?: "changed" | "unchanged") {
+        clearTimeout(expiry);
+        clearTimeout(timer);
+        observer.disconnect();
+        observed?.removeEventListener("load", schedule, true);
+        frame?.removeEventListener("load", inspect);
+        signal?.removeEventListener("abort", cancel);
+        resolve(result);
       }
-      const matches = view.document.querySelectorAll(target);
-      const [current] = matches;
-      if (
-        matches.length === 1 &&
-        current &&
-        !(current as HTMLElement).style?.color &&
-        !current.getAnimations().some((a) => a.playState === "running") &&
-        hasColor(view.document, selectors, desired)
-      ) {
-        const actual = view.getComputedStyle(current).color;
-        if (actual === desired) {
-          return "changed" as const;
+      function cancel() {
+        finish();
+      }
+      function schedule() {
+        clearTimeout(timer);
+        timer = setTimeout(inspect, 100);
+      }
+      function observeDocument(doc: Document) {
+        if (observed === doc) {
+          return;
         }
-        if (actual && actual === previous) {
-          return "unchanged" as const;
-        }
-        previous = actual;
-      } else {
+        observed?.removeEventListener("load", schedule, true);
+        observer.disconnect();
+        observed = doc;
         previous = "";
+        observed.addEventListener("load", schedule, true);
+        if (doc.head) {
+          observer.observe(doc.head, {
+            attributes: true,
+            characterData: true,
+            childList: true,
+            subtree: true,
+          });
+        }
       }
-      // biome-ignore lint/performance/noAwaitInLoops: Wait for the saved stylesheet, then confirm a stable value.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  };
+      function inspect() {
+        const win = frame ? frame.contentWindow : view;
+        if (
+          !win ||
+          signal?.aborted ||
+          win.location.href !== href ||
+          win.innerWidth !== width
+        ) {
+          finish();
+          return;
+        }
+        const doc = win.document;
+        observeDocument(doc);
+        const current = confirmedTarget(doc, target, selectors, desired);
+        if (!current) {
+          previous = "";
+          return;
+        }
+        if (current.getAnimations().some((a) => a.playState === "running")) {
+          previous = "";
+          schedule();
+          return;
+        }
+        confirm(win.getComputedStyle(current).color);
+      }
+      function confirm(actual: string) {
+        if (actual === desired) {
+          finish("changed");
+        } else if (actual && actual === previous) {
+          finish("unchanged");
+        } else {
+          previous = actual;
+          schedule();
+        }
+      }
+      frame?.addEventListener("load", inspect);
+      signal?.addEventListener("abort", cancel, { once: true });
+      inspect();
+    });
 }

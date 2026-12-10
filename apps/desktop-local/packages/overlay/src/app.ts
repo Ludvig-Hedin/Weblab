@@ -1009,8 +1009,10 @@ export class AirshipApp {
   private componentsBody: HTMLElement | null = null;
   private studioContext?: StudioContextEngine;
   private studioSelection?: ReturnType<typeof observeStudioSelection>;
+  private colorCheckLifecycle?: AbortController;
   private studioSaveCheck?: (
-    predicted: boolean
+    predicted: boolean,
+    signal?: AbortSignal
   ) => Promise<"changed" | "unchanged" | undefined> | undefined;
   private selected: Selection | null = null;
   private images: ImageInput[] = [];
@@ -1930,6 +1932,7 @@ export class AirshipApp {
     this.inlineContent.dispose();
     this.studio = false;
     this.studioSelection?.stop();
+    this.colorCheckLifecycle?.abort();
     window.clearTimeout(this.canvasRecheck);
     this.canvasSync?.abort();
     for (const off of this.disposers.splice(0)) {
@@ -5649,6 +5652,7 @@ export class AirshipApp {
 
     const target = request.visualChanges?.[0];
     const picked = this.selected;
+    this.colorCheckLifecycle?.abort();
     this.studioSaveCheck = undefined;
     // Studio: remember what this save carries, so edits made while it runs
     // survive the clear that follows it.
@@ -7338,6 +7342,7 @@ export class AirshipApp {
   }
 
   private reconcileSavedUndo(jobId: string): void {
+    this.colorCheckLifecycle?.abort();
     const saved = this.studioSaveFiles.get(jobId);
     const observed =
       this.observedStudioSave?.id === jobId
@@ -7394,6 +7399,7 @@ export class AirshipApp {
       bundle.diffs.length &&
       bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
     ) {
+      this.colorCheckLifecycle?.abort();
       const files = bundle.diffs.map(({ file }) => file);
       if (
         bundle.studioClassUpdates?.length ||
@@ -7407,11 +7413,13 @@ export class AirshipApp {
         this.observedStudioSave = {
           classes,
           id: bundle.jobId,
-          reverse: bundle.studioClassUpdates?.map(({ id, before, after }) => ({
-            after: before,
-            before: after,
-            id,
-          })),
+          reverse: bundle.studioClassUpdates?.map(
+            ({ before, after, ...identity }) => ({
+              after: before,
+              before: after,
+              ...identity,
+            })
+          ),
         };
         this.syncStudioCanvas(classes, true, bundle.studioClassUpdates);
         return;
@@ -7485,7 +7493,11 @@ export class AirshipApp {
           !bundle.styleWarning &&
           bundle.diffs.some(({ file }) => file.endsWith(".css"))
         ) {
-          check?.(bundle.studioEffect === "applies")
+          this.colorCheckLifecycle = new AbortController();
+          check?.(
+            bundle.studioEffect === "applies",
+            this.colorCheckLifecycle.signal
+          )
             ?.then((result) => {
               if (result === "unchanged") {
                 toast(

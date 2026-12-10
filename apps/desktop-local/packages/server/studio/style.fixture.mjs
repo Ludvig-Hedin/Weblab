@@ -536,6 +536,37 @@ test(
 );
 
 test(
+  "image class receipts include the literal saved asset",
+  fixture(async ({ write, saveEdits }) => {
+    write(
+      page,
+      'export default () => <img src="/wordmark.svg" className="h-4" />;'
+    );
+    const id = randomUUID();
+    const result = await saveEdits(
+      ["h-4"],
+      [
+        {
+          changes: [change("height", "29px")],
+          source: { file: page, line: 1, studioPreview: id },
+          studioMode: "only-this-one",
+        },
+      ],
+      "min",
+      "img"
+    );
+    assert.deepEqual(result.studioClassUpdates, [
+      {
+        after: ["[height:29px]"],
+        before: ["h-4"],
+        id,
+        imageSrc: "/wordmark.svg",
+      },
+    ]);
+  })
+);
+
+test(
   "CSS Module one-offs preserve the imported class and replace earlier literal utilities",
   fixture(async ({ read, write, saveEdits, undoResult }) => {
     const before =

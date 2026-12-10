@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update an unambiguous image in the canvas from its saved asset URL and class changes while the local site recompiles. Check shared colours when the saved stylesheet reaches the frame, including after a frame reload. Undo cancels the pending warning.
+
 - Match saved classes against local server HTML when the canvas has the same unique element. Resolve an unmapped conditional control from its CSS Module parent. Use the image URL and its position to distinguish the footer wordmark from elements sharing its layout classes. The [real-site verification report](scripts/studio/edit-matrix-results.md) records timing, conflict-warning coverage and content limits.
 
 - Select a section on a component-driven page with one click and its heading with one double-click. The shared-component notice remains visible.

@@ -200,6 +200,23 @@ export function literalClasses(source, { line, tagName, classes }) {
     : [];
 }
 
+// Carry a static image identity only when JSX cannot override the src.
+export function literalImageSrc(source, target) {
+  const opening = openingElement(
+    source,
+    target.line,
+    target.tagName,
+    target.classes
+  );
+  if (opening.attributes.some((a) => a.type === "JSXSpreadAttribute")) {
+    return;
+  }
+  const attrs = opening.attributes.filter((a) => a.name?.name === "src");
+  if (attrs.length === 1 && attrs[0].value?.type === "StringLiteral") {
+    return attrs[0].value.value;
+  }
+}
+
 // A typed delay or mask variable can coexist with a class edit. Inline CSS
 // declarations, computed keys and unknown spreads still require a human.
 function objectContainsOnly(expression, accepts) {
