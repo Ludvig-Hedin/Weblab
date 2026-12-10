@@ -13,11 +13,10 @@ function untouchedDeclarations(css, scope, properties) {
   const values = [];
   postcss.parse(css).walkDecls((declaration) => {
     let parent = declaration.parent;
-    if (
-      parent.selector === "." + scope &&
-      properties.includes(declaration.prop)
-    )
-      return;
+    // Nested @media rules inherit their enclosing selector.
+    let rule = parent;
+    while (rule?.type === "atrule") rule = rule.parent;
+    if (rule?.selector === "." + scope && properties.includes(declaration.prop)) return;
     const context = [];
     while (parent && parent.type !== "root") {
       context.unshift(
