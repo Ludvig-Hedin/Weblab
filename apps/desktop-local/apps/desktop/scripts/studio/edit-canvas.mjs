@@ -1,10 +1,9 @@
 // Drive the packaged desktop app's local editor and check its upstream page independently.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { startStudio } from "./matrix-studio.mjs";
+import { gitReader, startStudio } from "./matrix-studio.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
@@ -34,8 +33,8 @@ const sites = {
 const root = realpathSync(process.argv[2]);
 const site = basename(root).replace(/-weblab-test$/, "");
 assert(Object.hasOwn(sites, site) && basename(root) === site + "-weblab-test");
-const git = (...args) =>
-  execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+const profile = mkdtempSync(join(tmpdir(), "studio-canvas-"));
+const git = gitReader(root, profile);
 assert.equal(realpathSync(git("rev-parse", "--show-toplevel")), root);
 assert.equal(git("symbolic-ref", "--short", "HEAD"), "weblab-test");
 assert.equal(git("remote"), "");
@@ -45,7 +44,6 @@ assert.equal(
 );
 const [selector, file, property, value, expected] = sites[site];
 const original = readFileSync(join(root, file), "utf8");
-const profile = mkdtempSync(join(tmpdir(), "studio-canvas-"));
 const port = Number(process.argv[3] ?? 4778);
 assert(Number.isInteger(port) && port >= 4500 && port < 4899);
 const siteUrl = "http://localhost:" + port,
@@ -154,56 +152,63 @@ try {
     );
   }, selector);
   async function point() {
-    return page.evaluate((sel) => {
-      const i = document.querySelector("iframe"),
-        el = i.contentDocument.querySelector(sel);
-      const v = i.contentWindow,
-        initial = el.getBoundingClientRect();
-      if (initial.top < 0 || initial.bottom > v.innerHeight)
-        el.scrollIntoView({ block: "center", behavior: "instant" });
-      const b = i.getBoundingClientRect(),
-        r = el.getBoundingClientRect(),
-        scale = b.width / i.offsetWidth;
-      // Find painted pixels where the site's actual hit is this element or its child.
-      for (const fy of [0.48, 0.3, 0.7, 0.15, 0.85])
-        for (const fx of [0.45, 0.25, 0.65, 0.1, 0.9]) {
-          const x = r.x + r.width * fx,
-            y = r.y + r.height * fy;
-          const hit = i.contentDocument.elementFromPoint(x, y);
-          const outer = { x: b.x + x * scale, y: b.y + y * scale };
-          if (
-            (el === hit || el.contains(hit)) &&
-            outer.x > 225 &&
-            outer.x < window.innerWidth - 275 &&
-            outer.y > 55 &&
-            outer.y < window.innerHeight - 60
-          )
-            return outer;
-        }
-      throw Error(
-        "No unobscured target pixels in the editing viewport: " +
-          sel +
-          " " +
-          JSON.stringify([r.x, r.y, r.width, r.height, b.x, b.y, scale])
-      );
-    }, selector);
+    return until(
+      () =>
+        page.evaluate((sel) => {
+          const i = document.querySelector("iframe"),
+            el = i.contentDocument.querySelector(sel);
+          const v = i.contentWindow,
+            initial = el.getBoundingClientRect();
+          if (initial.top < 0 || initial.bottom > v.innerHeight)
+            el.scrollIntoView({ block: "center", behavior: "instant" });
+          const b = i.getBoundingClientRect(),
+            r = el.getBoundingClientRect(),
+            scale = b.width / i.offsetWidth;
+          // Find painted pixels where the site's actual hit is this element or its child.
+          for (const fy of [0.48, 0.3, 0.7, 0.15, 0.85])
+            for (const fx of [0.45, 0.25, 0.65, 0.1, 0.9]) {
+              const x = r.x + r.width * fx,
+                y = r.y + r.height * fy;
+              const hit = i.contentDocument.elementFromPoint(x, y);
+              const outer = { x: b.x + x * scale, y: b.y + y * scale };
+              if (
+                (el === hit || el.contains(hit)) &&
+                outer.x > 225 &&
+                outer.x < window.innerWidth - 275 &&
+                outer.y > 55 &&
+                outer.y < window.innerHeight - 60
+              )
+                return outer;
+            }
+          return null;
+        }, selector),
+      "unobscured target pixels on " + selector,
+      20000
+    );
   }
   let pos = await point();
   await page.mouse.click(pos.x, pos.y);
-  await until(() => selections.length > 0, "initial section selection");
-  if (site === "prosper")
-    await until(
-      () => selections.some((s) => s.tagName === "section"),
-      "one click to select the hero section"
-    );
+  if (site === "prosper") {
+    // A component selection can show its props without requesting a style preview.
+    await page
+      .getByText("LandingHeroSection", { exact: true })
+      .last()
+      .waitFor();
+    await page
+      .getByText(/(?:used on|changes) 33 pages/i)
+      .first()
+      .waitFor();
+  } else {
+    await page.getByRole("radio", { name: "Only this one" }).waitFor();
+  }
   pos = await point();
   await page.mouse.dblclick(pos.x, pos.y, { delay: 50 });
+  await page.getByRole("radio", { name: "Only this one" }).click();
   await until(
     () => selections.at(-1)?.tagName === targetName,
     "one double-click to select " + targetName
   );
   console.error(site, "Editing selected layer");
-  await page.getByRole("radio", { name: "Only this one" }).click();
   await page.locator('[data-tip="Show the code (CSS)"]').click();
   const row = page.locator('[data-field="css:__add"]');
   console.error(site, "Entering CSS");

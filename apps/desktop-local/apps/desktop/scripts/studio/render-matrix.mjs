@@ -293,15 +293,16 @@ export async function renderMatrix(root, profile, studio) {
           unlayeredProperties,
           Object.keys(fields)
         );
-        for (const width of widths) {
+        // Read unchanged small widths before temporarily applying the proposed
+        // declarations. A site's exit transitions must not leak into its baseline.
+        for (const [index, width] of [...widths.entries()].reverse()) {
           await page.setViewportSize({ width, height: 950 });
+          await page.waitForFunction((w) => innerWidth === w, width);
           await state(path, interaction === "hover");
-          expected.push(
-            await target.evaluate(snapshot, {
-              fields,
-              apply: width >= (breakpoint?.width ?? 0),
-            })
-          );
+          expected[index] = await target.evaluate(snapshot, {
+            fields,
+            apply: width >= (breakpoint?.width ?? 0),
+          });
         }
         await shell?.bringToFront();
         async function verifyCanvas() {
@@ -359,8 +360,22 @@ export async function renderMatrix(root, profile, studio) {
                 return "PASS (" + (Date.now() - started) + " ms)";
               await delay(120);
             } while (Date.now() < limit);
+            const location = await canvas
+              .evaluate(
+                (el) => ({
+                  tag: el.localName,
+                  classes: el.getAttribute("class"),
+                  path: el.ownerDocument.location.pathname,
+                  width: el.ownerDocument.defaultView.innerWidth,
+                }),
+                undefined,
+                { timeout: 2000 }
+              )
+              .catch(() => null);
             return (
-              "FAIL: stale after nine seconds (" + JSON.stringify(actual) + ")"
+              "FAIL: stale after nine seconds (" +
+              JSON.stringify({ actual, location }) +
+              ")"
             );
           }
         }

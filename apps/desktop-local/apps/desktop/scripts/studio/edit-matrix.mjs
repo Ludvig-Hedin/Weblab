@@ -1,7 +1,7 @@
+import { gitReader } from "./matrix-studio.mjs";
 // Run with Bun on disposable, remote-free clones. See the desktop README.
 import assert from "node:assert/strict";
 import postcss from "postcss";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -304,8 +304,8 @@ console.log("|---|---|---|---|---|---|");
 for (const path of roots) {
   const root = realpathSync(path);
   const site = basename(root).replace(/-weblab-test$/, "");
-  const git = (...args) =>
-    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  const profile = mkdtempSync(join(tmpdir(), "studio-edit-matrix-"));
+  const git = gitReader(root, profile);
   const verify = () => {
     assert.equal(basename(root), site + "-weblab-test");
     assert(Object.hasOwn(cases, site));
@@ -314,7 +314,6 @@ for (const path of roots) {
     assert.equal(git("remote"), "");
   };
   verify();
-  const profile = mkdtempSync(join(tmpdir(), "studio-edit-matrix-"));
   const signal = AbortSignal.timeout(1200000);
   const diff = () => git("diff", "--binary", "HEAD", "--", "src");
   assert.equal(
@@ -519,6 +518,13 @@ for (const path of roots) {
         if (result?.diffs.length) {
           if (observer?.control) await observer.control.undo(result);
           else await undo(root, profile, result.diffs, verify, signal);
+        }
+        for (const change of result?.diffs ?? []) {
+          assert.equal(
+            readFileSync(join(root, change.file), "utf8"),
+            change.before,
+            "Undo must restore the file byte for byte."
+          );
         }
         assert.equal(
           diff(),

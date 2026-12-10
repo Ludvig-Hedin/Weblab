@@ -1,6 +1,7 @@
 // The matrix runs the shipped Electron runtime with a disposable user directory.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { closeSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,6 +13,23 @@ const contents = process.env.STUDIO_MATRIX_APP
         import.meta.url
       )
     );
+
+// Save Git's actual output to the disposable test profile. Under machine pressure
+// Bun's synchronous pipe can intermittently return an empty branch or diff.
+export function gitReader(root, profile) {
+  const output = join(profile, "git-read.txt");
+  return (...args) => {
+    const fd = openSync(output, "w", 0o600);
+    try {
+      execFileSync("git", ["-C", root, ...args], {
+        stdio: ["ignore", fd, "pipe"],
+      });
+    } finally {
+      closeSync(fd);
+    }
+    return readFileSync(output, "utf8").trim();
+  };
+}
 
 export async function startStudio(root, profile, port) {
   for (const n of [port, port + 1]) {
