@@ -95,3 +95,31 @@ it("gives a one-off priority only for a matching unlayered declaration", () => {
     node.remove();
   }
 });
+
+it("accounts for the enclosing selector of a nested unlayered rule", () => {
+  const banner = document.createElement("section");
+  banner.className = "banner";
+  const title = document.createElement("h1");
+  title.className = "title";
+  banner.append(title);
+  document.body.append(banner);
+  const css = document.createElement("style");
+  document.head.append(css);
+  const { sheet } = css;
+  if (!sheet) {
+    throw new Error("Missing fixture stylesheet");
+  }
+  sheet.insertRule(".banner {}");
+  const parent = sheet.cssRules[0] as CSSStyleRule;
+  const child = new CSSStyleSheet();
+  child.insertRule(".title { color: red }");
+  Object.defineProperty(parent, "cssRules", { value: child.cssRules });
+  try {
+    expect(unlayeredProperties(title, ["color"])).toEqual(["color"]);
+    banner.className = "elsewhere";
+    expect(unlayeredProperties(title, ["color"])).toEqual([]);
+  } finally {
+    banner.remove();
+    css.remove();
+  }
+});

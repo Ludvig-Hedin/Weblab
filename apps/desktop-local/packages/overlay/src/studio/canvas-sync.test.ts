@@ -77,6 +77,39 @@ describe("pageShape", () => {
       query.mockRestore();
     }
   });
+  it("keeps the previous sheet active until its replacement loads, including Undo", () => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/_next/static/site.css";
+    const host = document.createElement("div");
+    host.append(link);
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementation(host.querySelectorAll.bind(host));
+    try {
+      refreshSavedStyles(document, "save");
+      const saved = link.nextElementSibling as HTMLLinkElement;
+      expect(link.disabled).toBeFalsy();
+      saved.dispatchEvent(new Event("load"));
+      expect(link.disabled).toBe(true);
+      refreshSavedStyles(document, "undo");
+      const undo = host.querySelector<HTMLLinkElement>(
+        '[data-weblab-refreshed-css="undo"]'
+      );
+      if (!undo) {
+        throw new Error("Missing Undo stylesheet");
+      }
+      expect(saved.parentNode).toBe(host);
+      undo.dispatchEvent(new Event("load"));
+      expect(saved.parentNode).toBeNull();
+      expect(link.disabled).toBe(true);
+      expect(undo.media).not.toBe("not all");
+    } finally {
+      query.mockRestore();
+      host.replaceChildren();
+    }
+  });
+
   it("rechecks the local utility sheet if the first CSS response predates an image save", async () => {
     vi.useFakeTimers();
     const host = document.createElement("div");
@@ -235,7 +268,26 @@ describe("syncFrame", () => {
     iframe.remove();
   });
 
-  it("uses a saved static image identity while the server is rendering", async () => {
+  it("keeps a different route's image intact across a failed refresh", async () => {
+    const html = '<img src="/mark.svg" class="small">';
+    const { doc, iframe, view } = frameWith(html, html);
+    try {
+      view.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response("", { status: 503 }))
+        .mockImplementation(async () => new Response(html));
+      const updates = [
+        { before: ["small"], after: ["large"], imageSrc: "/mark.svg" },
+      ];
+      await sharedShapes(undefined, updates)(view);
+      await sharedShapes(undefined, updates)(view);
+      expect(doc.querySelector("img")?.className).toBe("small");
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("waits for the route to confirm the saved static image", async () => {
     const { doc, iframe, view } = frameWith(
       '<header><span class="logo"></span></header><footer><img class="logo" src="/wordmark.svg"></footer>',
       ""
@@ -249,10 +301,15 @@ describe("syncFrame", () => {
       { after: ["wide"], before: ["logo"], imageSrc: "/wordmark.svg" },
     ]);
     const result = read(view);
-    expect(doc.querySelector("img")?.className).toBe("wide");
+    expect(doc.querySelector("img")?.className).toBe("logo");
     expect(doc.querySelector("span")?.className).toBe("logo");
-    respond(new Response(doc.body.innerHTML));
+    respond(
+      new Response(
+        doc.body.innerHTML.replace('class="logo" src=', 'class="wide" src=')
+      )
+    );
     await result;
+    expect(doc.querySelector("img")?.className).toBe("wide");
     iframe.remove();
   });
 

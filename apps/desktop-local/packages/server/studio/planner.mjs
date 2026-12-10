@@ -8,7 +8,12 @@ import {
 } from "studio:stylesheet";
 import { parse } from "@babel/parser";
 import postcss from "postcss";
-import { utilityFor, utilityMatches, variantPrefix } from "./utility.mjs";
+import {
+  utilityFor,
+  utilityMatches,
+  utilityMaySet,
+  variantPrefix,
+} from "./utility.mjs";
 
 const plainClass = /^\.[a-zA-Z_][\w-]*$/;
 
@@ -420,8 +425,17 @@ export function planUtility(source, target, rules, screens, protectedNames) {
     target.webflowCurrent
   );
   const candidate = utilityFor(target.property, target.to);
+  const retainedConflict = target.classes.some(
+    (word) =>
+      word !== prefix + candidate &&
+      utilityMaySet(word, prefix, target.property, rules) &&
+      (protectedNames?.has(word) ||
+        !utilityMatches(word, prefix, target.property, rules))
+  );
   const utility =
-    prefix + candidate + (target.studioUtilityPriority ? "!" : "");
+    prefix +
+    candidate +
+    (target.studioUtilityPriority || retainedConflict ? "!" : "");
   const remove = (word) =>
     word !== utility &&
     !protectedNames?.has(word) &&

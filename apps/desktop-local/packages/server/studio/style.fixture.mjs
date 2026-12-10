@@ -18,6 +18,7 @@ import test from "node:test";
 import {
   capture,
   locateStudioElement,
+  planUtility,
   save,
   undo,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
@@ -557,7 +558,7 @@ test(
     );
     assert.deepEqual(result.studioClassUpdates, [
       {
-        after: ["[height:29px]"],
+        after: ["h-4", "[height:29px]!"],
         before: ["h-4"],
         id,
         imageSrc: "/wordmark.svg",
@@ -616,7 +617,7 @@ test(
 );
 
 test(
-  "a one-off replaces same-breakpoint standard layout utilities with no compiled sheet",
+  "a one-off preserves standard-looking layout utilities with no compiled sheet",
   fixture(async ({ saveEdits, read, write }) => {
     const classes = [
       "flex",
@@ -645,7 +646,7 @@ test(
     assert.equal(
       read(page).replaceAll(/ +/g, " "),
       markup(
-        "flex md:gap-8 md:h-6 min-w-2 [flex-direction:row-reverse] [align-items:flex-end] [gap:13px] [width:43px] [height:29px]"
+        "flex flex-col items-center gap-10 md:gap-8 w-[62.92px] h-4 md:h-6 min-w-2 [flex-direction:row-reverse]! [align-items:flex-end]! [gap:13px]! [width:43px]! [height:29px]!"
       )
     );
   })
@@ -664,12 +665,18 @@ test(
     write(page, heroSource);
     write("app/other.tsx", heroSource.replace("scroll-hero_copy", "other"));
     const files = [page, "app/other.tsx"];
-    assert.deepEqual(locateStudioElement(root, files, view), {
-      file: page,
-      line: 1,
-    });
+    assert.deepEqual(
+      locateStudioElement(root, files, view, (file) => file === page),
+      {
+        file: page,
+        line: 1,
+      }
+    );
     write("app/other.tsx", heroSource);
-    assert.equal(locateStudioElement(root, files, view), null);
+    assert.equal(
+      locateStudioElement(root, files, view, (file) => file === page),
+      null
+    );
   })
 );
 
@@ -689,11 +696,66 @@ test(
       source.replace("site-header.module.css", "unrelated.module.css")
     );
     const files = [page, "app/other.tsx"];
-    assert.deepEqual(locateStudioElement(root, files, view), {
-      file: page,
-      line: 2,
-    });
+    assert.deepEqual(
+      locateStudioElement(root, files, view, (file) => file === page),
+      {
+        file: page,
+        line: 2,
+      }
+    );
     write("app/other.tsx", source);
-    assert.equal(locateStudioElement(root, files, view), null);
+    assert.equal(
+      locateStudioElement(root, files, view, (file) => file === page),
+      null
+    );
   })
 );
+
+test(
+  "an unmapped heading cannot borrow another route's authored parent",
+  fixture(({ root, write }) => {
+    const view = {
+      tagName: "h1",
+      classes: ["title"],
+      selector: "div.banner > h1.title",
+      textPreview: "Here",
+    };
+    write(
+      page,
+      'export const Here=({classes}) => <div className={classes}><h1 className="title">Here</h1></div>'
+    );
+    write(
+      "app/other.tsx",
+      'export const Other=() => <div className="banner"><h1 className="title">Elsewhere</h1></div>'
+    );
+    for (const textPreview of ["Here", "Elsewhere"]) {
+      assert.equal(
+        locateStudioElement(
+          root,
+          [page, "app/other.tsx"],
+          { ...view, textPreview },
+          (file) => file === page
+        ),
+        null
+      );
+    }
+  })
+);
+
+test("a width edit preserves a multi-property utility, even without compiled evidence", () => {
+  const target = {
+    tagName: "main",
+    line: 1,
+    classes: ["w-17"],
+    property: "width",
+    to: "42px",
+  };
+  for (const rules of [
+    undefined,
+    new Map([["w-17", [{ property: "width" }, { property: "aspect-ratio" }]]]),
+  ]) {
+    const result = planUtility(markup("w-17"), target, rules);
+    assert.ok(result.after.includes('className="w-17 '));
+    assert.ok(result.after.includes("[width:42px]"));
+  }
+});

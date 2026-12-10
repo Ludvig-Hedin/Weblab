@@ -135,7 +135,7 @@ test("Studio emits independent utility and declaration targets for each state an
         });
         assert.ok(
           oneOff.after.includes(
-            width || variant ? `card flex ${name}` : "card grid"
+            width || variant ? `card flex ${name}` : "card flex grid!"
           )
         );
         const classPlan = planClass(

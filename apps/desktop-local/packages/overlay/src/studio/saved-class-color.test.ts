@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { savedClassColor } from "./saved-class-color";
+import { savedStyleCheck } from "./saved-class-color";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -24,15 +24,26 @@ function fixture() {
 describe("saved class colour evidence", () => {
   it("reports a competing colour only after the actual class declaration arrives", async () => {
     const { title, sheet, change } = fixture();
-    const check = savedClassColor(title, change);
+    const check = savedStyleCheck(title, change);
     expect(check).toBeTypeOf("function");
     sheet.textContent = ".hero { color: #c2410c; } h1.hero { color: black; }";
     expect(await check?.()).toBe("unchanged");
   });
 
+  it("checks a JSX-only colour after the saved utility arrives", async () => {
+    const { title, sheet, change } = fixture();
+    const check = savedStyleCheck(title, change, true);
+    const token = "[color:#c2410c]";
+    title.classList.add(token);
+    sheet.textContent = `.${CSS.escape(token)} { color: #c2410c; } h1.hero { color: black; }`;
+    expect(await check?.(false, AbortSignal.timeout(600), [token])).toBe(
+      "unchanged"
+    );
+  });
+
   it("recognises the requested colour when it wins", async () => {
     const { title, sheet, change } = fixture();
-    const check = savedClassColor(title, change);
+    const check = savedStyleCheck(title, change);
     sheet.textContent = ".hero { color: #c2410c; }";
     expect(await check?.()).toBe("changed");
   });
@@ -40,7 +51,7 @@ describe("saved class colour evidence", () => {
   it("checks a late stylesheet load and stops listening after Undo", async () => {
     vi.useFakeTimers();
     const { title, sheet, change } = fixture();
-    const observe = savedClassColor(title, change);
+    const observe = savedStyleCheck(title, change);
     if (!observe) {
       throw new Error("missing colour check");
     }
@@ -59,9 +70,9 @@ describe("saved class colour evidence", () => {
   it("refuses existing rules and ambiguous selections", () => {
     const { title, sheet, change } = fixture();
     sheet.textContent = ".hero { color: #c2410c; }";
-    expect(savedClassColor(title, change)).toBeUndefined();
+    expect(savedStyleCheck(title, change)).toBeUndefined();
     sheet.textContent = "";
     document.body.append(title.cloneNode());
-    expect(savedClassColor(title, change)).toBeUndefined();
+    expect(savedStyleCheck(title, change)).toBeUndefined();
   });
 });

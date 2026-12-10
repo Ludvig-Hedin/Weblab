@@ -237,14 +237,19 @@ export function alignServerClasses(
   served: Element,
   updates: readonly SavedClasses[]
 ): void {
-  for (const { before, after } of updates) {
+  for (const { before, after, imageSrc } of updates) {
     if (!(before.length && after.length)) {
       continue;
     }
     const originals = live.getElementsByClassName(before.join(" "));
     const saved = served.getElementsByClassName(after.join(" "));
-    const target = saved.item(0);
-    if (saved.length !== 1 || !target) {
+    const matches = Array.from(saved).filter(
+      (node) =>
+        !imageSrc ||
+        (node.localName === "img" && node.getAttribute("src") === imageSrc)
+    );
+    const [target] = matches;
+    if (matches.length !== 1 || !target) {
       continue;
     }
     const src = target.localName === "img" && target.getAttribute("src");
@@ -256,7 +261,7 @@ export function alignServerClasses(
     if (
       candidates.length === 1 &&
       old &&
-      elementPosition(old) === elementPosition(target)
+      (imageSrc || elementPosition(old) === elementPosition(target))
     ) {
       applySavedClasses(old, before, after);
     }
@@ -291,34 +296,6 @@ async function readSavedBody(
   return serverBody(view);
 }
 
-function previewSavedImages(doc: Document, updates: readonly SavedClasses[]) {
-  const previews: {
-    node: Element;
-    selector: string;
-    change: SavedClasses;
-  }[] = [];
-  // A literal asset and its complete pre-save classes identify the edited
-  // image while the dev server is still compiling its next HTML response.
-  for (const change of updates) {
-    const { before, after, imageSrc } = change;
-    if (!(imageSrc && before.length)) {
-      continue;
-    }
-    const selector = `img[src="${CSS.escape(imageSrc)}"]`;
-    const matches = doc.querySelectorAll(selector);
-    const [image] = matches;
-    if (
-      matches.length === 1 &&
-      image &&
-      before.every((token) => image.classList.contains(token))
-    ) {
-      applySavedClasses(image, before, after);
-      previews.push({ change, node: image, selector });
-    }
-  }
-  return previews;
-}
-
 export type ShapeReader = (view: Window) => Promise<string[] | null>;
 
 /** Share the server response, but reconcile each frame against its own live DOM. */
@@ -331,7 +308,6 @@ export function sharedShapes(
   return async (view) => {
     const key = view.location.href;
     const doc = view.document;
-    const previews = previewSavedImages(doc, updates);
     let pending = seen.get(key);
     if (!pending) {
       pending = readSavedBody(view, updates, signal);
@@ -345,18 +321,6 @@ export function sharedShapes(
       key !== view.location.href
     ) {
       return null;
-    }
-    // Another open route can use the same asset in a different component.
-    // Retract only our own delta when that route still serves the old image.
-    for (const { node, selector, change } of previews) {
-      const match = served.querySelector(selector);
-      if (
-        match &&
-        change.before.every((name) => match.classList.contains(name)) &&
-        !change.after.every((name) => match.classList.contains(name))
-      ) {
-        applySavedClasses(node, change.after, change.before);
-      }
     }
     if (awaitingSavedClasses(served, updates)) {
       return null;
@@ -512,6 +476,14 @@ export async function serverMissed(
  * across frames. Project assets and third-party styles are left alone.
  */
 const refreshedCss = "data-weblab-refreshed-css";
+const refreshedSheets = new WeakMap<
+  HTMLLinkElement,
+  {
+    active?: HTMLLinkElement;
+    pending?: HTMLLinkElement;
+    observer: MutationObserver;
+  }
+>();
 
 // A cache-busted CSS request can still return the previous compilation. Look
 // for the writer's actual selectors in the same local utility sheet before
@@ -538,30 +510,34 @@ function sheetSelectors(sheet: CSSStyleSheet | null): Set<string> {
   return selectors;
 }
 
-function watchImageUtilities(
+function watchSavedUtilities(
   original: HTMLLinkElement,
   copy: HTMLLinkElement,
   updates: readonly SavedClasses[],
   url: URL,
-  revision: string
+  revision: string,
+  activate: () => void
 ) {
-  const images = updates.filter(({ imageSrc }) => imageSrc);
-  if (!images.length) {
+  if (!updates.length) {
+    copy.addEventListener("load", activate, { once: true });
     return;
   }
-  const previous = sheetSelectors(original.sheet);
+  const previous = sheetSelectors(
+    refreshedSheets.get(original)?.active?.sheet ?? original.sheet
+  );
   const needed = new Set<string>();
-  for (const { before, after } of images) {
+  for (const { before, after } of updates) {
     if (!before.some((name) => previous.has(`.${CSS.escape(name)}`))) {
       continue;
     }
     for (const name of after) {
-      if (name.startsWith("[") && !before.includes(name)) {
+      if (name.includes("[") && !before.includes(name)) {
         needed.add(`.${CSS.escape(name)}`);
       }
     }
   }
   if (!needed.size) {
+    copy.addEventListener("load", activate, { once: true });
     return;
   }
   let attempt = 0;
@@ -569,6 +545,7 @@ function watchImageUtilities(
     const delivered = sheetSelectors(copy.sheet);
     attempt += 1;
     if (attempt > 5 || [...needed].every((name) => delivered.has(name))) {
+      activate();
       return;
     }
     window.setTimeout(
@@ -594,7 +571,7 @@ export function refreshSavedStyles(
   )) {
     const url = new URL(original.href, doc.baseURI);
     if (
-      original.disabled ||
+      (original.disabled && !refreshedSheets.get(original)?.active) ||
       url.origin !== doc.location.origin ||
       !url.pathname.startsWith("/_next/static/") ||
       !url.pathname.endsWith(".css")
@@ -602,15 +579,35 @@ export function refreshSavedStyles(
       continue;
     }
 
-    // Turbopack looks up its link using the original href. Retain both the
-    // node and its href. Replace the neighbouring refresh copy on each save.
-    const previous = original.nextElementSibling;
-    if (previous?.getAttribute(refreshedCss) === revision) {
+    let state = refreshedSheets.get(original);
+    if (!state) {
+      const parent = original.parentNode;
+      const observer = new MutationObserver(() => {
+        if (original.parentNode === parent) {
+          return;
+        }
+        const removed = refreshedSheets.get(original);
+        removed?.active?.remove();
+        removed?.pending?.remove();
+        observer.disconnect();
+        refreshedSheets.delete(original);
+      });
+      if (original.parentNode) {
+        observer.observe(original.parentNode, { childList: true });
+      }
+      state = { observer };
+      refreshedSheets.set(original, state);
+    }
+    const sheets = state;
+    if (
+      (sheets.pending ?? sheets.active)?.getAttribute(refreshedCss) === revision
+    ) {
       continue;
     }
+    sheets.pending?.remove();
     const copy = doc.createElement("link");
     copy.rel = "stylesheet";
-    copy.media = original.media;
+    copy.media = "not all";
     copy.nonce = original.nonce;
     copy.integrity = original.integrity;
     if (original.crossOrigin !== null) {
@@ -618,32 +615,29 @@ export function refreshSavedStyles(
     }
     copy.setAttribute(refreshedCss, revision);
     url.searchParams.set("__weblab_css", revision);
-    watchImageUtilities(original, copy, updates, url, revision);
     copy.href = url.href;
-    if (previous?.hasAttribute(refreshedCss)) {
-      previous.remove();
-    }
-    original.after(copy);
-    const observer = new MutationObserver(() => {
-      if (
-        !(copy.isConnected && original.isConnected) ||
-        copy.previousElementSibling !== original
-      ) {
-        observer.disconnect();
-        copy.remove();
+    sheets.pending = copy;
+    watchSavedUtilities(original, copy, updates, url, revision, () => {
+      if (sheets.pending !== copy) {
+        return;
       }
+      copy.media = original.media;
+      original.disabled = true;
+      sheets.active?.remove();
+      sheets.active = copy;
+      sheets.pending = undefined;
     });
-    if (original.parentNode) {
-      observer.observe(original.parentNode, { childList: true });
-    }
     copy.addEventListener(
       "error",
       () => {
-        observer.disconnect();
-        copy.remove();
+        if (sheets.pending === copy) {
+          sheets.pending = undefined;
+          copy.remove();
+        }
       },
       { once: true }
     );
+    original.after(copy);
   }
 }
 

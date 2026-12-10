@@ -11,6 +11,7 @@ import type { ComponentFrameRef } from "@airship/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   mapBuildFrame,
+  studioRouteOwnsFile,
   resolveComponentDetail,
   resolveComponents,
 } from "./components";
@@ -394,4 +395,11 @@ describe("mapBuildFrame", () => {
     ).toBe("src/app/page.tsx");
     expect(mapBuildFrame(cwd, { file: "/src/nope.tsx", line: 1 })).toBeNull();
   });
+});
+
+it("limits fallback source matches to modules owned by the selected route", () => {
+  expect(studioRouteOwnsFile(cwd, "src/app/about/page.tsx", "/")).toBe(false);
+  expect(
+    studioRouteOwnsFile(cwd, "src/components/sections/hero.tsx", "/team")
+  ).toBe(true);
 });

@@ -77,9 +77,7 @@ export function utilityFor(property, value) {
   return `[${property}:${encoded}]`;
 }
 
-// These standard Tailwind utilities each own exactly one CSS property.
-// They are safe to replace at the same variant when a large compiled sheet
-// cannot be sent with the selection. The caller still protects authored names.
+// Names that may compete with a new declaration when compiled CSS is unavailable.
 const standardUtilities = new Map([
   [
     "width",
@@ -100,20 +98,38 @@ const standardUtilities = new Map([
   ["column-gap", /^gap-x-(?:px|\d+(?:\.\d+)?|\[[^\]]+\])$/],
 ]);
 
-export function utilityMatches(token, prefix, property, rules) {
+export function utilityMaySet(token, prefix, property, rules) {
   const [scope, bare] = splitUtility(token);
   if (scope !== prefix) {
     return false;
   }
   const utility = bare.replace(importantMarker, "");
   const declarations = rules?.get(token);
+  if (declarations) {
+    return declarations.some((row) => row.property === property);
+  }
   return (
     (property === "display" && displayNames.has(utility)) ||
     utility.startsWith(`[${property}:`) ||
-    standardUtilities.get(property)?.test(utility) ||
-    (declarations?.length &&
-      declarations.every((row) => row.property === property))
+    standardUtilities.get(property)?.test(utility)
   );
+}
+
+export function utilityMatches(token, prefix, property, rules) {
+  const [scope, bare] = splitUtility(token);
+  if (scope !== prefix) {
+    return false;
+  }
+  const declarations = rules?.get(token);
+  if (declarations) {
+    return (
+      declarations.length > 0 &&
+      declarations.every((row) => row.property === property)
+    );
+  }
+  // An arbitrary property encodes what it sets. Named utilities can be
+  // extended by a project or plugin, including standard-looking names.
+  return bare.replace(importantMarker, "").startsWith(`[${property}:`);
 }
 
 // Read utility declarations from the compiled utility layer. Only a simple,

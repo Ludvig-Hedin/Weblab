@@ -1409,6 +1409,36 @@ function pagesFor(index: ProjectIndex, file: string): string[] {
   return out;
 }
 
+const trailingSlashes = /\/+$/;
+const optionalCatchAll = /\/\[\[\.\.\.[^/]+\]\]$/;
+
+/** Can a uniquely identified source element belong to the selected page? */
+export function studioRouteOwnsFile(
+  cwd: string,
+  file: string,
+  pathname: string
+): boolean {
+  const index = refreshIndex(cwd);
+  const routes = ensurePageRoutes(index);
+  const path = pathname.replace(trailingSlashes, "") || "/";
+  // An optional catch-all also serves its bare parent when there is no
+  // literal page there. Other dynamic routes require a mapped source frame.
+  const literal = routes.filter(
+    ({ route }) => route === path && !route.includes("[")
+  );
+  const candidates = literal.length
+    ? literal
+    : routes.filter(
+        ({ route }) =>
+          optionalCatchAll.test(route) &&
+          (route.slice(0, route.lastIndexOf("/")) || "/") === path
+      );
+  return (
+    candidates.length === 1 &&
+    pagesFor(index, resolve(cwd, file)).includes(candidates[0]?.route ?? "")
+  );
+}
+
 function addRoutesOf(
   rel: string,
   pages: readonly { dir: string; route: string; router: "app" | "pages" }[],

@@ -3,14 +3,19 @@ import type { StyleChange } from "@airship/protocol";
 const literal = /^#(?:[\da-f]{3}|[\da-f]{6})$/i;
 
 /** Does the browser have this exact class declaration in an active rule? */
-function hasColor(
+function hasDeclaration(
   doc: Document,
   selectors: ReadonlySet<string>,
-  value: string
+  property: string,
+  value?: string
 ): boolean {
   const view = doc.defaultView;
   if (!view) {
     return false;
+  }
+  function declares(style: CSSStyleDeclaration) {
+    const actual = style.getPropertyValue(property);
+    return value === undefined ? Boolean(actual) : actual === value;
   }
   function contains(rules: CSSRuleList, inside = false): boolean {
     return Array.from(rules).some((rule) => {
@@ -25,7 +30,7 @@ function hasColor(
         return contains((rule as CSSGroupingRule).cssRules, inside);
       }
       if (rule.constructor.name === "CSSNestedDeclarations") {
-        return inside && (rule as CSSStyleRule).style.color === value;
+        return inside && declares((rule as CSSStyleRule).style);
       }
       if (rule.constructor.name !== "CSSStyleRule") {
         return false;
@@ -36,7 +41,7 @@ function hasColor(
         (inside && style.selectorText === "&");
       return (
         selected &&
-        (style.style.color === value ||
+        (declares(style.style) ||
           (style.cssRules?.length > 0 && contains(style.cssRules, true)))
       );
     });
@@ -57,56 +62,75 @@ function hasColor(
   });
 }
 
-function confirmedTarget(
+function observedTarget(
   doc: Document,
+  node: Element,
   target: string,
-  selectors: ReadonlySet<string>,
-  desired: string
+  oneOff: boolean
 ) {
+  if (oneOff && node.isConnected && node.ownerDocument === doc) {
+    return node.matches(target) ? (node as HTMLElement) : undefined;
+  }
   const matches = doc.querySelectorAll<HTMLElement>(target);
-  const [current] = matches;
-  return matches.length === 1 &&
-    current &&
-    !current.style.color &&
-    hasColor(doc, selectors, desired)
-    ? current
-    : undefined;
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
-/** Check a literal class colour even when the complete site exceeds the
- * cascade analyser's size limit. Only a newly delivered declaration proves
- * that this copy of the page has received the save. */
-export function savedClassColor(node: Element, change: StyleChange) {
+/** Capture the inspector preview before it is cleared. For one-offs, the
+ * writer supplies the actual added class names after the JSX save. */
+export function savedStyleCheck(
+  node: Element,
+  change: StyleChange,
+  oneOff = false
+) {
   const view = node.ownerDocument.defaultView;
+  const { property } = change;
   if (
     !view ||
-    change.property !== "color" ||
-    !literal.test(change.to) ||
-    !node.classList.length
+    (!oneOff && (property !== "color" || !literal.test(change.to)))
   ) {
     return;
   }
-  const selectors = new Set(
+  const original = new Set(
     Array.from(node.classList, (name) => `.${CSS.escape(name)}`)
   );
-  const target = node.localName + [...selectors].join("");
-  if (node.ownerDocument.querySelectorAll(target).length !== 1) {
+  const target = node.localName + [...original].join("");
+  if (
+    !oneOff &&
+    (!original.size || node.ownerDocument.querySelectorAll(target).length !== 1)
+  ) {
     return;
   }
   const probe = node.ownerDocument.createElement("span").style;
-  probe.color = change.to;
-  const desired = probe.color;
-  if (!desired || hasColor(node.ownerDocument, selectors, desired)) {
+  probe.setProperty(property, change.to);
+  const inline = (node as HTMLElement).style?.getPropertyValue(property);
+  const desired =
+    oneOff && inline && !(property === "color" && literal.test(change.to))
+      ? view.getComputedStyle(node).getPropertyValue(property)
+      : probe.getPropertyValue(property);
+  if (
+    !desired ||
+    (!oneOff && hasDeclaration(node.ownerDocument, original, property, desired))
+  ) {
     return;
   }
   const { href } = view.location;
   const width = view.innerWidth;
   const frame = view.frameElement as HTMLIFrameElement | null;
-  return (_predicted?: boolean, signal?: AbortSignal) =>
-    new Promise<"changed" | "unchanged" | undefined>((resolve) => {
+  return (
+    _predicted?: boolean,
+    signal?: AbortSignal,
+    tokens?: readonly string[]
+  ) => {
+    if (oneOff && !tokens?.length) {
+      return;
+    }
+    const selectors = oneOff
+      ? new Set((tokens ?? []).map((name) => `.${CSS.escape(name)}`))
+      : original;
+    return new Promise<"changed" | "unchanged" | undefined>((resolve) => {
       let observed: Document | undefined;
       let previous = "";
-      let timer: ReturnType<typeof setTimeout>;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const observer = new MutationObserver(schedule);
       // A save can outlive the original document during hot reload. Listen
       // for CSS delivery on its replacement as well as late-loading links.
@@ -124,8 +148,13 @@ export function savedClassColor(node: Element, change: StyleChange) {
         finish();
       }
       function schedule() {
-        clearTimeout(timer);
-        timer = setTimeout(inspect, 100);
+        if (timer !== undefined) {
+          return;
+        }
+        timer = setTimeout(() => {
+          timer = undefined;
+          inspect();
+        }, 100);
       }
       function observeDocument(doc: Document) {
         if (observed === doc) {
@@ -136,14 +165,27 @@ export function savedClassColor(node: Element, change: StyleChange) {
         observed = doc;
         previous = "";
         observed.addEventListener("load", schedule, true);
-        if (doc.head) {
-          observer.observe(doc.head, {
+        if (doc.documentElement) {
+          observer.observe(oneOff ? doc.documentElement : doc.head, {
             attributes: true,
             characterData: true,
             childList: true,
             subtree: true,
           });
         }
+      }
+      function delivered(doc: Document) {
+        const current = observedTarget(
+          doc,
+          node,
+          oneOff ? node.localName + [...selectors].join("") : target,
+          oneOff
+        );
+        return current &&
+          !current.style.getPropertyValue(property) &&
+          hasDeclaration(doc, selectors, property, oneOff ? undefined : desired)
+          ? current
+          : undefined;
       }
       function inspect() {
         const win = frame ? frame.contentWindow : view;
@@ -158,7 +200,7 @@ export function savedClassColor(node: Element, change: StyleChange) {
         }
         const doc = win.document;
         observeDocument(doc);
-        const current = confirmedTarget(doc, target, selectors, desired);
+        const current = delivered(doc);
         if (!current) {
           previous = "";
           return;
@@ -168,7 +210,7 @@ export function savedClassColor(node: Element, change: StyleChange) {
           schedule();
           return;
         }
-        confirm(win.getComputedStyle(current).color);
+        confirm(win.getComputedStyle(current).getPropertyValue(property));
       }
       function confirm(actual: string) {
         if (actual === desired) {
@@ -184,4 +226,5 @@ export function savedClassColor(node: Element, change: StyleChange) {
       signal?.addEventListener("abort", cancel, { once: true });
       inspect();
     });
+  };
 }

@@ -1152,6 +1152,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
       .max(12)
       .optional(),
     source: SourceLocationSchema,
+    pathname: z.string().startsWith("/").max(4096).optional(),
     type: z.literal("studio:preview"),
     utility: z.string().optional(),
   }),

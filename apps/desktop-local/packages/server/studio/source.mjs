@@ -154,56 +154,78 @@ function* matchingLines(source, parent, target) {
   for (const [owner] of nodes(ast)) {
     if (
       owner.type !== "JSXElement" ||
-      !matchesLiteral(owner.openingElement, parent, imports)
+      owner.openingElement.name?.name !== parent.tag
     ) {
+      continue;
+    }
+    const opening = owner.openingElement;
+    const verified = matchesLiteral(opening, parent, imports);
+    const dynamic =
+      staticWords(opening) === null ||
+      opening.attributes.some((a) => a.type === "JSXSpreadAttribute");
+    if (!(verified || dynamic)) {
       continue;
     }
     for (const node of renderedChildren(owner)) {
       if (!matchesLiteral(node.openingElement, target, imports)) {
         continue;
       }
-      yield node.openingElement.loc.start.line;
+      const text = textOf(node);
+      if (text && target.text && !text.startsWith(target.text)) {
+        continue;
+      }
+      yield verified ? node.openingElement.loc.start.line : null;
     }
+  }
+}
+
+function* fileMatches(root, file, parent, target) {
+  let source;
+  try {
+    source = readSource(root, file);
+  } catch {
+    // An opaque module only prevents recovery if this route imports it.
+    yield null;
+    return;
+  }
+  if (
+    source.includes(`<${target.tag}`) &&
+    target.classes.every((c) => source.includes(classHint(c)))
+  ) {
+    yield* matchingLines(source, parent, target);
   }
 }
 
 // React can report a module initialization frame for every child. Require a
 // unique authored parent/child pair before recovering a target from the DOM.
-export function locateStudioElement(root, files, element) {
+export function locateStudioElement(root, files, element, ownsFile) {
   const chain = element.selector?.split(" > ") ?? [];
   const parent = selectorPart(chain.at(-2));
   if (!(parent && element.classes?.length)) {
     return null;
   }
-  const target = { classes: element.classes, tag: element.tagName };
+  const target = {
+    classes: element.classes,
+    tag: element.tagName,
+    text: element.textPreview,
+  };
   let match = null;
-  for (const file of files) {
-    let source;
-    try {
-      source = readSource(root, file);
-    } catch {
-      continue;
-    }
-    if (
-      !(
-        parent.classes.every((c) => source.includes(classHint(c))) &&
-        source.includes(`<${target.tag}`)
-      )
-    ) {
-      continue;
-    }
-    try {
-      for (const line of matchingLines(source, parent, target)) {
-        if (match) {
+  try {
+    for (const file of files) {
+      for (const line of fileMatches(root, file, parent, target)) {
+        if (line === null && !ownsFile?.(file)) {
+          continue;
+        }
+        if (line === null || match) {
           return null;
         }
         match = { file, line };
       }
-    } catch {
-      return null;
     }
+  } catch {
+    return null;
   }
-  return match;
+  return match && ownsFile?.(match.file) ? match : null;
 }
 
 function nameOf(opening) {

@@ -15,6 +15,7 @@ import type {
   StudioDirection,
   StudioInstance,
 } from "@airship/protocol";
+import { studioRouteOwnsFile } from "@airship/source/components";
 import { resolveServerSource, studioJsxFiles } from "@airship/source/server";
 
 import { repoDir } from "./history";
@@ -37,7 +38,8 @@ interface Engine {
   locateStudioElement: (
     root: string,
     files: string[],
-    element: Preview["element"]
+    element: Preview["element"],
+    ownsFile: (file: string) => boolean
   ) => { file: string; line: number } | null;
   notFoundPage: (root: string) => string | null;
   projectRecoveryDirectory: (root: string, profile: string) => string;
@@ -116,8 +118,14 @@ function studioSource(root: string, msg: Preview, engine: Engine) {
   ) {
     return reported;
   }
-  return msg.element
-    ? engine.locateStudioElement(root, studioJsxFiles(root), msg.element)
+  const { pathname } = msg;
+  return msg.element && pathname
+    ? engine.locateStudioElement(
+        root,
+        studioJsxFiles(root),
+        msg.element,
+        (file) => studioRouteOwnsFile(root, file, pathname)
+      )
     : null;
 }
 

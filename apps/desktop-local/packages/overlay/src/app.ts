@@ -185,7 +185,7 @@ import {
   renderOpenBlock,
   StudioInstances,
 } from "./studio/instances";
-import { savedClassColor } from "./studio/saved-class-color";
+import { savedStyleCheck } from "./studio/saved-class-color";
 import { ScopeStamps, splitByScope } from "./studio/scope-stamps";
 import { withStudioSource } from "./studio/source-ops";
 import {
@@ -1012,7 +1012,8 @@ export class AirshipApp {
   private colorCheckLifecycle?: AbortController;
   private studioSaveCheck?: (
     predicted: boolean,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    updates?: JobDiffBundle["studioClassUpdates"]
   ) => Promise<"changed" | "unchanged" | undefined> | undefined;
   private selected: Selection | null = null;
   private images: ImageInput[] = [];
@@ -4641,6 +4642,7 @@ export class AirshipApp {
     }
     this.socket.send({
       element: sel.element,
+      pathname: sel.node.ownerDocument.location.pathname,
       elementContext: this.studioSelection?.context,
       source: sel.source,
       type: "studio:preview",
@@ -5657,20 +5659,33 @@ export class AirshipApp {
     // Studio: remember what this save carries, so edits made while it runs
     // survive the clear that follows it.
     this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
-    if (
-      target?.source?.studioPreview &&
-      target.studioMode !== "only-this-one"
-    ) {
+    if (target?.source?.studioPreview) {
+      const id = target.source.studioPreview;
       const entry = this.changeSet
         .entries()
-        .find((e) => e.source?.studioPreview === target.source?.studioPreview);
-      const [change] = target.changes;
-      if (
-        entry &&
-        change &&
-        studioContextState(target.state, entry.node) === "base"
-      ) {
-        this.studioSaveCheck = savedClassColor(entry.node, change);
+        .find((e) => e.source?.studioPreview === id);
+      if (entry && studioContextState(target.state, entry.node) === "base") {
+        const checks = target.changes
+          .map((change) =>
+            savedStyleCheck(
+              entry.node,
+              change,
+              target.studioMode === "only-this-one"
+            )
+          )
+          .filter((check) => check !== undefined);
+        if (checks.length) {
+          this.studioSaveCheck = async (predicted, signal, updates) => {
+            const receipt = updates?.find((update) => update.id === id);
+            const tokens = receipt?.after.filter(
+              (name) => !receipt.before.includes(name)
+            );
+            const results = await Promise.all(
+              checks.map((check) => check(predicted, signal, tokens))
+            );
+            return results.includes("unchanged") ? "unchanged" : results[0];
+          };
+        }
       }
     }
     if (picked && target) {
@@ -7494,12 +7509,14 @@ export class AirshipApp {
         this.reconcileVisual(bundle);
         if (
           !bundle.styleWarning &&
-          bundle.diffs.some(({ file }) => file.endsWith(".css"))
+          (bundle.studioClassUpdates?.length ||
+            bundle.diffs.some(({ file }) => file.endsWith(".css")))
         ) {
           this.colorCheckLifecycle = new AbortController();
           check?.(
             bundle.studioEffect === "applies",
-            this.colorCheckLifecycle.signal
+            this.colorCheckLifecycle.signal,
+            bundle.studioClassUpdates
           )
             ?.then((result) => {
               if (result === "unchanged") {

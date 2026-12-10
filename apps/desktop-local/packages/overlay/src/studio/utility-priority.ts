@@ -1,3 +1,19 @@
+const relativeCombinator = /^[>+~]/;
+function nestedSelector(local: string, parent: string) {
+  if (!parent) {
+    return local;
+  }
+  const scope = `:is(${parent})`;
+  if (local.includes("&")) {
+    return local.replaceAll("&", () => scope);
+  }
+  // A relative combinator follows the parent directly. For a selector list
+  // group its alternatives so that every branch stays under the parent.
+  return relativeCombinator.test(local)
+    ? `${scope} ${local}`
+    : `${scope} :is(${local})`;
+}
+
 /** A normal, unlayered site rule beats a Tailwind utility regardless of specificity. */
 export function unlayeredProperties(
   node: Element,
@@ -8,8 +24,8 @@ export function unlayeredProperties(
     return [];
   }
   const found = new Set<string>();
-  function record(rule: CSSStyleRule) {
-    if (!node.matches(rule.selectorText)) {
+  function record(rule: CSSStyleRule, selector: string) {
+    if (!node.matches(selector)) {
       return;
     }
     for (const property of properties) {
@@ -21,25 +37,30 @@ export function unlayeredProperties(
       }
     }
   }
-  function visit(rules: CSSRuleList) {
+  function visit(rules: CSSRuleList, parent = "") {
     for (const rule of rules) {
       // Use the owning realm's rule names. Canvas nodes live in an iframe.
       switch (rule.constructor.name) {
         case "CSSStyleRule": {
-          record(rule as CSSStyleRule);
+          const style = rule as CSSStyleRule;
+          const selector = nestedSelector(style.selectorText, parent);
+          record(style, selector);
+          if (style.cssRules?.length) {
+            visit(style.cssRules, selector);
+          }
           break;
         }
         case "CSSMediaRule": {
           const media = rule as CSSMediaRule;
           if (view?.matchMedia(media.conditionText).matches) {
-            visit(media.cssRules);
+            visit(media.cssRules, parent);
           }
           break;
         }
         case "CSSSupportsRule": {
           const supports = rule as CSSSupportsRule;
           if (view?.CSS.supports(supports.conditionText)) {
-            visit(supports.cssRules);
+            visit(supports.cssRules, parent);
           }
           break;
         }
