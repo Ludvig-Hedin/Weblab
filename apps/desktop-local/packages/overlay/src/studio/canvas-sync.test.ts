@@ -77,6 +77,43 @@ describe("pageShape", () => {
       query.mockRestore();
     }
   });
+  it("rechecks the local utility sheet if the first CSS response predates an image save", async () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementationOnce(host.querySelectorAll.bind(host));
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/_next/static/site.css";
+    host.append(link);
+    const rules = (selectorText: string) => ({ cssRules: [{ selectorText }] });
+    Object.defineProperty(link, "sheet", { value: rules(".small") });
+    try {
+      refreshSavedStyles(document, "job", [
+        { after: ["[width:43px]"], before: ["small"], imageSrc: "/mark.svg" },
+      ]);
+      const copy = link.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(copy, "isConnected", { value: true });
+      Object.defineProperty(copy, "sheet", {
+        configurable: true,
+        value: rules(".small"),
+      });
+      copy.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(copy.href).toContain("__weblab_css=job-1");
+      Object.defineProperty(copy, "sheet", {
+        value: rules(`.${CSS.escape("[width:43px]")}`),
+      });
+      copy.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(copy.href).toContain("__weblab_css=job-1");
+    } finally {
+      query.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a correctly updated frame with extra client-only siblings", () => {
     const tokens = new Set(["lg:new"]);
     const expected = ["0:h1 lg:new", "0:footer"];

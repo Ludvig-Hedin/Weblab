@@ -459,7 +459,82 @@ export async function serverMissed(
  */
 const refreshedCss = "data-weblab-refreshed-css";
 
-export function refreshSavedStyles(doc: Document, revision: string): void {
+// A cache-busted CSS request can still return the previous compilation. Look
+// for the writer's actual selectors in the same local utility sheet before
+// considering delivery complete. Leave unrelated bundles alone.
+function sheetSelectors(sheet: CSSStyleSheet | null): Set<string> {
+  const selectors = new Set<string>();
+  function visit(rules: CSSRuleList) {
+    for (const rule of rules) {
+      if ("selectorText" in rule) {
+        selectors.add((rule as CSSStyleRule).selectorText);
+      }
+      if ("cssRules" in rule) {
+        visit((rule as CSSGroupingRule).cssRules);
+      }
+    }
+  }
+  try {
+    if (sheet) {
+      visit(sheet.cssRules);
+    }
+  } catch {
+    // The browser may have detached this sheet during hot reload.
+  }
+  return selectors;
+}
+
+function watchImageUtilities(
+  original: HTMLLinkElement,
+  copy: HTMLLinkElement,
+  updates: readonly SavedClasses[],
+  url: URL,
+  revision: string
+) {
+  const images = updates.filter(({ imageSrc }) => imageSrc);
+  if (!images.length) {
+    return;
+  }
+  const previous = sheetSelectors(original.sheet);
+  const needed = new Set<string>();
+  for (const { before, after } of images) {
+    if (!before.some((name) => previous.has(`.${CSS.escape(name)}`))) {
+      continue;
+    }
+    for (const name of after) {
+      if (name.startsWith("[") && !before.includes(name)) {
+        needed.add(`.${CSS.escape(name)}`);
+      }
+    }
+  }
+  if (!needed.size) {
+    return;
+  }
+  let attempt = 0;
+  copy.addEventListener("load", () => {
+    const delivered = sheetSelectors(copy.sheet);
+    attempt += 1;
+    if (attempt > 5 || [...needed].every((name) => delivered.has(name))) {
+      return;
+    }
+    window.setTimeout(
+      () => {
+        if (!copy.isConnected || copy.previousElementSibling !== original) {
+          return;
+        }
+        url.searchParams.set("__weblab_css", `${revision}-${attempt}`);
+        copy.href = url.href;
+      },
+      250 * 2 ** (attempt - 1)
+    );
+  });
+}
+
+export function refreshSavedStyles(
+  doc: Document,
+  revision: string,
+  updates: readonly SavedClasses[] = []
+): void {
   for (const original of doc.querySelectorAll<HTMLLinkElement>(
     `link[rel~="stylesheet"][href]:not([${refreshedCss}])`
   )) {
@@ -489,6 +564,7 @@ export function refreshSavedStyles(doc: Document, revision: string): void {
     }
     copy.setAttribute(refreshedCss, revision);
     url.searchParams.set("__weblab_css", revision);
+    watchImageUtilities(original, copy, updates, url, revision);
     copy.href = url.href;
     if (previous?.hasAttribute(refreshedCss)) {
       previous.remove();

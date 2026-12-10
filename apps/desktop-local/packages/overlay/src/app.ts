@@ -7333,10 +7333,13 @@ export class AirshipApp {
     }
   }
 
-  private refreshFrameStyles(revision: string): void {
+  private refreshFrameStyles(
+    revision: string,
+    updates?: JobDiffBundle["studioClassUpdates"]
+  ): void {
     for (const frame of this.stage.loadedFrames?.() ?? []) {
       if (frame.contentDocument) {
-        refreshSavedStyles(frame.contentDocument, revision);
+        refreshSavedStyles(frame.contentDocument, revision, updates);
       }
     }
   }
@@ -7405,7 +7408,7 @@ export class AirshipApp {
         bundle.studioClassUpdates?.length ||
         files.some((path) => path.endsWith(".css"))
       ) {
-        this.refreshFrameStyles(bundle.jobId);
+        this.refreshFrameStyles(bundle.jobId, bundle.studioClassUpdates);
       }
       if (!local) {
         // A broadcast from another editor has no local selection or undo entry.
