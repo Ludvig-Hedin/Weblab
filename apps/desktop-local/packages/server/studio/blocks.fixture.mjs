@@ -809,6 +809,12 @@ test(
       ],
       [title]
     );
+    assert.deepEqual(result.studioTextUpdate, {
+      tagName: "h1",
+      classes: ["title"],
+      before: "Hello",
+      after: "Hello {world}",
+    });
     assert.ok(
       read(page).includes('<h1 className="title">{"Hello {world}"}</h1>')
     );

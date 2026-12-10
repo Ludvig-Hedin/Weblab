@@ -462,6 +462,19 @@ function requireDirectMode(profile) {
   }
 }
 
+function singleTextUpdate(targets, ops) {
+  const [op] = ops;
+  if (targets.length || ops.length !== 1 || op.op !== "text") {
+    return;
+  }
+  return {
+    after: op.to,
+    before: op.from,
+    classes: op.target.element.classes,
+    tagName: op.target.element.tagName,
+  };
+}
+
 export async function save(
   project,
   profile,
@@ -523,6 +536,7 @@ export async function save(
     }
     return {
       ...savedResult(ref, changes, effect, primaryFile, notes),
+      studioTextUpdate: singleTextUpdate(targets, ops),
       studioClassUpdates: ops.length ? undefined : classUpdates,
     };
   }

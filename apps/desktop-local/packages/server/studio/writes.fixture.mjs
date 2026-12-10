@@ -537,3 +537,93 @@ test("an important width needs evidence before splitting and must yield to other
     );
   }
 });
+
+test(
+  "an important display edit can be followed by another property in the same save",
+  fixture(async ({ root, profile, read, write }) => {
+    const file = "app/page.tsx";
+    write(file, markup.replace("card flex", "card"));
+    const element = { classes: ["card"], tagName: "main" };
+    await save(
+      root,
+      profile,
+      capture(root, file, 1, { element }),
+      {
+        prompt: "",
+        visualChanges: [
+          {
+            element,
+            studioMode: "only-this-one",
+            changes: [
+              {
+                property: "display",
+                from: "",
+                to: "flex",
+                studioUtilityPriority: true,
+              },
+              { property: "gap", from: "", to: "16px" },
+            ],
+          },
+        ],
+      },
+      noRootChange,
+      new AbortController().signal,
+      randomUUID()
+    );
+    const words = read(file).split('"')[1].split(" ");
+    const compiler = await compile("@tailwind utilities;");
+    const css = postcss.parse(compiler.build(words));
+    const declarations = [];
+    css.walkDecls((decl) =>
+      declarations.push([decl.prop, decl.value, !!decl.important])
+    );
+    assert.ok(
+      declarations.some(
+        ([prop, value, important]) =>
+          prop === "display" && value === "flex" && important
+      )
+    );
+    assert.ok(
+      declarations.some(([prop, value]) => prop === "gap" && value === "16px")
+    );
+  })
+);
+
+for (const token of ["flex!", "!flex"]) {
+  test(
+    `compiled ${token} is replaced at the same priority`,
+    fixture(async ({ root, profile, read, write }) => {
+      const file = "app/page.tsx";
+      const element = { classes: ["card", token], tagName: "main" };
+      write(file, markup.replace("card flex", element.classes.join(" ")));
+      const compiler = await compile(
+        "@layer utilities { @tailwind utilities; }"
+      );
+      const sheets = [
+        { path: "/_next/static/css/app.css", css: compiler.build([token]) },
+      ];
+      await save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              element,
+              studioMode: "only-this-one",
+              changes: [{ property: "display", from: "flex", to: "grid" }],
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      );
+      assert.equal(
+        read(file),
+        markup.replace("card flex", "card [display:grid]!")
+      );
+    })
+  );
+}

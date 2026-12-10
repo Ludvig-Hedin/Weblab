@@ -968,6 +968,13 @@ export interface JobDiffBundle extends JobHistorySummary {
     after: string[];
     imageSrc?: string;
   }[];
+  /** A verified single literal-text write can reconcile just that leaf. */
+  studioTextUpdate?: {
+    tagName: string;
+    classes: string[];
+    before: string;
+    after: string;
+  };
   studioEffect?: StudioEffect;
   studioUnsafe?: StudioUnsafeSite[];
   styleWarning?: string;

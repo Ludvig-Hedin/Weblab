@@ -61,7 +61,7 @@ const unsupportedValue = /[{};[\]"'<>\\&!]/;
 const whitespace = /\s+/g;
 const importantMarker = /^!|!$/g;
 const quotedUrl = /url\((["'])([\w\-./:%?=#~+@,]+)\1\)/g;
-export function utilityFor(property, value) {
+export function utilityFor(property, value, explicit = false) {
   // A quoted url() is the image control's spelling; a plain address needs no
   // quotes, and Tailwind's arbitrary values cannot carry them.
   const clean = value.trim().replace(quotedUrl, "url($2)");
@@ -70,7 +70,7 @@ export function utilityFor(property, value) {
       "This value cannot be written as a static Tailwind utility."
     );
   }
-  if (property === "display" && displays.has(clean)) {
+  if (!explicit && property === "display" && displays.has(clean)) {
     return displays.get(clean);
   }
   const encoded = clean.replaceAll("_", "\\_").replaceAll(whitespace, "_");

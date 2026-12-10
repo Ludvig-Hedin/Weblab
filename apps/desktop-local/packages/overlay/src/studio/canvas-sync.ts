@@ -1,3 +1,5 @@
+import type { JobDiffBundle } from "@airship/protocol";
+
 /**
  * Studio: keep the canvas showing what the site's files say.
  *
@@ -269,13 +271,54 @@ function hasSavedDelta(node: Element, { before, after }: SavedClasses) {
   );
 }
 
+function savedNodes(body: Element, update: SavedClasses) {
+  return Array.from(body.getElementsByClassName(update.after.join(" "))).filter(
+    (node) => hasSavedDelta(node, update)
+  );
+}
+
+function alignClassUpdate(
+  live: Element,
+  served: Element,
+  update: SavedClasses
+) {
+  const saved = savedNodes(served, update);
+  const [target] = saved;
+  if (!target) {
+    return true;
+  }
+  const positions = new Set(savedNodes(live, update).map(elementPosition));
+  if (saved.every((node) => positions.has(elementPosition(node)))) {
+    return true;
+  }
+  const src = target.localName === "img" && target.getAttribute("src");
+  const candidates = Array.from(
+    live.getElementsByClassName(update.before.join(" "))
+  ).filter(
+    (node) =>
+      !src || (node.localName === "img" && node.getAttribute("src") === src)
+  );
+  const [old] = candidates;
+  if (
+    saved.length !== 1 ||
+    candidates.length !== 1 ||
+    !old ||
+    elementPosition(old) !== elementPosition(target)
+  ) {
+    return false;
+  }
+  applySavedClasses(old, update.before, update.after);
+  return true;
+}
+
 /** A save in another window has no selected node in this one. Update it only
  * when both documents independently identify one element at the same position. */
 export function alignServerClasses(
   live: Element,
   served: Element,
   updates: readonly SavedClasses[]
-): void {
+): boolean {
+  let aligned = true;
   for (const update of updates) {
     const { before, after, imageSrc } = update;
     if (!(before.length && after.length)) {
@@ -289,26 +332,11 @@ export function alignServerClasses(
       }
       continue;
     }
-    const originals = live.getElementsByClassName(before.join(" "));
-    const saved = served.getElementsByClassName(after.join(" "));
-    const [target] = Array.from(saved);
-    if (saved.length !== 1 || !target) {
-      continue;
-    }
-    const src = target.localName === "img" && target.getAttribute("src");
-    const candidates = Array.from(originals).filter(
-      (node) =>
-        !src || (node.localName === "img" && node.getAttribute("src") === src)
-    );
-    const [old] = candidates;
-    if (
-      candidates.length === 1 &&
-      old &&
-      elementPosition(old) === elementPosition(target)
-    ) {
-      applySavedClasses(old, before, after);
+    if (!alignClassUpdate(live, served, update)) {
+      aligned = false;
     }
   }
+  return aligned;
 }
 
 function awaitingSavedClasses(
@@ -329,20 +357,60 @@ function awaitingSavedClasses(
     return (
       before.length > 0 &&
       after.length > 0 &&
-      after.some((name) => !before.includes(name)) &&
-      !served.getElementsByClassName(after.join(" ")).length &&
+      !savedNodes(served, update).length &&
       served.getElementsByClassName(before.join(" ")).length > 0
     );
   });
 }
 
-export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
+type TextUpdate = NonNullable<JobDiffBundle["studioTextUpdate"]>;
+
+function textLeaves(body: Element, update: TextUpdate, value: string) {
+  return Array.from(body.getElementsByTagName(update.tagName)).filter(
+    (node) =>
+      !node.childElementCount &&
+      node.textContent === value &&
+      update.classes.every((name) => node.classList.contains(name))
+  );
+}
+
+// Hydration may change the rest of the page. A literal-only save concerns
+// one plain leaf and needs confirmation from the freshly served document.
+function alignServerText(live: Element, served: Element, update: TextUpdate) {
+  const targets = textLeaves(served, update, update.after);
+  if (!targets.length) {
+    return null;
+  }
+  if (targets.length !== 1) {
+    return "reload";
+  }
+  const position = elementPosition(targets[0]);
+  const applied = textLeaves(live, update, update.after);
+  if (applied.some((node) => elementPosition(node) === position)) {
+    return "in-sync";
+  }
+  const originals = textLeaves(live, update, update.before);
+  const old = originals.find((node) => elementPosition(node) === position);
+  if (
+    old?.childNodes.length !== 1 ||
+    old.firstChild?.nodeType !== Node.TEXT_NODE
+  ) {
+    return "reload";
+  }
+  old.firstChild.nodeValue = update.after;
+  return "in-sync";
+}
+
+export type ShapeReader = (
+  view: Window
+) => Promise<string[] | "reload" | "in-sync" | null>;
 
 /** Share the server response, but reconcile each frame against its own live DOM. */
 export function sharedShapes(
   tracked?: ReadonlySet<string>,
   updates: readonly SavedClasses[] = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  text?: TextUpdate
 ): ShapeReader {
   const seen = new Map<string, Promise<HTMLElement | null>>();
   const retries = new Map<string, Promise<HTMLElement | null>>();
@@ -362,7 +430,8 @@ export function sharedShapes(
     if (
       served &&
       !signal?.aborted &&
-      awaitingSavedClasses(doc.body, served, updates)
+      (awaitingSavedClasses(doc.body, served, updates) ||
+        (text && !textLeaves(served, text, text.after).length))
     ) {
       served = await request(retries, key, view);
     }
@@ -388,7 +457,12 @@ export function sharedShapes(
     if (awaitingSavedClasses(doc.body, served, updates)) {
       return null;
     }
-    alignServerClasses(doc.body, served, updates);
+    if (text) {
+      return alignServerText(doc.body, served, text);
+    }
+    if (!alignServerClasses(doc.body, served, updates)) {
+      return "reload";
+    }
     return pageShape(served, tracked);
   };
 }
@@ -421,7 +495,7 @@ export type SyncResult =
 export async function syncFrame(
   iframe: HTMLIFrameElement,
   signal: AbortSignal,
-  reload: (iframe: HTMLIFrameElement) => void,
+  reload: (iframe: HTMLIFrameElement) => boolean | undefined,
   shapes: ShapeReader = serverShape,
   tracked?: ReadonlySet<string>
 ): Promise<SyncResult> {
@@ -439,9 +513,13 @@ export async function syncFrame(
   if (!want || signal.aborted) {
     return "skipped";
   }
+  const reloadFrame = (): SyncResult =>
+    reload(iframe) === false ? "skipped" : "reloaded";
+  if (want === "in-sync") {
+    return want;
+  }
   if (want === "reload") {
-    reload(iframe);
-    return "reloaded";
+    return reloadFrame();
   }
   if (matchesSavedShape(pageShape(doc.body, tracked), want, tracked)) {
     return "in-sync";
@@ -469,8 +547,7 @@ export async function syncFrame(
   if (signal.aborted) {
     return "skipped";
   }
-  reload(iframe);
-  return "reloaded";
+  return reloadFrame();
 }
 
 function skippedEditorNode(node: Element): boolean {

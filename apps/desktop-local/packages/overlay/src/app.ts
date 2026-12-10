@@ -989,6 +989,7 @@ export class AirshipApp {
     string,
     {
       files: string[];
+      text?: JobDiffBundle["studioTextUpdate"];
       classes: Set<string>;
       updates: { node: WeakRef<Element>; before: string[]; after: string[] }[];
     }
@@ -998,6 +999,7 @@ export class AirshipApp {
     id: string;
     classes: Set<string>;
     reverse: JobDiffBundle["studioClassUpdates"];
+    text?: JobDiffBundle["studioTextUpdate"];
   };
   /** Studio: the second canvas check after a save, cancelled by the next one. */
   private canvasRecheck: number | undefined;
@@ -6905,7 +6907,9 @@ export class AirshipApp {
   private syncStudioCanvas(
     tracked?: ReadonlySet<string>,
     followUp = true,
-    updates?: JobDiffBundle["studioClassUpdates"]
+    updates?: JobDiffBundle["studioClassUpdates"],
+    text?: JobDiffBundle["studioTextUpdate"],
+    reloaded = new WeakSet<HTMLIFrameElement>()
   ): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
     if (!frames.length) {
@@ -6916,13 +6920,25 @@ export class AirshipApp {
     const ctl = new AbortController();
     this.canvasSync = ctl;
     this.root.dataset.canvasSync = "checking";
-    const shapes = sharedShapes(tracked, updates, ctl.signal);
+    const shapes = sharedShapes(tracked, updates, ctl.signal, text);
     Promise.all(
       frames.map((iframe) =>
         syncFrame(
           iframe,
           ctl.signal,
-          (frame) => this.reloadFrame(frame, Boolean(tracked?.size)),
+          (frame) => {
+            if (
+              reloaded.has(frame) ||
+              !this.reloadFrame(
+                frame,
+                Boolean(updates?.length || tracked?.size || text)
+              )
+            ) {
+              return false;
+            }
+            reloaded.add(frame);
+            return true;
+          },
           shapes,
           tracked
         )
@@ -6939,7 +6955,8 @@ export class AirshipApp {
         // old page until then, so canvas and server looked the same.
         if (followUp) {
           this.canvasRecheck = window.setTimeout(
-            () => this.syncStudioCanvas(tracked, false, updates),
+            () =>
+              this.syncStudioCanvas(tracked, false, updates, text, reloaded),
             CANVAS_RECHECK_MS
           );
         }
@@ -7012,33 +7029,37 @@ export class AirshipApp {
    * server after a fresh load renders differently in the browser on its own
    * (client-only markup), so it is never reloaded again this session.
    */
-  private reloadFrame(iframe: HTMLIFrameElement, savedClasses = false): void {
+  private reloadFrame(iframe: HTMLIFrameElement, targeted = false): boolean {
     const view = iframe.contentWindow;
     const path = view?.location.pathname ?? "";
     // Unsaved Style changes live only on the canvas: a reload would hide
     // them while they still count as pending. The next save checks again.
     if (
       !view ||
-      (!savedClasses && this.unsyncablePaths.has(path)) ||
+      (!targeted && this.unsyncablePaths.has(path)) ||
       this.hasPendingEdits()
     ) {
-      return;
+      return false;
     }
-    iframe.addEventListener(
-      "load",
-      () => {
-        const doc = iframe.contentDocument;
-        if (!doc) {
-          return;
-        }
-        const ctl = new AbortController();
-        syncFrame(iframe, ctl.signal, () =>
-          this.unsyncablePaths.add(path)
-        ).catch(() => undefined);
-      },
-      { once: true }
-    );
+    if (!targeted) {
+      iframe.addEventListener(
+        "load",
+        () => {
+          const doc = iframe.contentDocument;
+          if (!doc) {
+            return;
+          }
+          const ctl = new AbortController();
+          syncFrame(iframe, ctl.signal, () => {
+            this.unsyncablePaths.add(path);
+            return false;
+          }).catch(() => undefined);
+        },
+        { once: true }
+      );
+    }
     view.location.reload();
+    return true;
   }
 
   /** Studio: the site's components and 404 page, after anything that may change them. */
@@ -7389,11 +7410,13 @@ export class AirshipApp {
     }
     this.refreshFrameStyles(`undo-${jobId}`);
     this.wakeIfUnchanged(saved?.files ?? []);
+    const text = saved?.text ?? observed?.text;
     if (!(observed && this.hasPendingEdits())) {
       this.syncStudioCanvas(
         saved?.classes ?? observed?.classes,
         true,
-        observed?.reverse
+        observed?.reverse,
+        text && { ...text, before: text.after, after: text.before }
       );
     }
     this.studioSaveFiles.delete(jobId);
@@ -7442,6 +7465,7 @@ export class AirshipApp {
         const classes = changedClasses(bundle.diffs);
         this.observedStudioSave = {
           classes,
+          text: bundle.studioTextUpdate,
           id: bundle.jobId,
           reverse: bundle.studioClassUpdates?.map(
             ({ before, after, ...identity }) => ({
@@ -7451,7 +7475,12 @@ export class AirshipApp {
             })
           ),
         };
-        this.syncStudioCanvas(classes, true, bundle.studioClassUpdates);
+        this.syncStudioCanvas(
+          classes,
+          true,
+          bundle.studioClassUpdates,
+          bundle.studioTextUpdate
+        );
         return;
       }
       this.studioSaves.push(bundle.jobId);
@@ -7470,6 +7499,7 @@ export class AirshipApp {
       );
       this.studioSaveFiles.set(bundle.jobId, {
         classes: changedClasses(bundle.diffs),
+        text: bundle.studioTextUpdate,
         files,
         updates,
       });
@@ -7477,7 +7507,8 @@ export class AirshipApp {
         this.syncStudioCanvas(
           this.studioSaveFiles.get(bundle.jobId)?.classes,
           true,
-          bundle.studioClassUpdates
+          bundle.studioClassUpdates,
+          bundle.studioTextUpdate
         );
       }
       this.wakeIfUnchanged(files);
@@ -7653,7 +7684,8 @@ export class AirshipApp {
           this.syncStudioCanvas(
             this.studioSaveFiles.get(bundle.jobId)?.classes,
             true,
-            bundle.studioClassUpdates
+            bundle.studioClassUpdates,
+            bundle.studioTextUpdate
           )
         )
         .catch((error: unknown) => {

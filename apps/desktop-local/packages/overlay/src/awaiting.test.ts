@@ -134,7 +134,8 @@ describe("Studio save broadcasts", () => {
         expect(receiver.syncStudioCanvas).toHaveBeenLastCalledWith(
           new Set(["blue"]),
           true,
-          [{ after: ["hero"], before: ["hero", "blue"], id: "peer" }]
+          [{ after: ["hero"], before: ["hero", "blue"], id: "peer" }],
+          undefined
         );
       }
     }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Studio can save important display changes alongside spacing and alignment. The canvas reloads once when it cannot identify a saved class change and updates a verified literal text edit in place.
+
 - Studio now requires a unique static render path for unmapped saves, replaces conflicting important utilities only when it can preserve their other styles, checks an image’s position before updating the canvas, and re-fetches the original stylesheet if Undo cannot verify a replacement.
 
 - The independent hover check waits for the saved classes and measures the hovered element again if hot reload replaces it or delivers its stylesheet later.

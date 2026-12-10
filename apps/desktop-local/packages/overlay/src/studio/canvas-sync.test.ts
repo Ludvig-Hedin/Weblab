@@ -391,6 +391,75 @@ describe("syncFrame", () => {
     }
   });
 
+  it("reloads when the saved footer class cannot be aligned to its original position", async () => {
+    const { doc, iframe } = frameWith(
+      '<footer><div class="footer_inner"></div><div class="wide"></div></footer>',
+      '<footer><div></div><div class="footer_inner wide"></div></footer>'
+    );
+    try {
+      const reload = vi.fn();
+      const tracked = new Set(["wide"]);
+      const read = sharedShapes(tracked, [
+        { before: ["footer_inner"], after: ["footer_inner", "wide"] },
+      ]);
+      expect(
+        await syncFrame(
+          iframe,
+          new AbortController().signal,
+          reload,
+          read,
+          tracked
+        )
+      ).toBe("reloaded");
+      expect(reload).toHaveBeenCalledOnce();
+      expect(doc.querySelector("footer div")?.className).toBe("footer_inner");
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("keeps the saved footer class until the server confirms Undo removed it", async () => {
+    const html = '<footer><div class="footer_inner wide"></div></footer>';
+    const { doc, iframe, view } = frameWith(html, html);
+    try {
+      const read = sharedShapes(new Set(["wide"]), [
+        {
+          after: ["footer_inner"],
+          before: ["footer_inner", "wide"],
+        },
+      ]);
+      expect(await read(view)).toBeNull();
+      expect(
+        doc.querySelector(".footer_inner")?.classList.contains("wide")
+      ).toBe(true);
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("reconciles a literal text save without reloading for unrelated hydrated content", async () => {
+    const { doc, iframe } = frameWith(
+      '<main><aside>Client only</aside></main><footer><div class="label">Cardinal</div></footer>',
+      '<main></main><footer><div class="label">Studio matrix</div></footer>'
+    );
+    try {
+      const reload = vi.fn();
+      const read = sharedShapes(undefined, [], undefined, {
+        tagName: "div",
+        classes: ["label"],
+        before: "Cardinal",
+        after: "Studio matrix",
+      });
+      expect(
+        await syncFrame(iframe, new AbortController().signal, reload, read)
+      ).toBe("in-sync");
+      expect(doc.querySelector(".label")?.textContent).toBe("Studio matrix");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      iframe.remove();
+    }
+  });
+
   it("does not accept a pre-save server response as proof that the canvas is current", async () => {
     const old = '<main><h1 class="hero">Title</h1></main>';
     const saved = '<main><h1 class="hero saved">Title</h1></main>';
