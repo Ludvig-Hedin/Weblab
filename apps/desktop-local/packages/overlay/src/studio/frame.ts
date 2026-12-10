@@ -344,7 +344,6 @@ export class StudioFrame {
     this.sideBtn = el(
       "button",
       {
-        // The bar shows this as an icon; the name stays for screen readers.
         "aria-label": "Side by side",
         "aria-pressed": "false",
         class: `${cls("sf-btn")} ${cls("sf-side")}`,

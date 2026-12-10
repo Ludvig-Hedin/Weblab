@@ -417,8 +417,8 @@ ${S} .${P}-cmp-bar {
 ${S} .${P}-cmp-crumb { height: 28px; padding: 0 8px; border-radius: 8px; }
 ${S} .${P}-cmp-note { color: var(--ap-text-tertiary); }
 /* Lighter top bar (owner, 2026-12-10: "messy and bulky"). One 28 px control
-   height and 13 px text, no separators or logo, icon-only back and Side by
-   side (both keep their names and tooltips), quiet secondary controls, and
+   height and 13 px text, no separators or logo, quiet grey "All sites" and
+   Side by side, quiet secondary controls, and
    unsaved work as a small dot instead of orange text. */
 ${S} .${P}-sf-top { gap: 8px; padding: 0 10px; }
 ${S}[data-studio-hostbar] .${P}-sf-top { padding-left: 80px; }
@@ -429,21 +429,25 @@ ${S} .${P}-sf-top-mid { gap: 4px; }
 ${S} .${P}-sf-top-r { gap: 2px; }
 ${S} .${P}-sf-top .${P}-sf-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
 ${S} .${P}-sf-top .${P}-sf-icon { width: 28px; height: 28px; border-radius: 8px; }
-${S} .${P}-sf-top .${P}-sf-sites { width: 28px; padding: 0; color: var(--ap-icon-secondary); }
-${S} .${P}-sf-top .${P}-sf-sites:hover { color: var(--ap-icon-primary); }
-${S} .${P}-sf-top .${P}-sf-sites > span:not(.${P}-ic),
-${S} .${P}-sf-top .${P}-sf-side > span:not(.${P}-ic) { display: none; }
-${S} .${P}-sf-top .${P}-sf-side { width: 28px; padding: 0; color: var(--ap-icon-secondary); }
+/* Labels stay (review 2026-12-10: a bare arrow and a bare columns icon read
+   as browser-back and as a fourth device). Quiet grey until hovered. */
+${S} .${P}-sf-top .${P}-sf-sites { padding: 0 8px 0 4px; gap: 2px; color: var(--ap-text-secondary); }
+${S} .${P}-sf-top .${P}-sf-sites:hover { color: var(--ap-text-primary); }
+${S} .${P}-sf-top .${P}-sf-side { color: var(--ap-text-secondary); }
 ${S} .${P}-sf-top .${P}-sf-side:hover,
-${S} .${P}-sf-top .${P}-sf-side[aria-pressed="true"] { color: var(--ap-icon-primary); }
+${S} .${P}-sf-top .${P}-sf-side[aria-pressed="true"] { color: var(--ap-text-primary); }
+/* The device switch alone sits in the window's centre (the Mac buttons pad the
+   left side only); Side by side hangs off its right. */
+${S} .${P}-sf-top-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+${S} .${P}-sf-top .${P}-sf-side { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; }
 ${S} .${P}-sf-title { font-size: 13px; }
 ${S} .${P}-sf-save { margin-left: 2px; font-size: 12px; }
-${S} .${P}-sf-save-pending { color: var(--ap-text-tertiary); }
+${S} .${P}-sf-save-pending { color: var(--ap-text-secondary); }
 ${S} .${P}-sf-save-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ap-semantic-warning); flex: none; }
 ${S} .${P}-sf-top .${P}-sf-seg { padding: 2px; border-radius: 8px; }
 ${S} .${P}-sf-top .${P}-sf-seg-btn { width: 28px; height: 24px; border-radius: 6px; }
 ${S} .${P}-sf-top .${P}-sf-plate { border-radius: 6px; }
-${S} .${P}-sf-top .${P}-sf-preview { box-shadow: none; color: var(--ap-text-secondary); }
+${S} .${P}-sf-top .${P}-sf-preview { box-shadow: none; color: var(--ap-text-secondary); margin-left: 8px; }
 ${S} .${P}-sf-top .${P}-sf-preview:hover { color: var(--ap-text-primary); }
 ${S} .${P}-sf-top .${P}-sf-btn-primary { padding: 0 12px; }
 ${S} .${P}-sf-top .${P}-sf-btn-primary:hover { color: #fff; }
