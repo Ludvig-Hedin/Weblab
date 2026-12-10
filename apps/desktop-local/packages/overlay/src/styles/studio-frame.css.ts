@@ -440,6 +440,15 @@ ${S} .${P}-sf-top .${P}-sf-side[aria-pressed="true"] { color: var(--ap-text-prim
    left side only); Side by side hangs off its right. */
 ${S} .${P}-sf-top-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 ${S} .${P}-sf-top .${P}-sf-side { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); white-space: nowrap; }
+/* The centred switch is out of the flow, so the left group stops short of it
+   and a long site name ends in "…". In a narrow window Side by side is its icon. */
+${S} .${P}-sf-top-l { max-width: calc(50vw - 66px - 10px); }
+${S}[data-studio-hostbar] .${P}-sf-top-l { max-width: calc(50vw - 66px - 80px); }
+${S} .${P}-sf-top .${P}-sf-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1040px) {
+  ${S} .${P}-sf-top .${P}-sf-side > span:not(.${P}-ic) { display: none; }
+  ${S} .${P}-sf-top .${P}-sf-side { width: 28px; padding: 0; }
+}
 ${S} .${P}-sf-title { font-size: 13px; }
 ${S} .${P}-sf-save { margin-left: 2px; font-size: 12px; }
 ${S} .${P}-sf-save-pending { color: var(--ap-text-secondary); }
