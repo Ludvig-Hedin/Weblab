@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  alignServerClasses,
   applySavedClasses,
   changedClasses,
   matchesSavedShape,
@@ -17,6 +18,27 @@ const body = (html: string): HTMLElement => {
   doc.body.innerHTML = html;
   return doc.body;
 };
+
+describe("reconciling saved class receipts against the served page", () => {
+  const update = [{ after: ["hero", "wide"], before: ["hero"] }];
+  it("applies only the confirmed delta at the same unique position", () => {
+    const old = body('<main><h1 class="hero animated">Title</h1></main>');
+    const served = body('<main><h1 class="hero wide">Title</h1></main>');
+    alignServerClasses(old, served, update);
+    expect(old.querySelector("h1")?.className).toBe("hero animated wide");
+  });
+  it("leaves ambiguous matches and relocated content alone", () => {
+    const served = body('<main><h1 class="hero wide"></h1></main>');
+    for (const html of [
+      '<main><h1 class="hero"></h1><h1 class="hero"></h1></main>',
+      '<aside><h1 class="hero"></h1></aside>',
+    ]) {
+      const old = body(html);
+      alignServerClasses(old, served, update);
+      expect(old.querySelector(".wide")).toBeNull();
+    }
+  });
+});
 
 describe("pageShape", () => {
   it("revalidates only Next's own CSS without changing link order or losing query parameters", () => {

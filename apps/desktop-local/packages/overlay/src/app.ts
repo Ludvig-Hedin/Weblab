@@ -6853,7 +6853,8 @@ export class AirshipApp {
    */
   private syncStudioCanvas(
     tracked?: ReadonlySet<string>,
-    followUp = true
+    followUp = true,
+    updates?: JobDiffBundle["studioClassUpdates"]
   ): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
     if (!frames.length) {
@@ -6864,7 +6865,7 @@ export class AirshipApp {
     const ctl = new AbortController();
     this.canvasSync = ctl;
     this.root.dataset.canvasSync = "checking";
-    const shapes = sharedShapes(tracked);
+    const shapes = sharedShapes(tracked, updates, ctl.signal);
     Promise.all(
       frames.map((iframe) =>
         syncFrame(
@@ -6887,7 +6888,7 @@ export class AirshipApp {
         // old page until then, so canvas and server looked the same.
         if (followUp) {
           this.canvasRecheck = window.setTimeout(
-            () => this.syncStudioCanvas(tracked, false),
+            () => this.syncStudioCanvas(tracked, false, updates),
             CANVAS_RECHECK_MS
           );
         }
@@ -7358,7 +7359,11 @@ export class AirshipApp {
       }
       if (!local) {
         // A broadcast from another editor has no local selection or undo entry.
-        this.syncStudioCanvas(changedClasses(bundle.diffs));
+        this.syncStudioCanvas(
+          changedClasses(bundle.diffs),
+          true,
+          bundle.studioClassUpdates
+        );
         return;
       }
       this.studioSaves.push(bundle.jobId);
@@ -7381,7 +7386,11 @@ export class AirshipApp {
         updates,
       });
       if (!(this.applyingVisual || this.hasPendingEdits())) {
-        this.syncStudioCanvas(this.studioSaveFiles.get(bundle.jobId)?.classes);
+        this.syncStudioCanvas(
+          this.studioSaveFiles.get(bundle.jobId)?.classes,
+          true,
+          bundle.studioClassUpdates
+        );
       }
       this.wakeIfUnchanged(files);
     }
@@ -7547,7 +7556,11 @@ export class AirshipApp {
       this.root.dataset.canvasSync = "handoff";
       dropWhenReplaced(this.structureSet.insertedNodes())
         .then(() =>
-          this.syncStudioCanvas(this.studioSaveFiles.get(bundle.jobId)?.classes)
+          this.syncStudioCanvas(
+            this.studioSaveFiles.get(bundle.jobId)?.classes,
+            true,
+            bundle.studioClassUpdates
+          )
         )
         .catch((error: unknown) => {
           this.root.dataset.canvasSync = `handoff failed: ${String(error)}`;

@@ -190,10 +190,11 @@ export function settled(doc: Document, signal: AbortSignal): Promise<void> {
 }
 
 /** What the dev server renders for this frame's page now. */
-export async function serverShape(
-  view: Window,
-  tracked?: ReadonlySet<string>
-): Promise<string[] | null> {
+interface SavedClasses {
+  after: string[];
+  before: string[];
+}
+async function serverBody(view: Window): Promise<HTMLElement | null> {
   try {
     const res = await view.fetch(view.location.href, {
       cache: "no-store",
@@ -202,33 +203,87 @@ export async function serverShape(
     if (!res.ok) {
       return null;
     }
-    const html = await res.text();
-    // Parsed in the editor's realm: only the outline is read from it.
-    const parsed = new DOMParser().parseFromString(html, "text/html");
-    return pageShape(parsed.body, tracked);
+    return new DOMParser().parseFromString(await res.text(), "text/html").body;
   } catch {
-    // The dev server is restarting, or the page moved. Nothing to compare.
     return null;
   }
 }
+export async function serverShape(
+  view: Window,
+  tracked?: ReadonlySet<string>
+): Promise<string[] | null> {
+  const body = await serverBody(view);
+  return body ? pageShape(body, tracked) : null;
+}
 
-/** Reads the server's outline of a page. */
+function elementPosition(node: Element): string {
+  const parts: string[] = [];
+  let current: Element | null = node;
+  while (current?.parentElement) {
+    const peers = Array.from(current.parentElement.children).filter(
+      (sibling) => sibling.tagName === current?.tagName
+    );
+    parts.push(`${current.tagName}#${current.id}:${peers.indexOf(current)}`);
+    current = current.parentElement;
+  }
+  return parts.join("/");
+}
+
+/** A save in another window has no selected node in this one. Update it only
+ * when both documents independently identify one element at the same position. */
+export function alignServerClasses(
+  live: Element,
+  served: Element,
+  updates: readonly SavedClasses[]
+): void {
+  for (const { before, after } of updates) {
+    if (!(before.length && after.length)) {
+      continue;
+    }
+    const originals = live.getElementsByClassName(before.join(" "));
+    const saved = served.getElementsByClassName(after.join(" "));
+    const old = originals.item(0),
+      target = saved.item(0);
+    if (
+      originals.length === 1 &&
+      saved.length === 1 &&
+      old &&
+      target &&
+      elementPosition(old) === elementPosition(target)
+    ) {
+      applySavedClasses(old, before, after);
+    }
+  }
+}
+
 export type ShapeReader = (view: Window) => Promise<string[] | null>;
 
-/**
- * One read per page for a whole check: frames side by side show the same
- * page, and one server render answers them all.
- */
-export function sharedShapes(tracked?: ReadonlySet<string>): ShapeReader {
-  const seen = new Map<string, Promise<string[] | null>>();
-  return (view) => {
+/** Share the server response, but reconcile each frame against its own live DOM. */
+export function sharedShapes(
+  tracked?: ReadonlySet<string>,
+  updates: readonly SavedClasses[] = [],
+  signal?: AbortSignal
+): ShapeReader {
+  const seen = new Map<string, Promise<HTMLElement | null>>();
+  return async (view) => {
     const key = view.location.href;
-    let shape = seen.get(key);
-    if (!shape) {
-      shape = serverShape(view, tracked);
-      seen.set(key, shape);
+    const doc = view.document;
+    let pending = seen.get(key);
+    if (!pending) {
+      pending = serverBody(view);
+      seen.set(key, pending);
     }
-    return shape;
+    const served = await pending;
+    if (
+      !served ||
+      signal?.aborted ||
+      doc !== view.document ||
+      key !== view.location.href
+    ) {
+      return null;
+    }
+    alignServerClasses(doc.body, served, updates);
+    return pageShape(served, tracked);
   };
 }
 
