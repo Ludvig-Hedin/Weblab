@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Studio now requires a unique static render path for unmapped saves, replaces conflicting important utilities only when it can preserve their other styles, checks an image’s position before updating the canvas, and re-fetches the original stylesheet if Undo cannot verify a replacement.
+
 - The independent hover check waits for the saved classes and measures the hovered element again if hot reload replaces it or delivers its stylesheet later.
 
 - Studio refuses ambiguous dynamic headings, preserves responsive widths and combined utilities, verifies repeated images by position, checks Undo stylesheets against their prior declarations and detects overrides inside nested media rules.

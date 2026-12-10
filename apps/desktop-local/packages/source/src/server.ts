@@ -48,9 +48,9 @@ const NEXT_BROWSER_CHUNK = /^https?:\/\/[^/]+\/_next\/static\/chunks\//;
 const NEEDS_MAPPING =
   /^(?:file:|about:|turbopack:|webpack(?:-internal)?:|\[project\])|\?|[\\/]\.next[\\/]/;
 
-const JSX_FILES = new Set([".js", ".jsx", ".tsx"]);
+const ROUTE_FILES = new Set([".js", ".jsx", ".tsx", ".ts", ".mdx"]);
 export function studioJsxFiles(cwd: string): string[] {
-  const files = walkFiles(cwd, { extensions: JSX_FILES });
+  const files = walkFiles(cwd, { extensions: ROUTE_FILES });
   return files.length >= MAX_FILES
     ? []
     : files.map((file) => toPosix(relative(cwd, file)));

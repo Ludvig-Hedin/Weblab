@@ -85,15 +85,6 @@ function selectorPart(part) {
 const nextModuleClass = /^([\w-]+)-module__[\w-]+__([\w-]+)$/;
 const moduleStylesheet = /\.module\.css$/;
 
-function dynamicClasses(opening) {
-  return (
-    staticWords(opening) === null ||
-    opening.attributes.some(
-      (attribute) => attribute.type === "JSXSpreadAttribute"
-    )
-  );
-}
-
 function matchesLiteral(opening, spec, imports) {
   if (opening?.name?.name !== spec.tag) {
     return false;
@@ -120,126 +111,188 @@ function matchesLiteral(opening, spec, imports) {
   );
 }
 
-// Fragments, conditionals and mapped elements can all render directly under
-// this parent. Stop at each JSX element so deeper descendants stay excluded.
-function* renderedChildren(node) {
-  const pending = [...node.children];
-  while (pending.length) {
-    const child = pending.pop();
-    if (child.type === "JSXElement") {
-      yield child;
-    } else {
-      pending.push(...childNodes(child));
-    }
+// Recovery has no React source frame. Accept only the markup directly
+// returned by one static component in each route entry. All other JavaScript
+// could render another instance or prevent the apparent match from rendering.
+function simpleRender(declaration) {
+  const fn =
+    declaration?.type === "VariableDeclaration" &&
+    declaration.declarations.length === 1
+      ? declaration.declarations[0].init
+      : declaration;
+  if (!["FunctionDeclaration", "ArrowFunctionExpression"].includes(fn?.type)) {
+    return null;
   }
-}
-
-function* childMatches(owner, target, imports, verified) {
-  for (const node of renderedChildren(owner)) {
-    const child = node.openingElement;
-    if (child.name?.name !== target.tag) {
-      continue;
+  let { body } = fn;
+  if (body.type === "BlockStatement") {
+    const [statement] = body.body;
+    if (body.body.length !== 1 || statement.type !== "ReturnStatement") {
+      return null;
     }
-    const matches = matchesLiteral(child, target, imports);
-    if (!(matches || dynamicClasses(child))) {
-      continue;
-    }
-    // Runtime text can precede a static fragment, so only reject a
-    // different title when every part of it is known.
-    const dynamicText = Array.from(nodes(node)).some(
-      ([part]) =>
-        part.type === "JSXExpressionContainer" &&
-        part.expression.type !== "StringLiteral"
+    body = statement.argument;
+  }
+  const [props] = fn.params;
+  const takesChildren =
+    props?.type === "ObjectPattern" &&
+    props.properties.some(
+      (prop) =>
+        prop.type === "ObjectProperty" &&
+        !prop.computed &&
+        prop.key.name === "children" &&
+        prop.value.type === "Identifier" &&
+        prop.value.name === "children"
     );
-    const text = dynamicText ? "" : textOf(node);
-    if (text && target.text && !text.startsWith(target.text)) {
-      continue;
-    }
-    yield verified &&
-    matches &&
-    !child.attributes.some((a) => a.type === "JSXSpreadAttribute")
-      ? child.loc.start.line
-      : null;
-  }
+  return { body, takesChildren };
 }
 
-function* matchingLines(source, parent, target) {
-  const ast = program(source);
-  const imports = new Map(
-    ast.program.body
-      .filter(
-        (n) =>
-          n.type === "ImportDeclaration" &&
-          moduleStylesheet.test(n.source.value)
-      )
-      .flatMap((n) =>
-        n.specifiers
-          .filter((spec) => spec.type === "ImportDefaultSpecifier")
-          .map((spec) => [spec.local.name, n.source.value])
-      )
-  );
-  for (const [owner] of nodes(ast)) {
-    if (
-      owner.type !== "JSXElement" ||
-      owner.openingElement.name?.name !== parent.tag
-    ) {
-      continue;
-    }
-    const opening = owner.openingElement;
-    const verified =
-      matchesLiteral(opening, parent, imports) &&
-      !opening.attributes.some((a) => a.type === "JSXSpreadAttribute");
-    if (!(verified || dynamicClasses(opening))) {
-      continue;
-    }
-    yield* childMatches(owner, target, imports, verified);
-  }
-}
-
-function* fileMatches(root, file, parent, target) {
-  let source;
-  try {
-    source = readSource(root, file);
-  } catch {
-    // An opaque module only prevents recovery if this route imports it.
-    yield null;
-    return;
-  }
-  if (source.includes(`<${target.tag}`) && source.includes(`<${parent.tag}`)) {
-    yield* matchingLines(source, parent, target);
-  }
-}
-
-// React can report a module initialization frame for every child. Require a
-// unique authored parent/child pair before recovering a target from the DOM.
-export function locateStudioElement(root, files, element, ownsFile) {
-  const chain = element.selector?.split(" > ") ?? [];
-  const parent = selectorPart(chain.at(-2));
-  if (!(parent && element.classes?.length)) {
+function staticRender(source) {
+  const imports = new Map();
+  const statements = program(source).program.body;
+  const exports = statements.filter((s) => s.type !== "ImportDeclaration");
+  const [entry] = exports;
+  if (
+    exports.length !== 1 ||
+    !["ExportDefaultDeclaration", "ExportNamedDeclaration"].includes(entry.type)
+  ) {
     return null;
   }
-  const target = {
-    classes: element.classes,
-    tag: element.tagName,
-    text: element.textPreview,
-  };
-  let match = null;
-  try {
-    for (const file of files) {
-      for (const line of fileMatches(root, file, parent, target)) {
-        if (line === null && !ownsFile?.(file)) {
-          continue;
-        }
-        if (line === null || match) {
-          return null;
-        }
-        match = { file, line };
+  for (const statement of statements) {
+    if (statement === entry || statement.importKind === "type") {
+      continue;
+    }
+    if (!statement.source.value.endsWith(".css")) {
+      return null;
+    }
+    for (const spec of statement.specifiers) {
+      if (
+        !moduleStylesheet.test(statement.source.value) ||
+        spec.type !== "ImportDefaultSpecifier"
+      ) {
+        return null;
       }
+      imports.set(spec.local.name, statement.source.value);
     }
+  }
+  const render = simpleRender(entry.declaration);
+  return render && { ...render, imports };
+}
+
+const htmlTag = /^[a-z][a-z0-9]*$/;
+function staticOpening(opening, imports) {
+  if (!htmlTag.test(nameOf(opening) ?? "") || opening.name.name === "script") {
+    return false;
+  }
+  return (
+    opening.attributes.every((attr) => {
+      if (
+        attr.type !== "JSXAttribute" ||
+        attr.name.name === "dangerouslySetInnerHTML"
+      ) {
+        return false;
+      }
+      if (attr.value === null || attr.value.type === "StringLiteral") {
+        return true;
+      }
+      const expr = attr.value.expression;
+      return (
+        attr.name.name === "className" &&
+        expr?.type === "MemberExpression" &&
+        !expr.computed &&
+        imports.has(expr.object.name) &&
+        expr.property.type === "Identifier"
+      );
+    }) &&
+    opening.attributes.filter((attr) => attr.name.name === "className")
+      .length <= 1
+  );
+}
+
+// Walk layouts and the page as one tree, substituting only a layout's plain
+// children slot. An opaque expression anywhere invalidates the whole proof.
+function visitStaticTree(node, parentMatches, inspect, children) {
+  switch (node?.type) {
+    case "JSXFragment":
+      return node.children.every((child) =>
+        visitStaticTree(child, parentMatches, inspect, children)
+      );
+    case "JSXText":
+      return true;
+    case "JSXExpressionContainer": {
+      const expr = node.expression;
+      if (expr.type === "StringLiteral" || expr.type === "JSXEmptyExpression") {
+        return true;
+      }
+      return (
+        expr.type === "Identifier" &&
+        expr.name === "children" &&
+        children(parentMatches)
+      );
+    }
+    case "JSXElement": {
+      const match = inspect(node, parentMatches);
+      return (
+        match !== null &&
+        node.children.every((child) =>
+          visitStaticTree(child, match, inspect, children)
+        )
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+export function locateStudioElement(root, files, element) {
+  const parent = selectorPart(element.selector?.split(" > ").at(-2));
+  if (!(parent && element.classes?.length && files.length)) {
+    return null;
+  }
+  const target = { classes: element.classes, tag: element.tagName };
+  const matches = [];
+  function visitFile(index, parentMatches) {
+    const file = files[index];
+    const render = staticRender(readSource(root, file));
+    if (!render) {
+      return false;
+    }
+    let usedSlot = false;
+    function children(underParent) {
+      if (!render.takesChildren || usedSlot || index + 1 >= files.length) {
+        return false;
+      }
+      usedSlot = true;
+      return visitFile(index + 1, underParent);
+    }
+    function inspect(node, underParent) {
+      const opening = node.openingElement;
+      if (!staticOpening(opening, render.imports)) {
+        return null;
+      }
+      if (underParent && matchesLiteral(opening, target, render.imports)) {
+        matches.push({
+          file,
+          line: opening.loc.start.line,
+          text: textOf(node),
+        });
+      }
+      return matchesLiteral(opening, parent, render.imports);
+    }
+    return (
+      visitStaticTree(render.body, parentMatches, inspect, children) &&
+      (index === files.length - 1 || usedSlot)
+    );
+  }
+  try {
+    if (!visitFile(0, false) || matches.length !== 1) {
+      return null;
+    }
+    const [{ file, line, text }] = matches;
+    return !element.textPreview || text.startsWith(element.textPreview)
+      ? { file, line }
+      : null;
   } catch {
     return null;
   }
-  return match && ownsFile?.(match.file) ? match : null;
 }
 
 function nameOf(opening) {

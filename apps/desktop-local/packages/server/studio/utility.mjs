@@ -35,7 +35,7 @@ export function variantPrefix(breakpoint, state, screens, webflowCurrent) {
   );
 }
 
-function splitUtility(token) {
+export function splitUtility(token) {
   let depth = 0;
   let prefixEnd = 0;
   let escaped = false;

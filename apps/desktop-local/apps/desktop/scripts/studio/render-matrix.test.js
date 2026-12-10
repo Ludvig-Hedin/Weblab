@@ -1,12 +1,17 @@
 import { existsSync } from "node:fs";
 import { expect, it } from "vitest";
 import { chromium } from "playwright";
+import { unlayeredProperties } from "../../../../packages/overlay/src/studio/utility-priority.ts";
 import { readSavedHover } from "./render-matrix.mjs";
 
 const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
-it.runIf(existsSync(chrome))(
+const inactiveHover = /991 px.*"opacity":"1"/;
+const missingClasses = /saved classes missing/;
+
+it(
   "measures a replacement hover target after its compiled rule arrives",
+  { skip: !existsSync(chrome), timeout: 20_000 },
   async () => {
     const browser = await chromium.launch({
       executablePath: chrome,
@@ -66,7 +71,7 @@ it.runIf(existsSync(chrome))(
       ).toEqual({ opacity: "1" });
       await expect(
         readSavedHover(page, cdp, selector, classes, wanted, 300)
-      ).rejects.toThrow(/991 px.*"opacity":"1"/);
+      ).rejects.toThrow(inactiveHover);
       await expect(
         readSavedHover(
           page,
@@ -76,10 +81,32 @@ it.runIf(existsSync(chrome))(
           { opacity: "1" },
           300
         )
-      ).rejects.toThrow(/saved classes missing/);
+      ).rejects.toThrow(missingClasses);
     } finally {
       await browser.close();
     }
-  },
-  20000
+  }
 );
+
+it("collects site rule priorities inside the isolated matrix page", {
+  skip: !existsSync(chrome),
+}, async () => {
+  const browser = await chromium.launch({
+    executablePath: chrome,
+    headless: true,
+  });
+  try {
+    const page = await browser.newPage();
+    await page.context().route("**/*", (route) => route.abort());
+    await page.setContent(
+      '<style>.icon-btn { display:grid; &.active { align-items:center; } }</style><button class="icon-btn active">Attach</button>'
+    );
+    expect(
+      await page
+        .locator("button")
+        .evaluate(unlayeredProperties, ["display", "align-items", "gap"])
+    ).toEqual(["display", "align-items"]);
+  } finally {
+    await browser.close();
+  }
+});

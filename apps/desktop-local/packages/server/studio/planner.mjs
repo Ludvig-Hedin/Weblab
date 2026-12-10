@@ -9,6 +9,7 @@ import {
 import { parse } from "@babel/parser";
 import postcss from "postcss";
 import {
+  splitUtility,
   utilityFor,
   utilityMatches,
   utilityMaySet,
@@ -375,7 +376,7 @@ function moduleParts(exp) {
   }
 }
 
-function moduleUtility(source, target, opening, remove, utility) {
+function moduleUtility(source, target, opening, remove, additions) {
   const names = opening.attributes.filter((a) => a.name?.name === "className");
   if (names.length !== 1 || !opening.attributes.every(canSetClass)) {
     return;
@@ -404,9 +405,7 @@ function moduleUtility(source, target, opening, remove, utility) {
     return;
   }
   const next = utilities.filter((word) => !remove(word));
-  if (!next.includes(utility)) {
-    next.push(utility);
-  }
+  next.push(...additions.filter((word) => !next.includes(word)));
   const memberText = source.slice(member.start, member.end);
   const patch = {
     end: exp.end,
@@ -414,6 +413,126 @@ function moduleUtility(source, target, opening, remove, utility) {
     text: `[${memberText}, ${JSON.stringify(next.join(" "))}].join(" ")`,
   };
   return { ...plan(source, patch), classes: [compiled, ...next] };
+}
+
+function uncertainUtility(word) {
+  return new Error(
+    `Studio cannot safely replace ${word} at this breakpoint. Change it in Code.`
+  );
+}
+
+// Keep each independent declaration and its original priority. A nested
+// selector or a competing companion declaration cannot be split faithfully.
+function companionUtilities(word, scope, rows, target, rules) {
+  const utilities = [];
+  for (const row of rows.filter(
+    (entry) => entry.property !== target.property
+  )) {
+    const conflicting =
+      rows.some(
+        (other) =>
+          other.property === row.property &&
+          (other.value !== row.value || other.important !== row.important)
+      ) ||
+      target.classes.some(
+        (other) =>
+          other !== word && utilityMaySet(other, scope, row.property, rules)
+      );
+    if (
+      !(row.bare && row.value) ||
+      row.property.startsWith("--") ||
+      conflicting
+    ) {
+      throw uncertainUtility(word);
+    }
+    utilities.push(
+      scope + utilityFor(row.property, row.value) + (row.important ? "!" : "")
+    );
+  }
+  return utilities;
+}
+
+const importantEdges = /^!|!$/g;
+const arbitraryProperty = /^\[(?:--)?[a-z][a-z0-9-]*:/i;
+
+function utilityConflict(word, property, rules) {
+  const [scope, bare] = splitUtility(word);
+  const rows = rules?.get(word);
+  const unmarked = bare.replace(importantEdges, "");
+  const marked = unmarked !== bare;
+  // A named important utility can be extended by a theme or plugin.
+  if (marked && !rows?.length && !arbitraryProperty.test(unmarked)) {
+    throw uncertainUtility(word);
+  }
+  if (!utilityMaySet(word, scope, property, rules)) {
+    return null;
+  }
+  const important =
+    marked || rows?.some((row) => row.property === property && row.important);
+  return { important, rows, scope };
+}
+
+// A list replaces the old token; null keeps a normal combined utility.
+function replacementParts(
+  word,
+  { important, rows, scope },
+  target,
+  rules,
+  protectedNames
+) {
+  const protectedName = protectedNames?.has(word);
+  if (!protectedName && utilityMatches(word, scope, target.property, rules)) {
+    return [];
+  }
+  if (!important) {
+    return null;
+  }
+  if (protectedName || !rows?.length) {
+    throw uncertainUtility(word);
+  }
+  return companionUtilities(word, scope, rows, target, rules);
+}
+
+function utilityChanges(target, prefix, support, rules, protectedNames) {
+  const removals = new Set();
+  const preserved = new Set();
+  let retain = false;
+  let otherBreakpoint = false;
+  for (const word of target.classes) {
+    const conflict = utilityConflict(word, target.property, rules);
+    if (!conflict) {
+      continue;
+    }
+    const { scope, important } = conflict;
+    if (scope !== prefix && scope !== prefix + support) {
+      // A different important scope can win even at this edit's breakpoint.
+      // Conversely, forcing this edit important can hide a responsive rule.
+      if (important || (target.studioUtilityPriority && scope)) {
+        throw uncertainUtility(word);
+      }
+      otherBreakpoint ||= Boolean(scope);
+      continue;
+    }
+    const companions = replacementParts(
+      word,
+      conflict,
+      target,
+      rules,
+      protectedNames
+    );
+    if (!companions) {
+      if (scope === prefix + support) {
+        throw uncertainUtility(word);
+      }
+      retain = true;
+      continue;
+    }
+    removals.add(word);
+    for (const companion of companions) {
+      preserved.add(companion);
+    }
+  }
+  return { otherBreakpoint, preserved, removals, retain };
 }
 
 export function planUtility(source, target, rules, screens, protectedNames) {
@@ -425,27 +544,25 @@ export function planUtility(source, target, rules, screens, protectedNames) {
     target.webflowCurrent
   );
   const candidate = utilityFor(target.property, target.to);
-  const retainedConflict = target.classes.some(
-    (word) =>
-      word !== prefix + candidate &&
-      utilityMaySet(word, prefix, target.property, rules) &&
-      (protectedNames?.has(word) ||
-        !utilityMatches(word, prefix, target.property, rules))
-  );
-  // Tailwind orders supports variants after plain utilities and before
-  // responsive variants. The property test succeeds wherever the edit can
-  // apply, without raising specificity or suppressing wider breakpoints.
   const support = `supports-[${target.property}]:`;
+  const { otherBreakpoint, preserved, removals, retain } = utilityChanges(
+    target,
+    prefix,
+    support,
+    rules,
+    protectedNames
+  );
+  if (prefix && otherBreakpoint && (retain || prefix.startsWith("[@media"))) {
+    throw uncertainUtility(target.property);
+  }
   const utility =
     prefix +
-    (retainedConflict && !target.studioUtilityPriority ? support : "") +
+    (retain && !target.studioUtilityPriority ? support : "") +
     candidate +
     (target.studioUtilityPriority ? "!" : "");
-  const remove = (word) =>
-    word !== utility &&
-    !protectedNames?.has(word) &&
-    (utilityMatches(word, prefix, target.property, rules) ||
-      utilityMatches(word, prefix + support, target.property, rules));
+  removals.delete(utility);
+  const remove = (word) => removals.has(word);
+  const additions = [...preserved, utility];
   if (target.classes.some((name) => name.includes("__"))) {
     const opening = openingElement(
       source,
@@ -453,12 +570,12 @@ export function planUtility(source, target, rules, screens, protectedNames) {
       target.tagName,
       target.classes
     );
-    const module = moduleUtility(source, target, opening, remove, utility);
+    const module = moduleUtility(source, target, opening, remove, additions);
     if (module) {
       return module;
     }
   }
-  return changeClasses(source, target, remove, [utility]);
+  return changeClasses(source, target, remove, additions);
 }
 export function planDisplay(
   source,

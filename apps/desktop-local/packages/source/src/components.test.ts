@@ -11,9 +11,10 @@ import type { ComponentFrameRef } from "@airship/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   mapBuildFrame,
-  studioRouteOwnsFile,
   resolveComponentDetail,
   resolveComponents,
+  studioRouteEntries,
+  studioRouteOwnsFile,
 } from "./components";
 import { resolveServerSource } from "./server";
 
@@ -402,4 +403,20 @@ it("limits fallback source matches to modules owned by the selected route", () =
   expect(
     studioRouteOwnsFile(cwd, "src/components/sections/hero.tsx", "/team")
   ).toBe(true);
+});
+
+it("collects the actual route entries and refuses unresolved alternate trees", () => {
+  const page = "app/(site)/home/page.tsx";
+  const layout = "app/layout.tsx";
+  const files = [page, "app/(other)/layout.tsx", "app/about/page.tsx", layout];
+  expect(studioRouteEntries(files, "/home/")).toEqual([layout, page]);
+  expect(
+    studioRouteEntries([...files, "app/(site)/home/loading.tsx"], "/home")
+  ).toEqual([]);
+  expect(
+    studioRouteEntries([...files, "app/@sidebar/default.tsx"], "/home")
+  ).toEqual([]);
+  expect(studioRouteEntries([...files, "app/home/page.mdx"], "/home")).toEqual(
+    []
+  );
 });

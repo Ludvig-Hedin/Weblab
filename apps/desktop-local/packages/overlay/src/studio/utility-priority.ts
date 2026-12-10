@@ -1,24 +1,26 @@
-const relativeCombinator = /^[>+~]/;
-function nestedSelector(local: string, parent: string) {
-  if (!parent) {
-    return local;
-  }
-  const scope = `:is(${parent})`;
-  if (local.includes("&")) {
-    return local.replaceAll("&", () => scope);
-  }
-  // A relative combinator follows the parent directly. For a selector list
-  // group its alternatives so that every branch stays under the parent.
-  return relativeCombinator.test(local)
-    ? `${scope} ${local}`
-    : `${scope} :is(${local})`;
-}
-
 /** A normal, unlayered site rule beats a Tailwind utility regardless of specificity. */
 export function unlayeredProperties(
   node: Element,
   properties: string[]
 ): string[] {
+  // The matrix runs this same reader through Playwright's evaluate(). Keep
+  // its selector logic inside the function that crosses into the page.
+  function nestedSelector(local: string, parent: string) {
+    if (!parent) {
+      return local;
+    }
+    const scope = `:is(${parent})`;
+    if (local.includes("&")) {
+      return local.replaceAll("&", () => scope);
+    }
+    // A relative combinator follows the parent directly. For a selector list
+    // group its alternatives so that every branch stays under the parent.
+    return local.startsWith(">") ||
+      local.startsWith("+") ||
+      local.startsWith("~")
+      ? `${scope} ${local}`
+      : `${scope} :is(${local})`;
+  }
   const view = node.ownerDocument?.defaultView;
   if (!(view && node.isConnected)) {
     return [];

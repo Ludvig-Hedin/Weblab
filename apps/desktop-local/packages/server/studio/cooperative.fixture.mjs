@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -22,6 +23,7 @@ vi.mock("@airship/core", async (original) => ({
 }));
 
 import { startServer } from "../src/index";
+import { loadStudio } from "../src/studio";
 
 test("queued direct Save preserves an in-flight Studio agent edit; opt-out goes through the agent", async () => {
   const temp = mkdtempSync(join(tmpdir(), "studio-cooperative-"));
@@ -227,6 +229,109 @@ test("queued direct Save preserves an in-flight Studio agent edit; opt-out goes 
     await agentServer?.close();
     socket?.terminate();
     await server?.close();
+    vi.unstubAllEnvs();
+    rmSync(temp, { force: true, recursive: true });
+  }
+}, 20_000);
+
+test("an unmapped save refuses a wrapped lookalike or dead branch without changing either file", async () => {
+  const temp = realpathSync(mkdtempSync(join(tmpdir(), "studio-unmapped-")));
+  const root = join(temp, "site");
+  const directory = join(root, "app");
+  const page = join(directory, "page.tsx");
+  const shared = join(directory, "shared.tsx");
+  const lookalike =
+    'export default () => <div className="banner"><h1 className="title">Here</h1></div>';
+  try {
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(root, "package.json"),
+      '{"dependencies":{"tailwindcss":"4"}}'
+    );
+    writeFileSync(page, lookalike);
+    const git = (...args) =>
+      execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+        cwd: root,
+        stdio: "ignore",
+      });
+    git("init");
+    git("add", "--", "app/page.tsx", "package.json");
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@localhost",
+      "commit",
+      "-qm",
+      "base"
+    );
+    vi.stubEnv("WEBLAB_STUDIO_HISTORY", join(temp, "profile", "history"));
+    vi.stubEnv(
+      "WEBLAB_STUDIO_ENGINE",
+      fileURLToPath(
+        new URL(
+          "../../../apps/desktop/.runtime/studio/planner.mjs",
+          import.meta.url
+        )
+      )
+    );
+    const studio = await loadStudio(root, () => undefined);
+    const client = {};
+    const element = {
+      classes: ["title"],
+      selector: "div.banner > h1.title",
+      tagName: "h1",
+      textPreview: "Here",
+    };
+    const source = {
+      file: ".next/chunk.js",
+      line: 1,
+      studioPreview: randomUUID(),
+    };
+    function saveSelection() {
+      studio.capture(client, {
+        element,
+        pathname: "/",
+        source,
+        type: "studio:preview",
+      });
+      const request = {
+        prompt: "",
+        visualChanges: [
+          {
+            changes: [{ from: "", property: "width", to: "42px" }],
+            element,
+            source,
+            studioMode: "only-this-one",
+          },
+        ],
+      };
+      return studio.save(
+        client,
+        request,
+        new AbortController().signal,
+        randomUUID()
+      );
+    }
+    const good = await saveSelection();
+    expect(good.diffs.map(({ file }) => file)).toEqual(["app/page.tsx"]);
+    expect(readFileSync(page, "utf8")).toContain("[width:42px]");
+    await studio.undo(good.diffs, new AbortController().signal);
+    expect(readFileSync(page, "utf8")).toBe(lookalike);
+    writeFileSync(shared, lookalike);
+    for (const code of [
+      'import Shared from "./shared"; const Heading = ({ c }) => <h1 className={c}>Here</h1>; export default ({ c }) => <><div className="banner"><Heading c={c}/></div><Shared/></>',
+      'export default () => <div className="banner">{false && <h1 className="title">Here</h1>}</div>',
+    ]) {
+      writeFileSync(page, code);
+      // biome-ignore lint/performance/noAwaitInLoops: Each refusal must precede the next change of source.
+      await expect(saveSelection()).rejects.toThrow(
+        "could not verify the source"
+      );
+      expect(readFileSync(page, "utf8")).toBe(code);
+      expect(readFileSync(shared, "utf8")).toBe(lookalike);
+    }
+  } finally {
     vi.unstubAllEnvs();
     rmSync(temp, { force: true, recursive: true });
   }

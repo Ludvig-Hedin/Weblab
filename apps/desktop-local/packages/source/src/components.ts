@@ -1409,8 +1409,55 @@ function pagesFor(index: ProjectIndex, file: string): string[] {
   return out;
 }
 
+const layoutFile = /\/layout\.[jt]sx?$/;
 const trailingSlashes = /\/+$/;
 const optionalCatchAll = /\/\[\[\.\.\.[^/]+\]\]$/;
+
+/** Ordered App Router render entries for the last-resort static JSX reader.
+ * Parallel slots, interception and alternate layout states need a source frame. */
+export function studioRouteEntries(
+  files: string[],
+  pathname: string
+): string[] {
+  const path = pathname.replace(trailingSlashes, "") || "/";
+  const entries = files.flatMap((file) => {
+    const entry = classifyRoute(file);
+    return entry?.router === "app" ? [{ ...entry, file }] : [];
+  });
+  const pages = entries.filter(
+    (entry) => entry.kind === "page" && entry.route === path
+  );
+  if (pages.length !== 1 || path.includes("[")) {
+    return [];
+  }
+  const [page] = pages;
+  if (!page) {
+    return [];
+  }
+  const onRoute = (dir: string) =>
+    !dir || dir === page.dir || page.dir.startsWith(`${dir}/`);
+  const layouts = entries.filter(
+    (entry) => entry.kind === "layout" && onRoute(entry.dir)
+  );
+  const hasSlot = entries.some(({ dir }) =>
+    dir
+      .split("/")
+      .some(
+        (part, i, parts) =>
+          (part.startsWith("@") || part.startsWith("(.")) &&
+          onRoute(parts.slice(0, i).join("/"))
+      )
+  );
+  if (
+    hasSlot ||
+    layouts.some(({ file }) => !layoutFile.test(file)) ||
+    new Set(layouts.map(({ dir }) => dir)).size !== layouts.length
+  ) {
+    return [];
+  }
+  layouts.sort((a, b) => a.dir.length - b.dir.length);
+  return [...layouts.map(({ file }) => file), page.file];
+}
 
 /** Can a uniquely identified source element belong to the selected page? */
 export function studioRouteOwnsFile(

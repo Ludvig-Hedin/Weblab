@@ -186,6 +186,46 @@ describe("pageShape", () => {
     }
   });
 
+  it("cleanly reloads after Undo exhausts retries against an HMR-mutated original", () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementation(host.querySelectorAll.bind(host));
+    const original = document.createElement("link");
+    original.rel = "stylesheet";
+    original.href = "/_next/static/site.css?v=17";
+    const originalHref = original.href;
+    host.append(original);
+    const sheet = new CSSStyleSheet();
+    sheet.insertRule(".hero { color: red }");
+    Object.defineProperty(original, "sheet", { value: sheet });
+    try {
+      noteStartingStyles(document, "hmr");
+      sheet.insertRule(".hero { opacity: .5 }");
+      refreshSavedStyles(document, "hmr");
+      const saved = original.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(saved, "sheet", { value: sheet });
+      saved.dispatchEvent(new Event("load"));
+      refreshSavedStyles(document, "undo-hmr");
+      const undo = original.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(undo, "isConnected", { value: true });
+      Object.defineProperty(undo, "sheet", { value: sheet });
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        undo.dispatchEvent(new Event("load"));
+        vi.runAllTimers();
+      }
+      expect(undo.parentNode).toBeNull();
+      expect(original.href).not.toBe(originalHref);
+      expect(new URL(original.href).searchParams.get("v")).toBe("17");
+      expect(original.disabled).toBeFalsy();
+      expect(saved.media === "not all" || !saved.parentNode).toBe(true);
+    } finally {
+      query.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["[width:43px]", ""],
     ["lg:hover:[opacity:0.62]", ":hover"],
@@ -325,6 +365,32 @@ function frameWith(canvasHtml: string, serverHtml: string) {
 }
 
 describe("syncFrame", () => {
+  it("reloads instead of applying a sole footer image receipt to a sole header image", async () => {
+    const { doc, iframe } = frameWith(
+      '<header><img src="/mark.svg" class="small"></header>',
+      '<footer><img src="/mark.svg" class="large"></footer>'
+    );
+    try {
+      const reload = vi.fn();
+      const tracked = new Set(["large"]);
+      const read = sharedShapes(tracked, [
+        { before: ["small"], after: ["large"], imageSrc: "/mark.svg" },
+      ]);
+      const result = await syncFrame(
+        iframe,
+        new AbortController().signal,
+        reload,
+        read,
+        tracked
+      );
+      expect(doc.querySelector("header img")?.className).toBe("small");
+      expect(result).toBe("reloaded");
+      expect(reload).toHaveBeenCalledWith(iframe);
+    } finally {
+      iframe.remove();
+    }
+  });
+
   it("does not accept a pre-save server response as proof that the canvas is current", async () => {
     const old = '<main><h1 class="hero">Title</h1></main>';
     const saved = '<main><h1 class="hero saved">Title</h1></main>';

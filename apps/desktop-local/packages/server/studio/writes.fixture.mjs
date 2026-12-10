@@ -31,6 +31,7 @@ import { compile } from "../../../node_modules/.bun/node_modules/tailwindcss/dis
 const gridDeclaration = /display:\s*grid/;
 const unchangedSelector = /querySelector\("\.card"\)/;
 const changed = /changed/;
+const useCode = /Change it in Code/;
 const noRootChange = () => undefined;
 const states = {
   active: ["active:", ":active"],
@@ -452,43 +453,87 @@ test(
   })
 );
 
-test("a combined width utility keeps its ratio and yields to md:w-full", async () => {
-  const classes = ["w-17", "md:w-full"];
-  const { after } = planUtility(
-    markup.replace("card flex", classes.join(" ")),
-    {
-      classes,
-      line: 1,
-      property: "width",
-      tagName: "main",
-      to: "42px",
-    },
-    new Map([["w-17", [{ property: "width" }, { property: "aspect-ratio" }]]])
+for (const token of ["w-17", "w-17!"]) {
+  test(
+    `a saved width with ${token} preserves ratio and yields to md:w-full`,
+    fixture(async ({ root, profile, read, write }) => {
+      const classes = [token, "md:w-full"];
+      const element = { classes, tagName: "main" };
+      const file = "app/page.tsx";
+      write(file, markup.replace("card flex", classes.join(" ")));
+      const theme =
+        "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @utility w-17 { width:68px; aspect-ratio:2; } @layer utilities { @tailwind utilities; }";
+      const original = await compile(theme);
+      const sheets = [
+        { path: "/_next/static/css/app.css", css: original.build(classes) },
+      ];
+      await save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              element,
+              studioMode: "only-this-one",
+              changes: [{ property: "width", from: "", to: "42px" }],
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      );
+      const after = read(file);
+      const compiler = await compile(theme);
+      const css = postcss.parse(compiler.build(after.split('"')[1].split(" ")));
+      for (const [width, expected] of [
+        [390, "42px"],
+        [1024, "100%"],
+      ]) {
+        const declarations = new Map();
+        css.walkDecls((decl) => {
+          for (let rule = decl.parent; rule; rule = rule.parent) {
+            if (
+              rule.type === "atrule" &&
+              rule.name === "media" &&
+              !matchesWidth(rule.params, width)
+            ) {
+              return;
+            }
+          }
+          if (!declarations.get(decl.prop)?.important || decl.important) {
+            declarations.set(decl.prop, decl);
+          }
+        });
+        assert.equal(declarations.get("width")?.value, expected, String(width));
+        assert.equal(declarations.get("aspect-ratio")?.value, "2");
+        assert.equal(
+          Boolean(declarations.get("aspect-ratio")?.important),
+          token.endsWith("!")
+        );
+      }
+    })
   );
-  const compiler = await compile(
-    "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @utility w-17 { width:68px; aspect-ratio:2; } @tailwind utilities;"
-  );
-  const css = postcss.parse(compiler.build(after.split('"')[1].split(" ")));
-  for (const [width, expected] of [
-    [390, "42px"],
-    [1024, "100%"],
+}
+
+test("an important width needs evidence before splitting and must yield to other breakpoints", () => {
+  for (const [classes, priority] of [
+    [["w-17!", "md:w-full"], false],
+    [["[width:68px]!", "md:w-full"], true],
   ]) {
-    const declarations = new Map();
-    css.walkDecls((decl) => {
-      for (let rule = decl.parent; rule; rule = rule.parent) {
-        if (
-          rule.type === "atrule" &&
-          rule.name === "media" &&
-          !matchesWidth(rule.params, width)
-        ) {
-          return;
-        }
-      }
-      if (!declarations.get(decl.prop)?.important || decl.important) {
-        declarations.set(decl.prop, decl);
-      }
-    });
-    assert.equal(declarations.get("width")?.value, expected, String(width));
-    assert.equal(declarations.get("aspect-ratio")?.value, "2");
+    assert.throws(
+      () =>
+        planUtility(markup.replace("card flex", classes.join(" ")), {
+          classes,
+          line: 1,
+          property: "width",
+          tagName: "main",
+          to: "42px",
+          studioUtilityPriority: priority,
+        }),
+      useCode
+    );
   }
 });

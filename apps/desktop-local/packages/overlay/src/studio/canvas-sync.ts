@@ -200,6 +200,7 @@ async function serverBody(view: Window): Promise<HTMLElement | null> {
     const res = await view.fetch(view.location.href, {
       cache: "no-store",
       credentials: "same-origin",
+      redirect: "error",
     });
     if (!res.ok) {
       return null;
@@ -246,14 +247,15 @@ function imageMatches(live: Element, served: Element, update: SavedClasses) {
     ) {
       return [];
     }
-    const target =
-      old.length === 1 && fresh.length === 1
-        ? fresh[0]
-        : fresh.find(
-            (other) => elementPosition(node) === elementPosition(other)
-          );
+    const position = elementPosition(node);
+    const target = fresh.find((other) => elementPosition(other) === position);
     return [
-      { node, applied, confirmed: !!target && hasSavedDelta(target, update) },
+      {
+        node,
+        applied,
+        identified: !!target,
+        confirmed: !!target && hasSavedDelta(target, update),
+      },
     ];
   });
 }
@@ -334,7 +336,7 @@ function awaitingSavedClasses(
   });
 }
 
-export type ShapeReader = (view: Window) => Promise<string[] | null>;
+export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
 
 /** Share the server response, but reconcile each frame against its own live DOM. */
 export function sharedShapes(
@@ -371,6 +373,17 @@ export function sharedShapes(
       key !== view.location.href
     ) {
       return null;
+    }
+    if (
+      updates.some(
+        (update) =>
+          update.imageSrc &&
+          imageMatches(doc.body, served, update).some(
+            (pair) => !pair.identified
+          )
+      )
+    ) {
+      return "reload";
     }
     if (awaitingSavedClasses(doc.body, served, updates)) {
       return null;
@@ -425,6 +438,10 @@ export async function syncFrame(
     : (await Promise.all([settled(doc, signal), shapes(view)]))[1];
   if (!want || signal.aborted) {
     return "skipped";
+  }
+  if (want === "reload") {
+    reload(iframe);
+    return "reloaded";
   }
   if (matchesSavedShape(pageShape(doc.body, tracked), want, tracked)) {
     return "in-sync";
@@ -799,15 +816,19 @@ function refreshSheet(
     if (!baseline) {
       return;
     }
-    // The framework can replace or disable its original link during HMR.
-    // Return control to that link if our saved predecessor is unavailable.
-    const prior = baseline.link;
-    const fallback =
-      prior.parentNode &&
-      prior !== original &&
-      sheetContent(prior, baseline.includeUtilities) === baseline.authored
-        ? prior
-        : original;
+    // HMR can update the original link in place. Its identity alone is
+    // insufficient evidence that it still contains the pre-write CSS.
+    if (baseline.authored === null) {
+      return;
+    }
+    const fallback = [baseline.link, original].find(
+      (link) =>
+        link.parentNode === original.parentNode &&
+        sheetContent(link, baseline.includeUtilities) === baseline.authored
+    );
+    if (!fallback) {
+      return;
+    }
     if (sheets.active && sheets.active !== fallback) {
       deactivate(sheets.active);
     }
@@ -831,6 +852,18 @@ function refreshSheet(
       sheets.copies.delete(copy);
       sheets.pending = undefined;
       copy.remove();
+      // Hand delivery back to the framework's link with a fresh request.
+      // Keep its media, cascade position and any HMR query parameters.
+      const current = localSheetUrl(original);
+      if (current && original.parentNode) {
+        if (sheets.active) {
+          deactivate(sheets.active);
+        }
+        sheets.active = undefined;
+        current.searchParams.set("__weblab_css", crypto.randomUUID());
+        original.href = current.href;
+        original.disabled = false;
+      }
       console.warn(
         "Studio could not verify the updated stylesheet.",
         url.pathname

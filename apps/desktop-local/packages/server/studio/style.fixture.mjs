@@ -663,25 +663,23 @@ test(
     const heroSource =
       'export const Hero=()=> <div className="scroll-hero_copy"><h1 className="heading-style-h1">Title</h1></div>';
     write(page, heroSource);
-    write("app/other.tsx", heroSource.replace("scroll-hero_copy", "other"));
-    const files = [page, "app/other.tsx"];
-    assert.deepEqual(
-      locateStudioElement(root, files, view, (file) => file === page),
-      {
-        file: page,
-        line: 1,
-      }
+    assert.deepEqual(locateStudioElement(root, [page], view), {
+      file: page,
+      line: 1,
+    });
+    write(
+      page,
+      heroSource.replace(
+        "Title</h1>",
+        'Title</h1><h1 className="heading-style-h1">Other'
+      )
     );
-    write("app/other.tsx", heroSource);
-    assert.equal(
-      locateStudioElement(root, files, view, (file) => file === page),
-      null
-    );
+    assert.equal(locateStudioElement(root, [page], view), null);
   })
 );
 
 test(
-  "an unmapped conditional button is located under its imported CSS Module parent",
+  "a static CSS Module pair is recoverable but a conditional child needs a source frame",
   fixture(({ root, write }) => {
     const view = {
       classes: ["btn", "btn--solid"],
@@ -689,25 +687,20 @@ test(
       tagName: "button",
     };
     const source =
-      'import styles from "./site-header.module.css";\nexport function Header({href}) { return <div className={styles.right}>{href ? <a className="btn btn--solid" /> : <button className="btn btn--solid" />}</div>; }';
+      'import styles from "./site-header.module.css";\nexport function Header({href}) { return <div className={styles.right}><button className="btn btn--solid" /></div>; }';
     write(page, source);
+    assert.deepEqual(locateStudioElement(root, [page], view), {
+      file: page,
+      line: 2,
+    });
     write(
-      "app/other.tsx",
-      source.replace("site-header.module.css", "unrelated.module.css")
+      page,
+      source.replace(
+        '<button className="btn btn--solid" />',
+        '{href ? <a className="btn btn--solid" /> : <button className="btn btn--solid" />}'
+      )
     );
-    const files = [page, "app/other.tsx"];
-    assert.deepEqual(
-      locateStudioElement(root, files, view, (file) => file === page),
-      {
-        file: page,
-        line: 2,
-      }
-    );
-    write("app/other.tsx", source);
-    assert.equal(
-      locateStudioElement(root, files, view, (file) => file === page),
-      null
-    );
+    assert.equal(locateStudioElement(root, [page], view), null);
   })
 );
 
@@ -730,15 +723,33 @@ test(
     );
     for (const textPreview of ["Here", "Elsewhere"]) {
       assert.equal(
-        locateStudioElement(
-          root,
-          [page, "app/other.tsx"],
-          { ...view, textPreview },
-          (file) => file === page
-        ),
+        locateStudioElement(root, [page], { ...view, textPreview }),
         null
       );
     }
+  })
+);
+
+test(
+  "the parent and child can meet across a static layout slot",
+  fixture(({ root, write }) => {
+    write(
+      "app/layout.tsx",
+      'export default function Layout({children}) { return <div className="banner">{children}</div>; }'
+    );
+    write(page, 'export default () => <h1 className="title">Here</h1>');
+    const entries = ["app/layout.tsx", page];
+    const view = {
+      selector: "div.banner > h1.title",
+      classes: ["title"],
+      tagName: "h1",
+    };
+    assert.deepEqual(locateStudioElement(root, entries, view), {
+      file: page,
+      line: 1,
+    });
+    write("app/layout.tsx", 'export default () => <div className="banner" />');
+    assert.equal(locateStudioElement(root, entries, view), null);
   })
 );
 
@@ -773,18 +784,50 @@ test(
       'export default () => <div className="banner"><h1 className="title">Here</h1></div>'
     );
     assert.equal(
-      locateStudioElement(
-        root,
-        [page, shared],
-        {
-          selector: "div.banner > h1.title",
-          classes: ["title"],
-          tagName: "h1",
-          textPreview: "Here",
-        },
-        (file) => file === page || file === shared
-      ),
+      locateStudioElement(root, [page, shared], {
+        selector: "div.banner > h1.title",
+        classes: ["title"],
+        tagName: "h1",
+        textPreview: "Here",
+      }),
       null
     );
   })
 );
+
+const banner = '<div className="banner"><h1 className="title">Here</h1></div>';
+const headingSelection = {
+  selector: "div.banner > h1.title",
+  classes: ["title"],
+  tagName: "h1",
+  textPreview: "Here",
+};
+for (const [label, source] of [
+  [
+    "component-wrapped dynamic heading beside an imported lookalike",
+    'import Shared from "./shared"; const Heading = ({c}) => <h1 className={c}>Here</h1>; export default ({c}) => <><div className="banner"><Heading c={c}/></div><Shared /></>',
+  ],
+  [
+    "dead logical branch",
+    'export default () => <div className="banner">{false && <h1 className="title">Here</h1>}</div>',
+  ],
+  [
+    "opaque import",
+    `import Unknown from "opaque"; export default () => <><Unknown/>${banner}</>`,
+  ],
+  [
+    "unrendered function",
+    `const Unused = () => ${banner}; export default () => null`,
+  ],
+]) {
+  test(
+    `unmapped recovery refuses ${label}`,
+    fixture(({ root, write }) => {
+      const shared = "app/shared.tsx";
+      write(shared, `export default () => ${banner}`);
+      write(page, source);
+      const files = source.includes("./shared") ? [page, shared] : [page];
+      assert.equal(locateStudioElement(root, files, headingSelection), null);
+    })
+  );
+}

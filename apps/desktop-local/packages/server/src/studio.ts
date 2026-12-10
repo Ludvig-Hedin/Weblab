@@ -15,7 +15,7 @@ import type {
   StudioDirection,
   StudioInstance,
 } from "@airship/protocol";
-import { studioRouteOwnsFile } from "@airship/source/components";
+import { studioRouteEntries } from "@airship/source/components";
 import { resolveServerSource, studioJsxFiles } from "@airship/source/server";
 
 import { repoDir } from "./history";
@@ -38,8 +38,7 @@ interface Engine {
   locateStudioElement: (
     root: string,
     files: string[],
-    element: Preview["element"],
-    ownsFile: (file: string) => boolean
+    element: Preview["element"]
   ) => { file: string; line: number } | null;
   notFoundPage: (root: string) => string | null;
   projectRecoveryDirectory: (root: string, profile: string) => string;
@@ -122,9 +121,8 @@ function studioSource(root: string, msg: Preview, engine: Engine) {
   return msg.element && pathname
     ? engine.locateStudioElement(
         root,
-        studioJsxFiles(root),
-        msg.element,
-        (file) => studioRouteOwnsFile(root, file, pathname)
+        studioRouteEntries(studioJsxFiles(root), pathname),
+        msg.element
       )
     : null;
 }
@@ -164,14 +162,16 @@ export async function loadStudio(root: string, verify: () => void) {
   return {
     capture(client: object, msg: Preview) {
       const id = msg.source.studioPreview;
-      if (!(engine && id && msg.source.line)) {
+      if (!(engine && id)) {
         return;
       }
+      const receipts = cache.get(client) ?? new Map<string, unknown>();
+      // Invalidating a preview with the same id must also invalidate its old receipt.
+      receipts.delete(id);
       const source = studioSource(root, msg, engine);
       if (!source?.line) {
         return;
       }
-      const receipts = cache.get(client) ?? new Map<string, unknown>();
       if (receipts.size >= 16) {
         const oldest = receipts.keys().next().value;
         if (oldest) {
