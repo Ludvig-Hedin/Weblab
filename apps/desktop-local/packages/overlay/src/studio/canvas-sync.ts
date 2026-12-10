@@ -263,6 +263,20 @@ export function alignServerClasses(
   }
 }
 
+function awaitingSavedClasses(
+  served: Element,
+  updates: readonly SavedClasses[]
+): boolean {
+  return updates.some(
+    ({ before, after }) =>
+      before.length > 0 &&
+      after.length > 0 &&
+      after.some((name) => !before.includes(name)) &&
+      !served.getElementsByClassName(after.join(" ")).length &&
+      served.getElementsByClassName(before.join(" ")).length > 0
+  );
+}
+
 export type ShapeReader = (view: Window) => Promise<string[] | null>;
 
 /** Share the server response, but reconcile each frame against its own live DOM. */
@@ -295,7 +309,20 @@ export function sharedShapes(
     }
     let pending = seen.get(key);
     if (!pending) {
-      pending = serverBody(view);
+      pending = (async () => {
+        const first = await serverBody(view);
+        if (
+          !first ||
+          signal?.aborted ||
+          !awaitingSavedClasses(first, updates)
+        ) {
+          return first;
+        }
+        // A dev server can answer an in-flight render with pre-save markup.
+        // Confirm the receipt on a new render before declaring the frame in sync.
+        const fresh = await serverBody(view);
+        return fresh && !awaitingSavedClasses(fresh, updates) ? fresh : null;
+      })();
       seen.set(key, pending);
     }
     const served = await pending;

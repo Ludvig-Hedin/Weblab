@@ -207,6 +207,23 @@ function frameWith(canvasHtml: string, serverHtml: string) {
 }
 
 describe("syncFrame", () => {
+  it("does not accept a pre-save server response as proof that the canvas is current", async () => {
+    const old = '<main><h1 class="hero">Title</h1></main>';
+    const saved = '<main><h1 class="hero saved">Title</h1></main>';
+    const { doc, iframe, view } = frameWith(old, old);
+    view.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(old))
+      .mockResolvedValueOnce(new Response(saved));
+    const read = sharedShapes(new Set(["saved"]), [
+      { after: ["hero", "saved"], before: ["hero"] },
+    ]);
+    expect(await read(view)).toContain("1:h1 saved");
+    expect(doc.querySelector("h1")?.classList.contains("saved")).toBe(true);
+    expect(view.fetch).toHaveBeenCalledTimes(2);
+    iframe.remove();
+  });
+
   it("uses a saved static image identity while the server is rendering", async () => {
     const { doc, iframe, view } = frameWith(
       '<header><span class="logo"></span></header><footer><img class="logo" src="/wordmark.svg"></footer>',
