@@ -277,6 +277,48 @@ function awaitingSavedClasses(
   );
 }
 
+async function readSavedBody(
+  view: Window,
+  updates: readonly SavedClasses[],
+  signal?: AbortSignal
+) {
+  const first = await serverBody(view);
+  if (!first || signal?.aborted || !awaitingSavedClasses(first, updates)) {
+    return first;
+  }
+  // A dev server can answer an in-flight render with pre-save markup.
+  // Read its next render before declaring the frame in sync.
+  return serverBody(view);
+}
+
+function previewSavedImages(doc: Document, updates: readonly SavedClasses[]) {
+  const previews: {
+    node: Element;
+    selector: string;
+    change: SavedClasses;
+  }[] = [];
+  // A literal asset and its complete pre-save classes identify the edited
+  // image while the dev server is still compiling its next HTML response.
+  for (const change of updates) {
+    const { before, after, imageSrc } = change;
+    if (!(imageSrc && before.length)) {
+      continue;
+    }
+    const selector = `img[src="${CSS.escape(imageSrc)}"]`;
+    const matches = doc.querySelectorAll(selector);
+    const [image] = matches;
+    if (
+      matches.length === 1 &&
+      image &&
+      before.every((token) => image.classList.contains(token))
+    ) {
+      applySavedClasses(image, before, after);
+      previews.push({ change, node: image, selector });
+    }
+  }
+  return previews;
+}
+
 export type ShapeReader = (view: Window) => Promise<string[] | null>;
 
 /** Share the server response, but reconcile each frame against its own live DOM. */
@@ -289,40 +331,10 @@ export function sharedShapes(
   return async (view) => {
     const key = view.location.href;
     const doc = view.document;
-    // A literal asset and its complete pre-save classes identify the edited
-    // image while the dev server is still compiling its next HTML response.
-    for (const { before, after, imageSrc } of updates) {
-      if (!(imageSrc && before.length)) {
-        continue;
-      }
-      const matches = doc.querySelectorAll(
-        `img[src="${CSS.escape(imageSrc)}"]`
-      );
-      const [image] = matches;
-      if (
-        matches.length === 1 &&
-        image &&
-        before.every((token) => image.classList.contains(token))
-      ) {
-        applySavedClasses(image, before, after);
-      }
-    }
+    const previews = previewSavedImages(doc, updates);
     let pending = seen.get(key);
     if (!pending) {
-      pending = (async () => {
-        const first = await serverBody(view);
-        if (
-          !first ||
-          signal?.aborted ||
-          !awaitingSavedClasses(first, updates)
-        ) {
-          return first;
-        }
-        // A dev server can answer an in-flight render with pre-save markup.
-        // Confirm the receipt on a new render before declaring the frame in sync.
-        const fresh = await serverBody(view);
-        return fresh && !awaitingSavedClasses(fresh, updates) ? fresh : null;
-      })();
+      pending = readSavedBody(view, updates, signal);
       seen.set(key, pending);
     }
     const served = await pending;
@@ -332,6 +344,21 @@ export function sharedShapes(
       doc !== view.document ||
       key !== view.location.href
     ) {
+      return null;
+    }
+    // Another open route can use the same asset in a different component.
+    // Retract only our own delta when that route still serves the old image.
+    for (const { node, selector, change } of previews) {
+      const match = served.querySelector(selector);
+      if (
+        match &&
+        change.before.every((name) => match.classList.contains(name)) &&
+        !change.after.every((name) => match.classList.contains(name))
+      ) {
+        applySavedClasses(node, change.after, change.before);
+      }
+    }
+    if (awaitingSavedClasses(served, updates)) {
       return null;
     }
     alignServerClasses(doc.body, served, updates);

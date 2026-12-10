@@ -101,6 +101,18 @@ export async function renderMatrix(root, profile, studio) {
     });
     let page, cdp;
     const shell = studio ? await context.newPage() : null;
+    shell?.on("requestfailed", (request) => {
+      if (
+        request.isNavigationRequest() &&
+        request.resourceType() === "document"
+      ) {
+        console.error(
+          "Canvas navigation failed",
+          request.url(),
+          request.failure()?.errorText
+        );
+      }
+    });
     shell?.setDefaultNavigationTimeout(360000);
     async function freshSite(route) {
       await page?.close();
@@ -126,7 +138,20 @@ export async function renderMatrix(root, profile, studio) {
         });
     }
     function snapshot(el, args) {
-      const { fields, apply } = args;
+      const { fields, apply, overriddenClass } = args;
+      if (overriddenClass) {
+        const original = getComputedStyle(el).color;
+        // Measure the shared role both by itself and on the real heading.
+        const probe = el.ownerDocument.createElement(el.localName);
+        probe.className = overriddenClass;
+        if (apply) probe.style.color = fields.color;
+        el.after(probe);
+        try {
+          return { color: original, classColor: getComputedStyle(probe).color };
+        } finally {
+          probe.remove();
+        }
+      }
       if (fields.text)
         return { text: apply ? fields.text[1] : el.textContent.trim() };
       if (fields.src)
@@ -160,6 +185,7 @@ export async function renderMatrix(root, profile, studio) {
         fields,
         breakpoint,
         state: interaction,
+        overriddenClass,
       }) {
         const route = component === "sections/where-we-are" ? "/about" : "/";
         await freshSite(route);
@@ -258,11 +284,16 @@ export async function renderMatrix(root, profile, studio) {
         const target = page.locator(path);
         let canvas;
         if (shell) {
-          // A route change between cases is allowed. Once saved, this frame must update itself.
-          if (shell.url() !== host.editorUrl + route)
-            await shell.goto(host.editorUrl + route, {
-              waitUntil: "domcontentloaded",
-            });
+          // A previous failed navigation is already recorded on its own row.
+          // Re-open the editor for the next independent pre-save baseline.
+          const editorUrl = host.editorUrl + route;
+          const usableFrame =
+            shell.url() === editorUrl &&
+            await shell.evaluate(() =>
+              Boolean(document.querySelector("iframe")?.contentDocument?.body)
+            ).catch(() => false);
+          if (!usableFrame)
+            await shell.goto(editorUrl, { waitUntil: "domcontentloaded" });
           const iframe = shell.locator("iframe").first();
           await iframe.waitFor({ state: "attached" });
           const frame = await (await iframe.elementHandle()).contentFrame();
@@ -322,6 +353,7 @@ export async function renderMatrix(root, profile, studio) {
           await state(path, interaction === "hover");
           expected[index] = await target.evaluate(snapshot, {
             fields,
+            overriddenClass,
             apply: width >= (breakpoint?.width ?? 0),
           });
         }
@@ -371,7 +403,11 @@ export async function renderMatrix(root, profile, studio) {
             do {
               if (forceHover) await forceHover().catch(() => undefined);
               actual = await canvas
-                .evaluate(snapshot, { fields, apply: false }, { timeout: 2000 })
+                .evaluate(
+                  snapshot,
+                  { fields, overriddenClass, apply: false },
+                  { timeout: 2000 }
+                )
                 .catch((error) => ({
                   observationError: error.message.split("\n")[0],
                 }));
@@ -435,15 +471,32 @@ export async function renderMatrix(root, profile, studio) {
               .catch((error) => ({ error: error.message.split("\n")[0] }));
             return (
               "FAIL: stale after nine seconds (" +
-              JSON.stringify({ actual, location, diagnostic }) +
+              JSON.stringify({
+                actual, location, diagnostic,
+                frameUrls: shell.frames().map((frame) => frame.url()),
+              }) +
               ")"
             );
           }
         }
-        async function verify() {
+        async function verify(classUpdates = []) {
           // A Next hot reload in the old tab can abort a simultaneous manual reload.
           await freshSite(route);
           const savedTarget = page.locator(path);
+          const image = classUpdates.find((update) => update.imageSrc);
+          if (image) {
+            // The independent Next page can open on its previous compilation.
+            // Observe its real HMR, without modifying or replacing its DOM.
+            await page.waitForFunction(
+              ({ path, image }) => {
+                const target = document.querySelector(path);
+                return target?.getAttribute("src") === image.imageSrc &&
+                  image.after.every((name) => target.classList.contains(name));
+              },
+              { path, image },
+              { timeout: 20000 }
+            );
+          }
           await readyForMeasurement();
           const failures = [];
           for (const [i, width] of widths.entries()) {
@@ -452,6 +505,7 @@ export async function renderMatrix(root, profile, studio) {
             await savedTarget.waitFor({ state: "attached", timeout: 20000 });
             const actual = await savedTarget.evaluate(snapshot, {
               fields,
+              overriddenClass,
               apply: false,
             });
             for (const [prop, want] of Object.entries(expected[i]))

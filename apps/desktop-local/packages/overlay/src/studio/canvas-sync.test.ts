@@ -224,6 +224,17 @@ describe("syncFrame", () => {
     iframe.remove();
   });
 
+  it("restores an unchanged image on another route which uses the same asset", async () => {
+    const html = '<img src="/mark.svg" class="small">';
+    const { doc, iframe, view } = frameWith(html, html);
+    const read = sharedShapes(new Set(["large"]), [
+      { after: ["large"], before: ["small"], imageSrc: "/mark.svg" },
+    ]);
+    expect(await read(view)).toBeNull();
+    expect(doc.querySelector("img")?.className).toBe("small");
+    iframe.remove();
+  });
+
   it("uses a saved static image identity while the server is rendering", async () => {
     const { doc, iframe, view } = frameWith(
       '<header><span class="logo"></span></header><footer><img class="logo" src="/wordmark.svg"></footer>',

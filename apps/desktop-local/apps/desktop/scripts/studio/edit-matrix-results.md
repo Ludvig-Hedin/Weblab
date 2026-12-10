@@ -2,6 +2,55 @@
 
 The acceptance runs used disposable, remote-free local clones of Prosper (`076fa4f0`), Agera (`101139a`) and Cardinal (`f014193`). Website content came from the local checkout. The tests blocked external requests, video and audio. No environment file or production database was used.
 
+## Follow-up verification
+
+The original failing footer run measured 62.9 × 16 px while the saved site rendered 43 × 29 px. The editor used the served page to identify an image after recompilation. The writer now includes the literal JSX asset URL in the class receipt. The canvas uses it only for a unique image with all the expected original classes, then reconciles against the served page. The nine-second canvas deadline is unchanged.
+
+A full Prosper run exposed a second timing issue after image identification was fixed. The image had all seven saved class tokens while its computed styles still came from the previous compilation. Studio now checks the local utility stylesheet for the new selectors after it loads and revalidates that bundle with bounded backoff if needed. The final three footer runs passed at 35 ms, 1,862 ms and 4,558 ms. Each checked the real site at four widths and exact source restoration. An earlier separate site tab briefly served the previous compilation even after the canvas passed. The independent measurement now waits for the saved image classes to arrive via the site’s own hot reload. The canvas measurement still starts immediately after Save. A focused test also verifies that another route showing the original image retains its own classes. When the first server HTML still contains the original class list and lacks the saved list, the reconciliation also requests a fresh render before reporting agreement.
+
+For the shared colour, a browser trace showed that the immediate stylesheet refresh returned the old CSS. The compiled stylesheet containing the new colour arrived about 11 seconds later, after the old nine-second check had stopped. The inspector now listens for stylesheet delivery and frame replacement, and checks for a new active declaration and a stable computed colour. A later save or Undo cancels the check. The real inspector regression passed on three consecutive runs. The heading stayed rgb(38, 38, 38), the warning appeared, and saved Undo restored the exact CSS. The normal inspector saves on Prosper, Agera and Cardinal also passed without override warnings.
+
+The focused overlay suites passed (36 tests), the server style fixtures passed (20 tests), and the overlay typecheck passed. One earlier fixture run failed to read its temporary Git root. The full focused fixture file passed on rerun.
+
+### Site matrix reruns
+
+The sites ran one at a time. Cardinal passed its full run. During the Prosper and Agera full runs, several canvas updates exceeded the deadline or a frame was unavailable for the next row. Each affected row was rerun independently. The final result per row is below. The Prosper container sample completed at 9,680 ms because the last browser evaluation started inside the nine-second window. These runs do not establish that every row always updates within nine seconds.
+
+| Site | Target | Change | Full run | Latest source / served site / canvas |
+|---|---|---|---|---|
+| prosper | heading | color, font-size, font-weight, line-height, letter-spacing, text-align at desktop | Pass | Pass / four widths / 5213 ms |
+| prosper | project colour | color at desktop | Needed rerun | Pass / four widths / 2136 ms |
+| prosper | paragraph | padding-top, margin-bottom at tablet | Pass | Pass / four widths / 4769 ms |
+| prosper | container | display, gap, flex-direction, align-items, justify-content at base | Needed rerun | Pass / four widths / 9680 ms |
+| prosper | section | background-color at desktop | Pass | Pass / four widths / 6599 ms |
+| prosper | image | width, height, border-radius, border-top-width, border-top-style, border-top-color, box-shadow at base | Needed rerun | Pass / four widths / 4558 ms |
+| prosper | shared footer | opacity on hover at desktop | Pass | Pass / four widths / 214 ms |
+| prosper | shared footer | display at tablet | Needed rerun | Pass / four widths / 3205 ms |
+| prosper | social link | opacity at desktop | Needed rerun | Pass / four widths / 3291 ms |
+| prosper | CMS text | text | Needed rerun | Expected CMS refusal |
+| prosper | image swap | src | Needed rerun | Pass / four widths / 4075 ms |
+| prosper | same class | color at desktop | Needed rerun | Pass / four widths / 1935 ms |
+| agera | heading | color, font-size, font-weight, line-height, letter-spacing, text-align at desktop | Pass | Pass / four widths / 2979 ms |
+| agera | paragraph | padding-top, margin-bottom at tablet | Pass | Pass / four widths / 4803 ms |
+| agera | container | display, gap, flex-direction, align-items, justify-content at base | Pass | Pass / four widths / 5523 ms |
+| agera | section | background-color at desktop | Pass | Pass / four widths / 2306 ms |
+| agera | image | width, height, border-radius, border-top-width, border-top-style, border-top-color, box-shadow at base | Pass | Pass / four widths / 1960 ms |
+| agera | button | opacity on hover at desktop | Needed rerun | Pass / four widths / 111 ms |
+| agera | navigation | display at tablet | Needed rerun | Pass / four widths / 913 ms |
+| agera | literal text | text | Needed rerun | Pass / four widths / 29 ms |
+| agera | image swap | src | Needed rerun | Pass / four widths / 718 ms |
+| agera | same class | opacity at desktop | Needed rerun | Pass / four widths / 1513 ms |
+| cardinal | heading | color, font-size, font-weight, line-height, letter-spacing, text-align at desktop | Pass | Pass / four widths / 1695 ms |
+| cardinal | paragraph | padding-top, margin-bottom at tablet | Pass | Pass / four widths / 2752 ms |
+| cardinal | container | display, gap, flex-direction, align-items, justify-content at base | Pass | Pass / four widths / 1494 ms |
+| cardinal | section | background-color at desktop | Pass | Pass / four widths / 1214 ms |
+| cardinal | image | width, height, border-radius, border-top-width, border-top-style, border-top-color, box-shadow at base | Pass | Pass / four widths / 1802 ms |
+| cardinal | navigation | opacity on hover at desktop | Pass | Pass / four widths / 200 ms |
+| cardinal | shared footer | display at tablet | Pass | Pass / four widths / 3302 ms |
+| cardinal | literal text | text | Pass | Pass / four widths / 4190 ms |
+| cardinal | image swap | src | Pass | Pass / four widths / 1206 ms |
+| cardinal | same class | color at desktop | Pass | Pass / four widths / 1909 ms |
+
 ## Coverage
 
 The matrix drives the packaged Studio edit and Undo protocol. For each supported edit it checks the saved file, the size and scope of the diff, the absence of a false override warning and the original source bytes after Undo. It measures the desktop Studio frame without a manual reload, then checks the independently served site at 1440, 991, 767 and 390 px. Multiple properties in one row are checked individually. The separate controls test clicks a section and double-clicks its content, then operates the actual inspector, Undo, Redo, Save and saved Undo.
@@ -10,9 +59,9 @@ The packaged Electron binary ran its local backend in an isolated profile. The e
 
 The matrix distributes property groups across representative elements. It does not exercise every property on every element, every project page, or every control in the colour picker.
 
-## Results
+## Original results
 
-Each row contains the latest result for that case. The desktop canvas deadline was nine seconds after the save receipt. The final confirmation used targeted reruns after the three full-site runs. Agera’s font-dependent heading and Cardinal’s footer needed those reruns. The inspector tests below operate the user controls directly. Some local runs overlapped and some cold homepage requests on Prosper took over 25 seconds.
+Each row below records the acceptance results before the follow-up fixes. The desktop canvas deadline was nine seconds after the save receipt. The final confirmation used targeted reruns after the three full-site runs. Agera’s font-dependent heading and Cardinal’s footer needed those reruns. The inspector tests below operate the user controls directly. Some local runs overlapped and some cold homepage requests on Prosper took over 25 seconds.
 
 | Site | Element | Changes | Source and Undo | Site at four widths | Studio canvas |
 |---|---|---|---|---|---|
@@ -68,13 +117,13 @@ The original Prosper report now passes through the inspector. On Desktop, click 
 
 Prosper’s hero text comes from a content expression. Studio reports “This text is mixed with other content or comes from code. Change it in Code.” The literal text and image swap cases on Agera and Cardinal succeeded in the protocol runs.
 
-On Prosper the shared hero text rule can lose to a one-off text utility on the heading. The protocol case requested #345678. The source change was confined to its desktop media rule, and the directly served heading stayed rgb(38, 38, 38). In a separate inspector run, choose **All with this class**, apply `#c2410c` at Desktop and save. The current warning result is recorded below.
+On Prosper the shared hero text rule can lose to a one-off text utility on the heading. The protocol case requested #345678. The source change was confined to its desktop media rule, and the directly served heading stayed rgb(38, 38, 38). In a separate inspector run, choose **All with this class**, apply `#c2410c` at Desktop and save. The follow-up verification above records the current result.
 
 On Prosper, the hero container passed the final targeted check in 7.8 seconds after missing the nine-second deadline in an earlier run. The footer wordmark and the header mask share layout classes. Before the final image fix, the independently served image had the new 43 × 29 px size while the canvas still showed 62.9 × 16 px.
 
-The regression command for the missing warning is `bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4782 --class-conflict`. It reports “Missing warning for a confirmed competing utility”. The loaded stylesheet contained the saved RGB value of 194, 65, 12 while the live heading retained RGB 38, 38, 38.
+The regression command for the missing warning is `bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4782 --class-conflict`. Before the fix it reported “Missing warning for a confirmed competing utility”. The loaded stylesheet contained the saved RGB value of 194, 65, 12 while the live heading retained RGB 38, 38, 38.
 
-An instrumented run of the same packaged editor located the heading and started the live check. During its nine-second window the checker never recognized the new declaration. A later CSSOM read in the same frame found the rule inside the components layer and the desktop media query. This narrows the remaining issue to delivery timing or rule recognition. The check did not establish which.
+An instrumented run of the same packaged editor located the heading and started the live check. During its nine-second window the checker never recognized the new declaration. A later CSSOM read in the same frame found the rule inside the components layer and the desktop media query. The follow-up response trace confirmed that delivery occurred after the check ended.
 
 The final footer-image run on `47a0e3bcc` still missed the nine-second deadline. Its source, independently rendered size and border values at all four widths, and exact Undo passed. At the deadline the Studio frame still measured 62.9 × 16 px. The subsequent diagnostic saw the new class in server HTML and the editor reported “in-sync”. That status alone cannot confirm timely visual feedback.
 
@@ -91,7 +140,7 @@ bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4782 --
 bun scripts/studio/edit-matrix.mjs --studio --case=image --case=container /absolute/path/to/prosper-weblab-test
 ```
 
-Substitute Agera or Cardinal to run the same checks on that site. Add `--case=heading`, or repeat that flag with another row name, to narrow the matrix. `--render` runs the writer and real site. Run without a flag for source and Undo only. A reduced source-only run cannot resolve CSS Module runtime classes.
+Substitute Agera or Cardinal to run the same checks on that site. Use `--case="shared footer:display"` to select the display row by property. Add `--case=heading`, or repeat that flag with another row name, to narrow the matrix. `--render` runs the writer and real site. Run without a flag for source and Undo only. A reduced source-only run cannot resolve CSS Module runtime classes.
 
 ## Focused verification
 

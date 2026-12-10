@@ -338,7 +338,11 @@ for (const path of roots) {
       state = "default",
       scope,
     ] of cases[site]) {
-      if (selected.size && !selected.has(label)) continue;
+      if (
+        selected.size &&
+        !selected.has(label) &&
+        !selected.has(label + ":" + Object.keys(fields).join(","))
+      ) continue;
       const file = "src/components/" + component + ".tsx";
       const source = readFileSync(join(root, file), "utf8");
       const lines = source.split("\n");
@@ -400,6 +404,9 @@ for (const path of roots) {
         if (observer)
           try {
             const sample = {
+              // This heading intentionally overrides its shared class with a colour utility.
+              overriddenClass:
+                site === "prosper" && label === "same class" ? scope : undefined,
               component,
               element,
               opening,
@@ -500,7 +507,7 @@ for (const path of roots) {
             canvas = await readRendered
               .verifyCanvas(result.studioClassUpdates ?? [])
               .catch((err) => "FAIL: " + diagnostic(err));
-            computed = await readRendered.verify();
+            computed = await readRendered.verify(result.studioClassUpdates ?? []);
             if (studio && !canvas.startsWith("PASS")) process.exitCode = 1;
           } catch (error) {
             computed = "FAIL: " + error.message.split("\n")[0];
