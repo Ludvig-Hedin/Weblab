@@ -402,14 +402,16 @@ export async function renderMatrix(root, profile, studio) {
           }
         }
         async function verify() {
-          await page.reload({ waitUntil: "domcontentloaded" });
+          // A Next hot reload in the old tab can abort a simultaneous manual reload.
+          await freshSite(route);
+          const savedTarget = page.locator(path);
           await readyForMeasurement();
           const failures = [];
           for (const [i, width] of widths.entries()) {
             await measureAt(width);
             await state(path, interaction === "hover");
-            await target.waitFor({ state: "attached", timeout: 20000 });
-            const actual = await target.evaluate(snapshot, {
+            await savedTarget.waitFor({ state: "attached", timeout: 20000 });
+            const actual = await savedTarget.evaluate(snapshot, {
               fields,
               apply: false,
             });
