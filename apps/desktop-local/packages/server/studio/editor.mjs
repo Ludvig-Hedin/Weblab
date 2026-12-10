@@ -291,6 +291,7 @@ function prepare(root, previews, targets, direction, ops = []) {
   const files = new Map();
   const classesBy = new Map();
   const effects = [];
+  const classUpdates = new Map();
   for (const target of targets) {
     const preview = previewFor(previews, target);
     for (const step of prepareTarget(
@@ -302,6 +303,14 @@ function prepare(root, previews, targets, direction, ops = []) {
       classesBy
     )) {
       effects.push(step.effect);
+      const id = target.source?.studioPreview;
+      if (id && step.classes) {
+        classUpdates.set(id, {
+          after: step.classes,
+          before: target.element.classes,
+          id,
+        });
+      }
     }
   }
   const notes = ops.length
@@ -314,6 +323,7 @@ function prepare(root, previews, targets, direction, ops = []) {
     changes: [...files]
       .filter(([, entry]) => entry.before !== entry.after)
       .map(([file, { after, before }]) => ({ after, before, file })),
+    classUpdates: [...classUpdates.values()],
     effect,
     notes,
   };
@@ -475,7 +485,7 @@ export async function save(
     // biome-ignore lint/performance/noAwaitInLoops: A retry must observe a new quiet window.
     await quietAll(root, first.changes, primaryFile, signal);
     verifyRoot();
-    const { changes, effect, notes } = prepare(
+    const { changes, effect, notes, classUpdates } = prepare(
       root,
       preview,
       targets,
@@ -497,7 +507,10 @@ export async function save(
       }
       throw err;
     }
-    return savedResult(ref, changes, effect, primaryFile, notes);
+    return {
+      ...savedResult(ref, changes, effect, primaryFile, notes),
+      studioClassUpdates: ops.length ? undefined : classUpdates,
+    };
   }
 }
 

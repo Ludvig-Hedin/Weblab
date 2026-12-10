@@ -216,8 +216,11 @@ interface NextDevRouter {
 
 /** Next's App Router, which dev builds expose as `window.nd.router`. */
 function routerOf(view: Window): NextDevRouter | null {
-  const { nd } = view as unknown as { nd?: { router?: NextDevRouter } };
-  return nd?.router ?? null;
+  const env = view as unknown as {
+    next?: { router?: NextDevRouter };
+    nd?: { router?: NextDevRouter };
+  };
+  return env.next?.router?.refresh ? env.next.router : (env.nd?.router ?? null);
 }
 
 export type SyncResult =
@@ -241,19 +244,24 @@ export async function syncFrame(
 ): Promise<SyncResult> {
   const view = iframe.contentWindow;
   const doc = iframe.contentDocument;
-  if (!(view && doc?.body)) {
+  if (!(view && doc?.body) || signal.aborted) {
     return "skipped";
   }
-  await settled(doc, signal);
-  const want = await shapes(view);
+  // With a known class edit the source has already been saved. Start the
+  // router refresh immediately, before waiting for a busy page to settle.
+  const router = routerOf(view);
+  const startedRefresh = Boolean(tracked?.size && router?.refresh);
+  if (startedRefresh) {
+    router?.refresh?.();
+  }
+  const [, want] = await Promise.all([settled(doc, signal), shapes(view)]);
   if (!want || signal.aborted) {
     return "skipped";
   }
   if (sameShape(pageShape(doc.body, tracked), want)) {
-    return "in-sync";
+    return startedRefresh ? "refreshed" : "in-sync";
   }
-  const router = routerOf(view);
-  if (router?.refresh) {
+  if (!startedRefresh && router?.refresh) {
     router.refresh();
     await settled(doc, signal);
     if (signal.aborted) {
@@ -263,14 +271,12 @@ export async function syncFrame(
       return "refreshed";
     }
   }
-  const leftovers = Array.from(doc.querySelectorAll(`[${PREVIEW_MARK}]`));
-  if (leftovers.length) {
-    for (const node of leftovers) {
-      node.remove();
-    }
-    if (sameShape(pageShape(doc.body, tracked), want)) {
-      return "previews-cleared";
-    }
+  const leftovers = doc.querySelectorAll(`[${PREVIEW_MARK}]`);
+  for (const node of leftovers) {
+    node.remove();
+  }
+  if (leftovers.length && sameShape(pageShape(doc.body, tracked), want)) {
+    return "previews-cleared";
   }
   if (signal.aborted) {
     return "skipped";
@@ -340,4 +346,23 @@ export async function serverMissed(
   return Boolean(
     now && now.href === earlier.href && now.print === earlier.print
   );
+}
+
+/** Apply only the writer's confirmed class delta to the very node that requested it.
+ * A framework replacement may already have landed. Never retarget another node. */
+export function applySavedClasses(
+  node: Element,
+  before: string[],
+  after: string[]
+): void {
+  if (!node.isConnected) {
+    return;
+  }
+  const removed = before.filter((name) => !after.includes(name));
+  const added = after.filter((name) => !before.includes(name));
+  if (!removed.every((name) => node.classList.contains(name))) {
+    return;
+  }
+  node.classList.remove(...removed);
+  node.classList.add(...added);
 }

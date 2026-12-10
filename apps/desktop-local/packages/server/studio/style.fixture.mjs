@@ -533,3 +533,50 @@ test(
     assert(changed.files[css].includes("display: grid"));
   })
 );
+
+test(
+  "CSS Module one-offs preserve the imported class and replace earlier literal utilities",
+  fixture(async ({ read, write, saveEdits, undoResult }) => {
+    const before =
+      'import styles from "./hero.module.css"; export default () => <main className={styles.ask} />;\n';
+    write(page, before);
+    write("app/hero.module.css", ".ask { color: red }");
+    const runtime = "hero-module__test__ask";
+    const id = randomUUID();
+    const first = await saveEdits(
+      [runtime],
+      [
+        {
+          source: { file: page, line: 1, studioPreview: id },
+          changes: [
+            { ...change("color", "blue"), studioUtilityPriority: true },
+            change("opacity", "0.5"),
+          ],
+          studioMode: "only-this-one",
+        },
+      ]
+    );
+    assert.deepEqual(first.studioClassUpdates, [{
+      id,
+      before: [runtime],
+      after: [runtime, "[color:blue]!", "[opacity:0.5]"],
+    }]);
+    assert(
+      read(page).includes(
+        '[styles.ask, "[color:blue]! [opacity:0.5]"].join(" ")'
+      )
+    );
+    const second = await saveEdits(
+      [runtime, "[color:blue]!", "[opacity:0.5]"],
+      [{ changes: [change("opacity", "0.8")], studioMode: "only-this-one" }]
+    );
+    assert(
+      read(page).includes(
+        '[styles.ask, "[color:blue]! [opacity:0.8]"].join(" ")'
+      )
+    );
+    await undoResult(second);
+    await undoResult(first);
+    assert.equal(read(page), before);
+  })
+);

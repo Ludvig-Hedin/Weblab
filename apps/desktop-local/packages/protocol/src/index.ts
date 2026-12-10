@@ -202,6 +202,8 @@ export const StyleChangeSchema = z.object({
   hardcode: z.boolean().optional(),
   /** CSS property name, kebab-case (e.g. "padding-top", "background-color"). */
   property: z.string(),
+  /** A matching unlayered site declaration outranks a normal Tailwind one-off. */
+  studioUtilityPriority: z.boolean().optional(),
   /** The value the user tweaked it to. */
   to: z.string(),
   /** The project token matching `to`, when one does. */
@@ -959,6 +961,8 @@ export interface JobDiffBundle extends JobHistorySummary {
   diffs: FileDiff[];
   followUps?: string[];
   prompt: string;
+  /** Actual class lists from a completed direct write, keyed by selection receipt. */
+  studioClassUpdates?: { id: string; before: string[]; after: string[] }[];
   studioEffect?: StudioEffect;
   studioUnsafe?: StudioUnsafeSite[];
   styleWarning?: string;

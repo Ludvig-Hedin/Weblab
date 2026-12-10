@@ -1272,6 +1272,9 @@ function buildBundle(args: {
     sessionId: result.sessionId ?? undefined,
     status: args.status,
     ...(result.styleWarning && { styleWarning: result.styleWarning }),
+    ...(result.studioClassUpdates && {
+      studioClassUpdates: result.studioClassUpdates,
+    }),
     ...(result.studioEffect && { studioEffect: result.studioEffect }),
     ...(result.studioUnsafe && { studioUnsafe: result.studioUnsafe }),
     summary: result.summary,

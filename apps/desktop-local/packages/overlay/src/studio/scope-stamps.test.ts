@@ -1,5 +1,6 @@
 import type { CreateJobRequest, ElementContext } from "@airship/protocol";
 import { describe, expect, it } from "vitest";
+import { unlayeredProperties } from "./utility-priority";
 import { ChangeSet } from "../change-set";
 import { ScopeStamps, splitByScope } from "./scope-stamps";
 
@@ -77,4 +78,20 @@ describe("the class a Studio edit targets", () => {
     ).toBe(0);
     expect(classTargetIndex([{ name: "x", usage: null }])).toBe(0);
   });
+});
+
+it("gives a one-off priority only for a matching unlayered declaration", () => {
+  const { head, body } = document;
+  const css = document.createElement("style");
+  css.textContent = ".owned { color: red } .elsewhere { opacity: .8 }";
+  const node = document.createElement("h1");
+  node.className = "owned";
+  head.append(css);
+  body.append(node);
+  try {
+    expect(unlayeredProperties(node, ["color", "opacity"])).toEqual(["color"]);
+  } finally {
+    css.remove();
+    node.remove();
+  }
 });

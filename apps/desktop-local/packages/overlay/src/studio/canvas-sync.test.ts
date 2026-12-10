@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  applySavedClasses,
   changedClasses,
   PREVIEW_MARK,
   pageShape,
   sameShape,
   serverMissed,
+  sharedShapes,
   syncFrame,
 } from "./canvas-sync";
 
@@ -15,6 +17,16 @@ const body = (html: string): HTMLElement => {
 };
 
 describe("pageShape", () => {
+  it("uses the saved class delta immediately and undoes it without removing runtime classes", () => {
+    const node = document.createElement("h1");
+    document.body.append(node);
+    node.className = "title revealed";
+    applySavedClasses(node, ["title"], ["title", "lg:new"]);
+    expect(node.className).toBe("title revealed lg:new");
+    applySavedClasses(node, ["title", "lg:new"], ["title"]);
+    expect(node.className).toBe("title revealed");
+    node.remove();
+  });
   it("detects a stale saved class while ignoring unrelated client-side classes", () => {
     const tracked = changedClasses([
       {
@@ -120,6 +132,28 @@ describe("syncFrame", () => {
     expect(refresh).toHaveBeenCalledOnce();
     expect(result).toBe("refreshed");
     expect(reload).not.toHaveBeenCalled();
+    iframe.remove();
+  });
+
+  it("starts a known class refresh on the public Next router before waiting for quiet", async () => {
+    const { doc, iframe, view } = frameWith(
+      "<main><h1></h1></main>",
+      '<main><h1 class="saved"></h1></main>'
+    );
+    const refresh = vi.fn(() =>
+      doc.querySelector("h1")?.classList.add("saved")
+    );
+    (view as unknown as { next: unknown }).next = { router: { refresh } };
+    const tokens = new Set(["saved"]);
+    const done = syncFrame(
+      iframe,
+      new AbortController().signal,
+      vi.fn(),
+      sharedShapes(tokens),
+      tokens
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(await done).toBe("refreshed");
     iframe.remove();
   });
 

@@ -105,6 +105,7 @@ export interface RunEditResult {
   ok: boolean;
   sessionId: string | null;
   structured?: EditStructuredOutput | null;
+  studioClassUpdates?: import("@airship/protocol").JobDiffBundle["studioClassUpdates"];
   studioEffect?: import("@airship/protocol").StudioEffect;
   studioUnsafe?: import("@airship/protocol").StudioUnsafeSite[];
   styleWarning?: string;

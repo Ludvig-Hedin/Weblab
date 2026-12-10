@@ -125,7 +125,9 @@ function oneOffEdit(root, preview, target, change, context) {
     before: context.original,
     // The element's classes after this one-off, so the next change in the
     // same save can find it again among same-tag siblings on its line.
-    classes: edit.patch ? patchedClasses(edit.patch.text) : element.classes,
+    classes:
+      edit.classes ??
+      (edit.patch ? patchedClasses(edit.patch.text) : element.classes),
     effect: withFreshness({}, false),
     file,
   };

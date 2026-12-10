@@ -142,6 +142,7 @@ import {
 } from "./studio/blocks";
 import type { StudioCanvas } from "./studio/canvas-api";
 import {
+  applySavedClasses,
   changedClasses,
   type PagePrint,
   pagePrint,
@@ -982,7 +983,11 @@ export class AirshipApp {
   /** Studio: the files each direct save wrote, for its Undo. */
   private readonly studioSaveFiles = new Map<
     string,
-    { files: string[]; classes: Set<string> }
+    {
+      files: string[];
+      classes: Set<string>;
+      updates: { node: WeakRef<Element>; before: string[]; after: string[] }[];
+    }
   >();
   /** Studio: the second canvas check after a save, cancelled by the next one. */
   private canvasRecheck: number | undefined;
@@ -6866,7 +6871,7 @@ export class AirshipApp {
         syncFrame(
           iframe,
           ctl.signal,
-          (frame) => this.reloadFrame(frame),
+          (frame) => this.reloadFrame(frame, Boolean(tracked?.size)),
           shapes,
           tracked
         )
@@ -6956,12 +6961,16 @@ export class AirshipApp {
    * server after a fresh load renders differently in the browser on its own
    * (client-only markup), so it is never reloaded again this session.
    */
-  private reloadFrame(iframe: HTMLIFrameElement): void {
+  private reloadFrame(iframe: HTMLIFrameElement, savedClasses = false): void {
     const view = iframe.contentWindow;
     const path = view?.location.pathname ?? "";
     // Unsaved Style changes live only on the canvas: a reload would hide
     // them while they still count as pending. The next save checks again.
-    if (!view || this.unsyncablePaths.has(path) || this.hasPendingEdits()) {
+    if (
+      !view ||
+      (!savedClasses && this.unsyncablePaths.has(path)) ||
+      this.hasPendingEdits()
+    ) {
       return;
     }
     iframe.addEventListener(
@@ -7241,11 +7250,7 @@ export class AirshipApp {
         this.studioSaves = this.studioSaves.filter((id) => id !== ev.jobId);
         this.studioFrame?.schedule();
         if (ev.ok) {
-          const saved = this.studioSaveFiles.get(ev.jobId);
-          this.wakeIfUnchanged(saved?.files ?? []);
-          this.syncStudioCanvas(saved?.classes);
-          this.studioSaveFiles.delete(ev.jobId);
-          this.refreshStudioInventory();
+          this.reconcileSavedUndo(ev.jobId);
         }
         // Two calls rather than one with a ternary on both arguments: the tone
         // is the difference between these, and a nested ternary hid it.
@@ -7295,6 +7300,20 @@ export class AirshipApp {
     }
   }
 
+  private reconcileSavedUndo(jobId: string): void {
+    const saved = this.studioSaveFiles.get(jobId);
+    for (const update of saved?.updates ?? []) {
+      const node = update.node.deref();
+      if (node) {
+        applySavedClasses(node, update.after, update.before);
+      }
+    }
+    this.wakeIfUnchanged(saved?.files ?? []);
+    this.syncStudioCanvas(saved?.classes);
+    this.studioSaveFiles.delete(jobId);
+    this.refreshStudioInventory();
+  }
+
   /** Studio: undo the newest direct save. False when there is none. */
   private undoStudioSave(): boolean {
     const jobId = this.studioFrame ? this.studioSaves.at(-1) : undefined;
@@ -7318,9 +7337,23 @@ export class AirshipApp {
     ) {
       this.studioSaves.push(bundle.jobId);
       const files = bundle.diffs.map(({ file }) => file);
+      const entries = this.changeSet.entries();
+      const updates = (bundle.studioClassUpdates ?? []).flatMap(
+        ({ id, before, after }) => {
+          const entry = entries.find(
+            (item) => item.source?.studioPreview === id
+          );
+          if (!entry?.node.isConnected) {
+            return [];
+          }
+          applySavedClasses(entry.node, before, after);
+          return [{ after, before, node: new WeakRef(entry.node) }];
+        }
+      );
       this.studioSaveFiles.set(bundle.jobId, {
         classes: changedClasses(bundle.diffs),
         files,
+        updates,
       });
       this.wakeIfUnchanged(files);
     }
