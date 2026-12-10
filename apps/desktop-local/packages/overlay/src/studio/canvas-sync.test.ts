@@ -172,7 +172,7 @@ describe("syncFrame", () => {
     iframe.remove();
   });
 
-  it("starts a known class refresh on the public Next router before waiting for quiet", async () => {
+  it("refreshes a missing saved class through the public Next router", async () => {
     const { doc, iframe, view } = frameWith(
       "<main><h1></h1></main>",
       '<main><h1 class="saved"></h1></main>'
@@ -189,8 +189,27 @@ describe("syncFrame", () => {
       sharedShapes(tokens),
       tokens
     );
-    expect(refresh).toHaveBeenCalledOnce();
     expect(await done).toBe("refreshed");
+    expect(refresh).toHaveBeenCalledOnce();
+    iframe.remove();
+  });
+
+  it("does not render a frame again when it already has the saved classes", async () => {
+    const html = '<main><h1 class="saved"></h1></main>';
+    const { iframe, view } = frameWith(html, html);
+    const refresh = vi.fn();
+    (view as unknown as { next: unknown }).next = { router: { refresh } };
+    const tokens = new Set(["saved"]);
+    expect(
+      await syncFrame(
+        iframe,
+        new AbortController().signal,
+        vi.fn(),
+        sharedShapes(tokens),
+        tokens
+      )
+    ).toBe("in-sync");
+    expect(refresh).not.toHaveBeenCalled();
     iframe.remove();
   });
 

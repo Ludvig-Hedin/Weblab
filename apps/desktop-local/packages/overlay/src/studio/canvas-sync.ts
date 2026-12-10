@@ -269,21 +269,19 @@ export async function syncFrame(
   if (!(view && doc?.body) || signal.aborted) {
     return "skipped";
   }
-  // With a known class edit the source has already been saved. Start the
-  // router refresh immediately, before waiting for a busy page to settle.
+  // HMR or the save receipt may already have updated the frame. Compare the
+  // shared server response before requesting another render for every frame.
   const router = routerOf(view);
-  const startedRefresh = Boolean(tracked?.size && router?.refresh);
-  if (startedRefresh) {
-    router?.refresh?.();
-  }
-  const [, want] = await Promise.all([settled(doc, signal), shapes(view)]);
+  const want = tracked?.size
+    ? await shapes(view)
+    : (await Promise.all([settled(doc, signal), shapes(view)]))[1];
   if (!want || signal.aborted) {
     return "skipped";
   }
   if (matchesSavedShape(pageShape(doc.body, tracked), want, tracked)) {
-    return startedRefresh ? "refreshed" : "in-sync";
+    return "in-sync";
   }
-  if (!startedRefresh && router?.refresh) {
+  if (router?.refresh) {
     router.refresh();
     await settled(doc, signal);
     if (signal.aborted) {
