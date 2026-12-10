@@ -27,6 +27,17 @@ describe("reconciling saved class receipts against the served page", () => {
     alignServerClasses(old, served, update);
     expect(old.querySelector("h1")?.className).toBe("hero animated wide");
   });
+  it("distinguishes images with identical classes by their saved src and position", () => {
+    const old = body(
+      '<footer><img class="hero" src="a.svg"><img class="hero" src="b.svg"></footer>'
+    );
+    const served = body(
+      '<footer><img class="hero" src="a.svg"><img class="hero wide" src="b.svg"></footer>'
+    );
+    alignServerClasses(old, served, update);
+    expect(old.querySelector(".wide")?.getAttribute("src")).toBe("b.svg");
+    expect(old.querySelector('[src="a.svg"]')?.className).toBe("hero");
+  });
   it("leaves ambiguous matches and relocated content alone", () => {
     const served = body('<main><h1 class="hero wide"></h1></main>');
     for (const html of [

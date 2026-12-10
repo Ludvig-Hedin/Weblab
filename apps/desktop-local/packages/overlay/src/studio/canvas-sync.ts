@@ -242,13 +242,19 @@ export function alignServerClasses(
     }
     const originals = live.getElementsByClassName(before.join(" "));
     const saved = served.getElementsByClassName(after.join(" "));
-    const old = originals.item(0),
-      target = saved.item(0);
+    const target = saved.item(0);
+    if (saved.length !== 1 || !target) {
+      continue;
+    }
+    const src = target.localName === "img" && target.getAttribute("src");
+    const candidates = Array.from(originals).filter(
+      (node) =>
+        !src || (node.localName === "img" && node.getAttribute("src") === src)
+    );
+    const [old] = candidates;
     if (
-      originals.length === 1 &&
-      saved.length === 1 &&
+      candidates.length === 1 &&
       old &&
-      target &&
       elementPosition(old) === elementPosition(target)
     ) {
       applySavedClasses(old, before, after);
