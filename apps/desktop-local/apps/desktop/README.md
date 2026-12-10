@@ -27,6 +27,16 @@ that folder for editing. Each app takes an Electron single-instance lock in
 its own profile. Studio reserves ports 4500–4899 for the site and editor.
 Public Weblab uses 4100–4499. Studio update checks are disabled.
 
+The editor's top bar is 48 px tall. The Mac window buttons sit centred in it
+(`placeWindowButtons` in `src/main.js`) and the overlay's top bar
+(`packages/overlay/src/studio/frame.ts`) leaves 80 px for them. The device
+switch is centred on the window, so keep the left group's width limit in
+`studio-frame.css.ts` when adding items, and check the bar at the 820 px
+minimum window width. To try a build without touching your own site list, set
+`WEBLAB_STUDIO_USER_DATA` to an empty folder (in the app's `LSEnvironment` for
+a Finder or `open -g` launch), then re-sign the app ad hoc
+(`codesign --force --deep -s -`).
+
 ### Import a Webflow code export
 
 In Sites, choose **Import from Webflow**, select the ZIP, and choose the parent

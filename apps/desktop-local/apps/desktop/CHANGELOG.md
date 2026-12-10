@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A calmer editor frame. The top bar is 48 px with one control size, shows the site's name, and drops the logo and separator lines. "All sites" and "Side by side" are quiet grey, the device switch is centred on the window, unsaved work is a small amber dot, and Publish is the only blue button. The bar still fits at the 820 px minimum window width. The bottom bar no longer repeats top-bar controls, the component bar is a neutral pill, and the selection toolbar stays clear of both bars.
+
 - Update an unambiguous image in the canvas from its saved asset URL and class changes while the local site recompiles. Check shared colours when the saved stylesheet reaches the frame, including after a frame reload. Undo cancels the pending warning.
 
 - Match saved classes against local server HTML when the canvas has the same unique element. Resolve an unmapped conditional control from its CSS Module parent. Use the image URL and its position to distinguish the footer wordmark from elements sharing its layout classes. The [real-site verification report](scripts/studio/edit-matrix-results.md) records timing, conflict-warning coverage and content limits.
