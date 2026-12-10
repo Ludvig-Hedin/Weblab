@@ -368,160 +368,60 @@ function awaitingSavedClasses(
 type TextReceipt = NonNullable<JobDiffBundle["studioTextUpdate"]>;
 interface TextOrigin {
   href: string;
-  mappedCount: number;
-  candidateCount: number;
-  targetKeys: string[];
-  peerText: Map<string, string | null>;
+  node: WeakRef<Element>;
 }
 export type CanvasTextUpdate = TextReceipt & {
   origin?: Promise<TextOrigin | null>;
+  undo?: boolean;
 };
 
-// Only explicit identifiers can distinguish repeated records. Ignore position,
-// wrapper tags, editor markers and data attributes describing presentation.
-const recordAttribute = /^(?:id|data-(?:[\w-]+-)?(?:id|key|item|slug|uuid))$/;
+async function isOnlyMappedNode(node: Element, source: TextReceipt["source"]) {
+  const doc = node.ownerDocument;
+  const resolve = (
+    doc.defaultView as (Window & { __airshipFrame?: FrameAgent }) | null
+  )?.__airshipFrame?.elementSource;
+  const body = doc.body;
+  if (!resolve || !source?.file || !source.line || !body?.contains(node)) {
+    return false;
+  }
 
-function textKeys(node: Element): Set<string> {
-  const keys = new Set<string>();
-  for (
-    let el: Element | null = node;
-    el && el !== node.ownerDocument.body;
-    el = el.parentElement
+  const elements = body.getElementsByTagName("*");
+  const nodes = Array.from(elements);
+  const locations = await Promise.all(nodes.map((el) => resolve(el))).catch(
+    () => null
+  );
+  if (
+    !locations ||
+    doc.body !== body ||
+    elements.length !== nodes.length ||
+    !nodes.every((el) => body.contains(el))
   ) {
-    for (const { name, value } of Array.from(el.attributes)) {
-      if (
-        value &&
-        recordAttribute.test(name) &&
-        !name.startsWith("data-weblab-")
-      ) {
-        keys.add(JSON.stringify([name, value]));
-      }
-    }
+    return false;
   }
-  return keys;
-}
-
-async function textInstances(
-  view: Window,
-  source: TextReceipt["source"],
-  tag: string
-) {
-  const resolve = (view as Window & { __airshipFrame?: FrameAgent })
-    .__airshipFrame?.elementSource;
-  const peers = view.document.body.getElementsByTagName("*");
-  const nodes = Array.from(peers);
-  const baseline = nodes.map((el) => ({
-    keys: textKeys(el),
-    text: el.textContent,
-  }));
-  const locations =
-    resolve && source?.file && source.line
-      ? await Promise.all(nodes.map((el) => resolve(el).catch(() => null)))
-      : [];
-  if (nodes.length !== peers.length || nodes.some((el, i) => el !== peers[i])) {
-    return null;
-  }
-
-  const mapped: Element[] = [];
-  const candidates: Element[] = [];
-  const identified = new Map<string, Element | null>();
-  for (const [i, el] of nodes.entries()) {
+  const mapped = nodes.filter((_, i) => {
     const loc = locations[i];
-    const sameLine =
-      loc && loc.file === source?.file && loc.line === source?.line;
-    const match =
-      sameLine &&
-      (source?.column === undefined || loc.column === source.column);
-    const unknown =
-      !loc?.file || !loc.line || (sameLine && loc.column === undefined);
-    if (!match && !(unknown && el.localName === tag)) {
-      continue;
-    }
-    const currentKeys = textKeys(el);
-    const before = baseline[i];
-    if (
-      el.textContent !== before.text ||
-      before.keys.size !== currentKeys.size ||
-      [...before.keys].some((key) => !currentKeys.has(key))
-    ) {
-      return null;
-    }
-    if (match) {
-      mapped.push(el);
-    }
-    candidates.push(el);
-    for (const key of before.keys) {
-      // A shared ancestor cannot identify any one of its descendants.
-      identified.set(key, identified.has(key) ? null : el);
-    }
-  }
-  return { mapped, candidates, identified };
+    return (
+      loc?.file === source.file &&
+      loc.line === source.line &&
+      (source.column === undefined || loc.column === source.column)
+    );
+  });
+  return mapped.length === 1 && mapped[0] === node;
 }
 
 export async function captureTextOrigin(
   node: Element,
   source: TextReceipt["source"]
 ): Promise<TextOrigin | null> {
-  const view = node.ownerDocument.defaultView;
-  if (!(view && node.isConnected)) {
-    return null;
-  }
-  const { href } = view.location;
-  const snapshot = await textInstances(view, source, node.localName);
-  if (
-    !snapshot?.candidates.includes(node) ||
-    (snapshot.mapped.length && !snapshot.mapped.includes(node))
-  ) {
-    return null;
-  }
-  const peerText = new Map<string, string | null>();
-  const targetKeys: string[] = [];
-  for (const [key, peer] of snapshot.identified) {
-    if (peer === node) {
-      targetKeys.push(key);
-    } else if (peer) {
-      peerText.set(key, peer.textContent);
-    }
-  }
-  if (
-    !targetKeys.length &&
-    !(snapshot.candidates.length === 1 && snapshot.mapped[0] === node)
-  ) {
-    return null;
-  }
-  return {
-    href,
-    mappedCount: snapshot.mapped.length,
-    candidateCount: snapshot.candidates.length,
-    targetKeys,
-    peerText,
-  };
+  const href = node.ownerDocument.defaultView?.location.href;
+  return href && (await isOnlyMappedNode(node, source))
+    ? { href, node: new WeakRef(node) }
+    : null;
 }
 
-function matchesServedText(served: Element, instances: Element[]) {
-  const rendered = new Map(
-    Array.from(
-      served.getElementsByTagName("*"),
-      (el) => [elementPosition(el), el] as const
-    )
-  );
-  return instances.every((el) => {
-    const serverNode = rendered.get(elementPosition(el));
-    if (!serverNode?.isEqualNode(el)) {
-      return false;
-    }
-    const serverKeys = textKeys(serverNode);
-    const liveKeys = textKeys(el);
-    return (
-      liveKeys.size === serverKeys.size &&
-      [...liveKeys].every((key) => serverKeys.has(key))
-    );
-  });
-}
-
-function applyText(node: Element, value: string) {
+function applyText(node: Element, value: string): void {
   if (node.textContent === value) {
-    return true;
+    return;
   }
   if (!node.childNodes.length) {
     node.append(node.ownerDocument.createTextNode(value));
@@ -530,75 +430,7 @@ function applyText(node: Element, value: string) {
     node.firstChild?.nodeType === Node.TEXT_NODE
   ) {
     node.firstChild.nodeValue = value;
-  } else {
-    return false;
   }
-  return true;
-}
-
-async function reconcileText(
-  view: Window,
-  update: CanvasTextUpdate,
-  signal: AbortSignal,
-  verifyOnly = false
-) {
-  const doc = view.document;
-  const { href } = view.location;
-  const origin = await update.origin;
-  if (!origin || origin.href !== href) {
-    return false;
-  }
-  const served = verifyOnly ? await serverBody(view) : null;
-  const snapshot = await textInstances(
-    view,
-    update.source,
-    update.tagName.toLowerCase()
-  );
-  if (
-    !snapshot?.mapped.length ||
-    snapshot.candidates.length !== origin.candidateCount ||
-    (origin.mappedCount > 0 && snapshot.mapped.length !== origin.mappedCount) ||
-    signal.aborted ||
-    doc !== view.document ||
-    view.location.href !== href
-  ) {
-    return false;
-  }
-  if (
-    !verifyOnly &&
-    (origin.mappedCount !== 1 || snapshot.mapped.length !== 1)
-  ) {
-    return false;
-  }
-  const [key] = origin.targetKeys;
-  const node = key ? snapshot.identified.get(key) : snapshot.mapped[0];
-  if (
-    !node ||
-    !snapshot.mapped.includes(node) ||
-    !origin.targetKeys.every((id) => snapshot.identified.get(id) === node)
-  ) {
-    return false;
-  }
-  for (const [key, text] of origin.peerText) {
-    const peer = snapshot.identified.get(key);
-    if (!peer || peer === node || peer.textContent !== text) {
-      return false;
-    }
-  }
-  if (
-    !node.isConnected ||
-    node.localName !== update.tagName.toLowerCase() ||
-    node.childElementCount
-  ) {
-    return false;
-  }
-  if (verifyOnly) {
-    if (!served || node.textContent !== update.after) {
-      return false;
-    }
-    return matchesServedText(served, snapshot.candidates);
-  }
-  return applyText(node, update.after);
 }
 
 export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
@@ -686,55 +518,40 @@ export async function syncTextFrame(
   signal: AbortSignal,
   reload: (iframe: HTMLIFrameElement) => boolean | undefined,
   text: CanvasTextUpdate,
-  verifyOnly = false
-): Promise<SyncResult> {
-  const view = iframe.contentWindow;
+  checkOnly = false
+): Promise<"in-sync" | "not verified"> {
   const doc = iframe.contentDocument;
-  if (!(view && doc?.body) || signal.aborted) {
-    return "skipped";
-  }
-  await settled(doc, signal);
-  if (signal.aborted || doc !== iframe.contentDocument) {
-    return "skipped";
-  }
-  if (await reconcileText(view, text, signal, verifyOnly)) {
-    return "in-sync";
-  }
-  if (verifyOnly || signal.aborted) {
+  if (!doc?.body || signal.aborted) {
     return "not verified";
   }
-  // Listen before starting navigation. A load alone does not confirm that
-  // hydration restored the edited element.
-  const listeners = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const loaded = new Promise<boolean>((resolve) => {
-      iframe.addEventListener("load", () => resolve(true), {
-        once: true,
-        signal: listeners.signal,
-      });
-      signal.addEventListener("abort", () => resolve(false), {
-        once: true,
-        signal: listeners.signal,
-      });
-      timer = setTimeout(() => resolve(false), SETTLE_MAX_MS);
-    });
-    if (reload(iframe) === false || !(await loaded) || signal.aborted) {
-      return "not verified";
+  await settled(doc, signal);
+  const origin = await text.origin;
+  const node = origin?.node.deref();
+  if (
+    node &&
+    node.ownerDocument === doc &&
+    doc === iframe.contentDocument &&
+    !signal.aborted &&
+    (await isOnlyMappedNode(node, text.source)) &&
+    !signal.aborted &&
+    iframe.isConnected &&
+    doc === iframe.contentDocument &&
+    origin?.href === doc.location.href &&
+    doc.body.contains(node) &&
+    node.localName === text.tagName.toLowerCase() &&
+    !node.childElementCount
+  ) {
+    if (!checkOnly) {
+      applyText(node, text.after);
     }
-    const fresh = iframe.contentDocument;
-    if (!(fresh && iframe.contentWindow)) {
-      return "not verified";
+    if (node.textContent === text.after) {
+      return "in-sync";
     }
-    await settled(fresh, signal);
-    return !signal.aborted &&
-      (await reconcileText(iframe.contentWindow, text, signal, true))
-      ? "reloaded"
-      : "not verified";
-  } finally {
-    clearTimeout(timer);
-    listeners.abort();
   }
+  if (!signal.aborted && doc === iframe.contentDocument) {
+    reload(iframe);
+  }
+  return "not verified";
 }
 
 /**

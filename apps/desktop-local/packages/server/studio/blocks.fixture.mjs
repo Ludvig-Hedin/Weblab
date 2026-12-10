@@ -816,8 +816,9 @@ test(
       source: { file: page, line: title.target.source.line },
       tagName: "h1",
     });
-    assert.ok(
-      read(page).includes('<h1 className="title">{"Hello {world}"}</h1>')
+    assert.equal(
+      read(page),
+      basePage.replace(">Hello<", '>{"Hello {world}"}<')
     );
     await undoResult(result);
     assert.equal(read(page), basePage);

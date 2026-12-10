@@ -6929,11 +6929,15 @@ export class AirshipApp {
     reloaded = new WeakSet<HTMLIFrameElement>()
   ): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
-    if (!frames.length) {
-      return;
-    }
     window.clearTimeout(this.canvasRecheck);
     this.canvasSync?.abort();
+    const checkPage = () => toast("Check the page to confirm the text change.");
+    if (!frames.length) {
+      if (text) {
+        checkPage();
+      }
+      return;
+    }
     const ctl = new AbortController();
     this.canvasSync = ctl;
     this.root.dataset.canvasSync = "checking";
@@ -6954,7 +6958,7 @@ export class AirshipApp {
     Promise.all(
       frames.map((frame) =>
         text
-          ? syncTextFrame(frame, ctl.signal, reload, text, reloaded.has(frame))
+          ? syncTextFrame(frame, ctl.signal, reload, text, !followUp)
           : syncFrame(frame, ctl.signal, reload, shapes, tracked)
       )
     )
@@ -6967,19 +6971,30 @@ export class AirshipApp {
         // Once more after Studio may have woken the site's file watcher (see
         // `wakeIfUnchanged`): a dev server that missed the save serves the
         // old page until then, so canvas and server looked the same.
-        if (followUp) {
+        if (text && results.some((result) => result !== "in-sync")) {
+          checkPage();
+        } else if (followUp) {
           this.canvasRecheck = window.setTimeout(
             () =>
               this.syncStudioCanvas(tracked, false, updates, text, reloaded),
             CANVAS_RECHECK_MS
           );
-        } else if (text && results.includes("not verified")) {
-          toast("Check the page to confirm the text change.");
+        } else if (text?.undo) {
+          toast("Undone. The page is back to how it was", {
+            icon: "rotate-ccw",
+          });
+        } else if (text) {
+          toast("Saved to your site's code", { icon: "check" });
         }
       })
       .catch((error: unknown) => {
         // A frame went away mid-check (a page change). The next save checks again.
-        this.root.dataset.canvasSync = `check failed: ${String(error)}`;
+        if (!ctl.signal.aborted) {
+          this.root.dataset.canvasSync = `check failed: ${String(error)}`;
+          if (text) {
+            checkPage();
+          }
+        }
       });
   }
 
@@ -7338,13 +7353,6 @@ export class AirshipApp {
         this.studioFrame?.schedule();
         if (ev.ok) {
           this.reconcileSavedUndo(ev.jobId);
-        }
-        // Two calls rather than one with a ternary on both arguments: the tone
-        // is the difference between these, and a nested ternary hid it.
-        if (ev.ok) {
-          toast("Undone. The page is back to how it was", {
-            icon: "rotate-ccw",
-          });
         } else {
           toast(`Undo failed: ${ev.error ?? ""}`, { tone: "error" });
         }
@@ -7427,13 +7435,20 @@ export class AirshipApp {
     this.refreshFrameStyles(`undo-${jobId}`);
     this.wakeIfUnchanged(saved?.files ?? []);
     const text = saved?.text ?? observed?.text;
-    if (!(observed && this.hasPendingEdits())) {
+    if (observed && this.hasPendingEdits()) {
+      if (text) {
+        toast("Check the page to confirm the text change.");
+      }
+    } else {
       this.syncStudioCanvas(
         saved?.classes ?? observed?.classes,
         true,
         observed?.reverse,
-        text && { ...text, before: text.after, after: text.before }
+        text && { ...text, before: text.after, after: text.before, undo: true }
       );
+    }
+    if (!text) {
+      toast("Undone. The page is back to how it was", { icon: "rotate-ccw" });
     }
     this.studioSaveFiles.delete(jobId);
     this.refreshStudioInventory();
@@ -7729,7 +7744,11 @@ export class AirshipApp {
     this.history.clear();
     this.clearSelectionScope();
     this.stage.afterApply?.();
-    if (bundle.status === "done" && !(this.studio && bundle.styleWarning)) {
+    if (
+      bundle.status === "done" &&
+      !bundle.studioTextUpdate &&
+      !(this.studio && bundle.styleWarning)
+    ) {
       toast("Saved to your site's code", { icon: "check" });
     }
   }

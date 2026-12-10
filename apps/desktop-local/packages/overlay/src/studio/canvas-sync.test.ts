@@ -553,9 +553,9 @@ describe("syncFrame", () => {
             reload,
             text
           )
-        ).toBe("reloaded");
+        ).toBe("not verified");
         expect(reload).toHaveBeenCalledOnce();
-        expect(view.fetch).toHaveBeenCalledOnce();
+        expect(view.fetch).not.toHaveBeenCalled();
         expect(doc.querySelector('[data-item="A"]')?.textContent).toBe(after);
         expect(doc.querySelector('[data-item="B"]')?.textContent).toBe("Other");
       } finally {
@@ -572,7 +572,7 @@ describe("syncFrame", () => {
   const savedB = listItem("B", "Saved") + listItem("A", "Same");
 
   it.each([
-    ["right parent after reorder", reorderedA, reorderedA, "reloaded"],
+    ["right parent after reorder", reorderedA, reorderedA, "not verified"],
     ["wrong parent in both responses", savedB, savedB, "not verified"],
     [
       "both identified items changed",
@@ -587,7 +587,7 @@ describe("syncFrame", () => {
       "not verified",
     ],
   ])(
-    "verifies repeated spans by their parent on reload: %s",
+    "leaves repeated spans unverified after reload: %s",
     async (_name, live, served, expected) => {
       const { doc, iframe, view } = frameWith(
         `<ul>${originalList}</ul>`,
@@ -676,6 +676,45 @@ describe("syncFrame", () => {
     }
   );
 
+  it.each([
+    { name: "row-index IDs", otherTag: "span" },
+    { name: "an unmapped div in the other row", otherTag: "div" },
+  ])("does not confirm a swapped record with $name", async ({ otherTag }) => {
+    const row = (index: number, item: string, tag: string, value: string) =>
+      `<li id="row-${index}"><b>${item}</b><${tag}>${value}</${tag}></li>`;
+    const before = row(0, "A", "span", "Same") + row(1, "B", otherTag, "Same");
+    const wrong = row(0, "B", "span", "Saved") + row(1, "A", otherTag, "Same");
+    const { doc, iframe, view } = frameWith(before, wrong);
+    try {
+      Object.assign(view, {
+        __airshipFrame: {
+          elementSource: async (el: Element) =>
+            el.localName === "span" ? source : null,
+        },
+      });
+      const origin = captureTextOrigin(doc.querySelector("span")!, source);
+      await origin;
+      doc.body.innerHTML = wrong;
+      const reload = vi.fn(() => {
+        doc.body.innerHTML = wrong;
+        iframe.dispatchEvent(new Event("load"));
+        return true;
+      });
+      expect(
+        await syncTextFrame(iframe, new AbortController().signal, reload, {
+          ...receipt,
+          origin,
+        })
+      ).toBe("not verified");
+      expect(reload).toHaveBeenCalledOnce();
+      expect(doc.querySelector("#row-1")?.lastElementChild?.textContent).toBe(
+        "Same"
+      );
+    } finally {
+      iframe.remove();
+    }
+  });
+
   it("rejects a slot identifier that contradicts the selected record identifier", async () => {
     const before =
       '<li data-key="A"><span id="slot">Same</span></li><li><span>Same</span></li>';
@@ -736,8 +775,8 @@ describe("syncFrame", () => {
   it("updates a uniquely mapped label beside an unmapped span in place", async () => {
     const sibling = '<span class="label">Same</span>';
     const { doc, iframe, view } = frameWith(
-      label("A", "Same") + sibling,
-      label("A", "Saved") + sibling
+      sibling + sibling,
+      '<span class="label">Saved</span>' + sibling
     );
     try {
       const target = doc.querySelector("span");
@@ -819,7 +858,7 @@ describe("syncFrame", () => {
   );
 
   it.each(["Saved", "Still stale", undefined])(
-    "verifies a removed label against the served page when it returns as %s",
+    "leaves a replaced node unverified even when it returns as %s",
     async (reloadedText) => {
       const { doc, iframe, view } = frameWith(
         label("A", "Same"),
@@ -853,7 +892,7 @@ describe("syncFrame", () => {
             ...receipt,
             origin,
           })
-        ).toBe(reloadedText === "Saved" ? "reloaded" : "not verified");
+        ).toBe("not verified");
         expect(reload).toHaveBeenCalledOnce();
       } finally {
         iframe.remove();
@@ -861,7 +900,7 @@ describe("syncFrame", () => {
     }
   );
 
-  it("verifies a unique source after reload when it could not be resolved before saving", async () => {
+  it("leaves a missing mapping unverified even when a reload provides it", async () => {
     const saved = label("A", "Saved");
     const { doc, iframe, view } = frameWith(label("A", "Same"), saved);
     try {
@@ -884,9 +923,9 @@ describe("syncFrame", () => {
           ...receipt,
           origin,
         })
-      ).toBe("reloaded");
+      ).toBe("not verified");
       expect(reload).toHaveBeenCalledOnce();
-      expect(view.fetch).toHaveBeenCalledOnce();
+      expect(view.fetch).not.toHaveBeenCalled();
     } finally {
       iframe.remove();
     }
@@ -916,7 +955,7 @@ describe("syncFrame", () => {
           ...receipt,
           origin,
         })
-      ).toBe("reloaded");
+      ).toBe("not verified");
       expect(reload).toHaveBeenCalledOnce();
     } finally {
       iframe.remove();

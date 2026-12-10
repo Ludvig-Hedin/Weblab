@@ -2,9 +2,8 @@
 
 ## Unreleased
 
-- Studio updates uniquely mapped text in place. For a repeated label it checks the selected record’s identifiers and its identified neighbours before confirming the edit. Ambiguous changes show “Check the page to confirm the text change.” Fractional px, rem and em widths must match the requested browser layout unit. These checks affect canvas feedback only. The server fixtures cover source writes and byte-exact Undo.
-
-- After Save and Undo, Studio reloads repeated text once and verifies the edited occurrence against the served page. Unique text updates in place. Responsive and state-specific width edits retain their original importance and pixel widths are checked against the requested value.
+- Studio confirms a text save or Undo only on the originally selected node while it alone maps to the edited source. Repeated labels, missing mappings, replaced nodes and reloads show “Check the page to confirm the text change.” The server fixtures check the complete file after Save and Undo.
+- Responsive and state-specific width edits retain their original importance. Fractional px, rem and em widths must match the requested browser layout unit.
 
 - Text saves and Undo follow the edited label through hydration. Studio can replace a width at its breakpoint or hover state while preserving utilities with additional conditions.
 

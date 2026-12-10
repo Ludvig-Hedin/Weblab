@@ -23,6 +23,10 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { AirshipApp, reconcileJob } from "./app";
+import { captureTextOrigin } from "./studio/canvas-sync";
+import { toast } from "./toast";
+
+vi.mock("./toast", { spy: true });
 
 const job = (
   jobId: string,
@@ -137,6 +141,97 @@ describe("Studio save broadcasts", () => {
           [{ after: ["hero"], before: ["hero", "blue"], id: "peer" }],
           undefined
         );
+      }
+    }
+  );
+});
+
+describe("Studio text feedback", () => {
+  it.each([
+    "unique",
+    "undo",
+    "repeated",
+    "replaced",
+    "overwritten",
+    "new sibling",
+  ])(
+    "reports only what the canvas confirmed for a %s label",
+    async (scenario) => {
+      vi.useFakeTimers();
+      vi.mocked(toast).mockClear();
+      const iframe = document.createElement("iframe");
+      document.body.append(iframe);
+      try {
+        const doc = iframe.contentDocument!;
+        const node = doc.createElement("span");
+        const undo = scenario === "undo";
+        const before = undo ? "Saved" : "Same";
+        const after = undo ? "Same" : "Saved";
+        node.textContent = before;
+        doc.body.append(node);
+        if (scenario === "repeated") {
+          doc.body.append(node.cloneNode(true));
+        }
+        const source = { file: "labels.tsx", line: 12, column: 8 };
+        Object.assign(iframe.contentWindow!, {
+          __airshipFrame: { elementSource: async () => source },
+        });
+        const syncStudioCanvas = Reflect.get(
+          AirshipApp.prototype,
+          "syncStudioCanvas"
+        );
+        const receiver = {
+          root: document.createElement("div"),
+          stage: { loadedFrames: () => [iframe] },
+          studioFrame: {},
+          reloadFrame: vi.fn(() => true),
+          syncStudioCanvas,
+        };
+        syncStudioCanvas.call(receiver, undefined, true, undefined, {
+          before,
+          after,
+          undo,
+          classes: [],
+          source,
+          tagName: "span",
+          origin: captureTextOrigin(node, source),
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        if (scenario !== "repeated") {
+          expect(toast).not.toHaveBeenCalled();
+          expect(node.textContent).toBe(after);
+        }
+        if (scenario === "replaced") {
+          node.replaceWith(node.cloneNode(true));
+        }
+        if (scenario === "new sibling") {
+          doc.body.append(node.cloneNode(true));
+        }
+        if (scenario === "overwritten") {
+          node.textContent = "Same";
+        }
+        await vi.runAllTimersAsync();
+        expect(toast).toHaveBeenCalledTimes(1);
+        if (undo) {
+          expect(toast).toHaveBeenCalledWith(
+            "Undone. The page is back to how it was",
+            { icon: "rotate-ccw" }
+          );
+          expect(receiver.reloadFrame).not.toHaveBeenCalled();
+        } else if (scenario === "unique") {
+          expect(toast).toHaveBeenCalledWith("Saved to your site's code", {
+            icon: "check",
+          });
+          expect(receiver.reloadFrame).not.toHaveBeenCalled();
+        } else {
+          expect(toast).toHaveBeenCalledWith(
+            "Check the page to confirm the text change."
+          );
+          expect(receiver.reloadFrame).toHaveBeenCalledOnce();
+        }
+      } finally {
+        iframe.remove();
+        vi.useRealTimers();
       }
     }
   );
