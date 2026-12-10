@@ -46,13 +46,17 @@ function ownersInScope(
 export function instanceFor(
   node: Element,
   registry: SharedLookup,
-  scope: object | null
+  scope: object | null,
+  sectionBoundary: Element | null = null,
+  innermost = false
 ): InstanceHit | null {
   const owners = ownersInScope(componentChain(node, false), scope);
-  for (let i = owners.length - 1; i >= 0; i -= 1) {
-    const link = owners[i];
-    if (link && registry.isShared(link.key)) {
-      return { link, root: instanceRoot(node, link.ref) };
+  for (const link of innermost ? owners : owners.toReversed()) {
+    if (registry.isShared(link.key)) {
+      const root = instanceRoot(node, link.ref);
+      if (!sectionBoundary || sectionBoundary.contains(root)) {
+        return { link, root };
+      }
     }
   }
   return null;

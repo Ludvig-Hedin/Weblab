@@ -14,6 +14,8 @@ import { cls, el } from "../../dom";
 import { icon } from "../../icons";
 import { clamp01 } from "../../num";
 import { openPopover, type PopoverHandle } from "../../popover-host";
+import { tokensForPicker } from "../../tokens/match";
+import { tokenPreviewValue } from "../../tokens/registry";
 import {
   alphaOf,
   formatColor,
@@ -35,6 +37,7 @@ import {
   recentColors,
 } from "../recent-colors";
 import { bindField, createNumField, createTextField } from "./num-field";
+import { openTokenPicker } from "./token-field";
 import type { ControlHandle, Gestures, OnChange } from "./types";
 
 /** The hex field shows and accepts bare digits; the `#` is chrome. */
@@ -578,6 +581,27 @@ export function openColorPicker(opts: PickerOptions): PickerHandle {
   const recents = el("div", { class: cls("pop-recents") });
   const offRecents = onRecentColorsChange(renderRecents);
 
+  const colours = opts.node
+    ? tokensForPicker("color", opts.node).filter(
+        ({ inScope, token }) => inScope && token.kind === "css-var"
+      )
+    : [];
+  const palette = el("button", {
+    class: cls("sf-btn"),
+    onClick: () =>
+      openTokenPicker(
+        palette,
+        {
+          node: opts.node ?? undefined,
+          onApply: (token) => opts.onChange(tokenPreviewValue(token, "color")),
+          onUnlink: () => undefined,
+          property: "color",
+        },
+        colours
+      ),
+    text: "Site colours",
+    type: "button",
+  });
   body.append(
     sv,
     el("div", { class: cls("pop-sliders") }, [hue, alpha]),
@@ -589,6 +613,9 @@ export function openColorPicker(opts: PickerOptions): PickerHandle {
     ]),
     recents
   );
+  if (colours.length) {
+    body.append(palette);
+  }
 
   const handle: PopoverHandle = openPopover({
     // Right-aligned and unscrollable: the picker hangs off a 22px swatch near

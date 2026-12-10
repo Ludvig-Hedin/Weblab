@@ -267,6 +267,16 @@ export function textEditTarget(node: Element): Element {
   return target;
 }
 
+/** Animation-generated word spans and unstyled line wrappers share the heading's source. */
+export function studioTextLayer(node: Element): Element {
+  if (
+    node.matches('span:not([class]):not([style]), span[class*="gsap_split_"]')
+  ) {
+    return node.closest("h1,h2,h3,h4,h5,h6") ?? node;
+  }
+  return node;
+}
+
 export interface BeginOptions {
   /** Allow a known field represented by exactly one empty text node. */
   allowEmpty?: boolean;

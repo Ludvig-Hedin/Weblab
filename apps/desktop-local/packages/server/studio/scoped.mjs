@@ -76,6 +76,25 @@ function patchedClasses(text) {
 
 // A Tailwind one-off on the element itself, for "Only this one" and for an
 // element no class rule covers.
+const utilityMetadata = new WeakMap();
+function utilityContext(inventory) {
+  if (!inventory) {
+    return { authored: new Set(), screens: {} };
+  }
+  const existing = utilityMetadata.get(inventory);
+  if (existing) {
+    return existing;
+  }
+  const authored = new Set(
+    [...inventory.graph.paths].flatMap((path) =>
+      indexStylesheet(inventory.files[path]).flatMap((row) => row.classes)
+    )
+  );
+  const metadata = { authored, screens: screensFor(inventory) };
+  utilityMetadata.set(inventory, metadata);
+  return metadata;
+}
+
 function oneOffEdit(root, preview, target, change, context) {
   const { element, file, inventory } = preview;
   if (
@@ -86,13 +105,7 @@ function oneOffEdit(root, preview, target, change, context) {
   }
   requireTailwind(root);
   const rules = compiledUtilities(preview.sheets, element.classes);
-  const authored = new Set(
-    inventory
-      ? [...inventory.graph.paths].flatMap((path) =>
-          indexStylesheet(inventory.files[path]).flatMap((row) => row.classes)
-        )
-      : []
-  );
+  const { authored, screens } = utilityContext(inventory);
   const edit = planUtility(
     context.current,
     {
@@ -104,7 +117,7 @@ function oneOffEdit(root, preview, target, change, context) {
       webflowCurrent: context.webflowCurrent,
     },
     rules,
-    screensFor(inventory),
+    screens,
     authored
   );
   return {
@@ -112,7 +125,9 @@ function oneOffEdit(root, preview, target, change, context) {
     before: context.original,
     // The element's classes after this one-off, so the next change in the
     // same save can find it again among same-tag siblings on its line.
-    classes: edit.patch ? patchedClasses(edit.patch.text) : element.classes,
+    classes:
+      edit.classes ??
+      (edit.patch ? patchedClasses(edit.patch.text) : element.classes),
     effect: withFreshness({}, false),
     file,
   };
@@ -219,7 +234,7 @@ export function scopedEdit(
   return { after: plan.after, before, effect, file: choice.file };
 }
 
-const screenWidth = /^(\d+)px$/;
+const screenWidth = /^(\d+(?:\.\d+)?)(px|rem)$/;
 const breakpointVariable = /^--breakpoint-/;
 function screensFor(inventory) {
   if (!inventory) {
@@ -231,11 +246,14 @@ function screensFor(inventory) {
       rule.walkDecls(breakpointVariable, (decl) => {
         const name = decl.prop.slice("--breakpoint-".length);
         const width = screenWidth.exec(decl.value);
-        screens.set(name, width ? Number(width[1]) : undefined);
+        screens.set(
+          name,
+          width ? Number(width[1]) * (width[2] === "rem" ? 16 : 1) : undefined
+        );
       });
     });
   }
-  // Unknown Tailwind config and non-pixel breakpoints use exact media variants.
+  // Unknown Tailwind config and unresolved breakpoints use exact media variants.
   const custom = Object.keys(inventory.files).some((file) =>
     file.startsWith("tailwind.config.")
   );

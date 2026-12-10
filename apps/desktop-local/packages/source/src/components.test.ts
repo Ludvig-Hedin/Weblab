@@ -309,6 +309,30 @@ describe("mapBuildFrame", () => {
   /** One segment: generated 1:0 → source line 9 (0-based 8), column 6. */
   const MAPPING = "AAQM";
 
+  it("maps a Next dev browser chunk without a query string to its JSX line", () => {
+    const chunk = abs(".next/dev/static/chunks/hero.js");
+    mkdirSync(dirname(chunk), { recursive: true });
+    writeFileSync(chunk, "export {};\n");
+    writeFileSync(
+      `${chunk}.map`,
+      JSON.stringify({
+        mappings: MAPPING,
+        names: [],
+        sources: [fileUrl("src/app/about/page.tsx")],
+        version: 3,
+      })
+    );
+    const loc = resolveServerSource(cwd, {
+      source: {
+        column: 3,
+        file: "http://localhost:4501/_next/static/chunks/hero.js",
+        line: 1,
+      },
+    });
+    expect(loc?.file).toBe("src/app/about/page.tsx");
+    expect(loc?.line).toBe(9);
+  });
+
   it("maps a .next chunk through its sectioned source map", () => {
     const chunk = abs(".next/server/chunks/ssr/[root-of-the-server]__abc._.js");
     mkdirSync(dirname(chunk), { recursive: true });

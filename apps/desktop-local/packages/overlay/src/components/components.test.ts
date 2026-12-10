@@ -67,6 +67,17 @@ describe("instance targeting", () => {
     );
   });
 
+  it("keeps a page-wide shared wrapper above the section out of a Studio click", () => {
+    const $ = build();
+    const registryWithPage = { isShared: () => true };
+    expect(
+      instanceFor($("label"), registryWithPage, null, $("cta"))?.root
+    ).toBe($("cta"));
+    expect(
+      instanceFor($("label"), registryWithPage, null, null, true)?.link.name
+    ).toBe("Button");
+  });
+
   it("skips components used only once", () => {
     const $ = build();
     expect(instanceFor($("heading"), registry, null)).toBeNull();

@@ -23,7 +23,7 @@ import {
   svelteResolver,
   vueResolver,
 } from "element-source";
-import { callSiteFrames } from "./component-chain";
+import { callSiteFrames, isNextRuntimeChunk } from "./component-chain";
 
 type Resolver = ReturnType<typeof createSourceResolver>;
 
@@ -155,7 +155,11 @@ async function elementSource(el: Element): Promise<SourceLocation | null> {
   // Pick the frame first, then map it. The loop only ever resolved one frame —
   // it returned on the first match — so the await belongs outside it.
   const frame = parseStack(formatOwnerStack(stack)).find(
-    (f) => f.fileName && isSourceFile(f.fileName) && f.lineNumber !== null
+    (f) =>
+      f.fileName &&
+      !isNextRuntimeChunk(f.fileName) &&
+      isSourceFile(f.fileName) &&
+      f.lineNumber !== null
   );
   if (!frame?.fileName || frame.lineNumber === null) {
     return serverFrameSource(stack);

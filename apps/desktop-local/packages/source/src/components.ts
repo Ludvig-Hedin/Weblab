@@ -113,7 +113,11 @@ function frameToAbsolute(cwd: string, raw: string): string | null {
   if (HTTP_ORIGIN.test(file)) {
     const path = file.replace(HTTP_ORIGIN, "");
     if (NEXT_STATIC_URL.test(path)) {
-      return existing(join(cwd, ".next", path.replace(NEXT_STATIC_URL, "")));
+      const asset = path.replace(NEXT_STATIC_URL, "");
+      return (
+        existing(join(cwd, ".next", "dev", asset)) ??
+        existing(join(cwd, ".next", asset))
+      );
     }
     return existingSource(cwd, path);
   }

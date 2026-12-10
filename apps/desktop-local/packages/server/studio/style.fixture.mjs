@@ -17,12 +17,14 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   capture,
+  locateStudioElement,
   save,
   undo,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
 const noRootChange = () => undefined;
 const tokenReason = /Studio binds CSS variables/;
+const alteredClass = /className="card [^"]+"/;
 const dynamicReason = /dynamic classes/;
 const staticReason = /static Tailwind utility/;
 const css = "app/globals.css";
@@ -443,5 +445,255 @@ test(
     );
     assert.equal(read(page), nested("card [cursor:help]"));
     assert.ok(read(css).includes("overflow: hidden"));
+  })
+);
+
+test(
+  "a large generated script does not hide a project's named rem breakpoint or matched colour",
+  fixture(async ({ read, saveEdits, undoResult, write }) => {
+    write("generated.js", " ".repeat(300_000));
+    write(
+      css,
+      '@import "tailwindcss";\n@theme { --breakpoint-wide: 64rem; --breakpoint-lg: initial; }'
+    );
+    const result = await saveEdits(
+      ["card", "flex"],
+      [
+        {
+          breakpoint: { direction: "min", id: "desktop", width: 1024 },
+          changes: [
+            {
+              ...change("color", "#db3514"),
+              token: {
+                exact: true,
+                kind: "css-var",
+                name: "--brand",
+                via: "value",
+              },
+            },
+          ],
+          studioMode: "only-this-one",
+        },
+      ]
+    );
+    assert.equal(read(page), markup("card flex wide:[color:var(--brand)]"));
+    assert.equal(result.styleWarning, undefined);
+    await undoResult(result);
+    assert.equal(read(page), markup("card flex"));
+  })
+);
+
+test(
+  "one-off edits preserve typed inline variables and unrelated conditional attributes",
+  fixture(async ({ read, saveEdits, write }) => {
+    const opening =
+      '<main style={{"--delay": "20ms"} as CSSProperties} {...(external ? {rel: "noreferrer"} : {})} className="card" />';
+    const before = `export default function Page(){return ${opening};}\n`;
+    write(page, before);
+    await saveEdits(
+      ["card"],
+      [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
+    );
+    assert.equal(read(page).replace(alteredClass, 'className="card"'), before);
+    for (const dynamic of [
+      "style={{opacity: .3}}",
+      "{...props}",
+      '{...(flag ? {className:"other"} : {})}',
+    ]) {
+      write(
+        page,
+        "export default function Page(){return <main " +
+          dynamic +
+          ' className="card"/>;}'
+      );
+      // biome-ignore lint/performance/noAwaitInLoops: Each assertion follows a different write to the same file.
+      await assert.rejects(
+        saveEdits(
+          ["card"],
+          [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
+        ),
+        dynamicReason
+      );
+    }
+  })
+);
+
+test(
+  "repeat selections reuse the parsed import graph until any source changes",
+  fixture(({ root, write }) => {
+    const snapshot = () =>
+      capture(root, page, 1, {
+        element: { classes: ["card", "flex"], tagName: "main" },
+      }).inventory;
+    const first = snapshot();
+    assert(first);
+    assert.equal(snapshot(), first);
+    write(css, baseCss.replace("display: flex", "display: grid"));
+    const changed = snapshot();
+    assert.notEqual(changed, first);
+    assert(changed.files[css].includes("display: grid"));
+  })
+);
+
+test(
+  "image class receipts include the literal saved asset",
+  fixture(async ({ write, saveEdits }) => {
+    write(
+      page,
+      'export default () => <img src="/wordmark.svg" className="h-4" />;'
+    );
+    const id = randomUUID();
+    const result = await saveEdits(
+      ["h-4"],
+      [
+        {
+          changes: [change("height", "29px")],
+          source: { file: page, line: 1, studioPreview: id },
+          studioMode: "only-this-one",
+        },
+      ],
+      "min",
+      "img"
+    );
+    assert.deepEqual(result.studioClassUpdates, [
+      {
+        after: ["[height:29px]"],
+        before: ["h-4"],
+        id,
+        imageSrc: "/wordmark.svg",
+      },
+    ]);
+  })
+);
+
+test(
+  "CSS Module one-offs preserve the imported class and replace earlier literal utilities",
+  fixture(async ({ read, write, saveEdits, undoResult }) => {
+    const before =
+      'import styles from "./hero.module.css"; export default () => <main className={styles.ask} />;\n';
+    write(page, before);
+    write("app/hero.module.css", ".ask { color: red }");
+    const runtime = "hero-module__test__ask";
+    const id = randomUUID();
+    const first = await saveEdits(
+      [runtime],
+      [
+        {
+          changes: [
+            { ...change("color", "blue"), studioUtilityPriority: true },
+            change("opacity", "0.5"),
+          ],
+          source: { file: page, line: 1, studioPreview: id },
+          studioMode: "only-this-one",
+        },
+      ]
+    );
+    assert.deepEqual(first.studioClassUpdates, [
+      {
+        after: [runtime, "[color:blue]!", "[opacity:0.5]"],
+        before: [runtime],
+        id,
+      },
+    ]);
+    assert(
+      read(page).includes(
+        '[styles.ask, "[color:blue]! [opacity:0.5]"].join(" ")'
+      )
+    );
+    const second = await saveEdits(
+      [runtime, "[color:blue]!", "[opacity:0.5]"],
+      [{ changes: [change("opacity", "0.8")], studioMode: "only-this-one" }]
+    );
+    assert(
+      read(page).includes(
+        '[styles.ask, "[color:blue]! [opacity:0.8]"].join(" ")'
+      )
+    );
+    await undoResult(second);
+    await undoResult(first);
+    assert.equal(read(page), before);
+  })
+);
+
+test(
+  "a one-off replaces same-breakpoint standard layout utilities with no compiled sheet",
+  fixture(async ({ saveEdits, read, write }) => {
+    const classes = [
+      "flex",
+      "flex-col",
+      "items-center",
+      "gap-10",
+      "md:gap-8",
+      "w-[62.92px]",
+      "h-4",
+      "md:h-6",
+      "min-w-2",
+    ];
+    write(page, markup(classes.join(" ")));
+    await saveEdits(classes, [
+      {
+        changes: [
+          change("flex-direction", "row-reverse"),
+          change("align-items", "flex-end"),
+          change("gap", "13px"),
+          change("width", "43px"),
+          change("height", "29px"),
+        ],
+        studioMode: "only-this-one",
+      },
+    ]);
+    assert.equal(
+      read(page).replaceAll(/ +/g, " "),
+      markup(
+        "flex md:gap-8 md:h-6 min-w-2 [flex-direction:row-reverse] [align-items:flex-end] [gap:13px] [width:43px] [height:29px]"
+      )
+    );
+  })
+);
+
+test(
+  "an unmapped heading is recovered only with a unique authored parent and child",
+  fixture(({ root, write }) => {
+    const view = {
+      classes: ["heading-style-h1"],
+      selector: "main > div.scroll-hero_copy > h1.heading-style-h1",
+      tagName: "h1",
+    };
+    const heroSource =
+      'export const Hero=()=> <div className="scroll-hero_copy"><h1 className="heading-style-h1">Title</h1></div>';
+    write(page, heroSource);
+    write("app/other.tsx", heroSource.replace("scroll-hero_copy", "other"));
+    const files = [page, "app/other.tsx"];
+    assert.deepEqual(locateStudioElement(root, files, view), {
+      file: page,
+      line: 1,
+    });
+    write("app/other.tsx", heroSource);
+    assert.equal(locateStudioElement(root, files, view), null);
+  })
+);
+
+test(
+  "an unmapped conditional button is located under its imported CSS Module parent",
+  fixture(({ root, write }) => {
+    const view = {
+      classes: ["btn", "btn--solid"],
+      selector: "header > div.site-header-module__hM9mMW__right > button.btn",
+      tagName: "button",
+    };
+    const source =
+      'import styles from "./site-header.module.css";\nexport function Header({href}) { return <div className={styles.right}>{href ? <a className="btn btn--solid" /> : <button className="btn btn--solid" />}</div>; }';
+    write(page, source);
+    write(
+      "app/other.tsx",
+      source.replace("site-header.module.css", "unrelated.module.css")
+    );
+    const files = [page, "app/other.tsx"];
+    assert.deepEqual(locateStudioElement(root, files, view), {
+      file: page,
+      line: 2,
+    });
+    write("app/other.tsx", source);
+    assert.equal(locateStudioElement(root, files, view), null);
   })
 );

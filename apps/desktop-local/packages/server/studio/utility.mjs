@@ -77,6 +77,29 @@ export function utilityFor(property, value) {
   return `[${property}:${encoded}]`;
 }
 
+// These standard Tailwind utilities each own exactly one CSS property.
+// They are safe to replace at the same variant when a large compiled sheet
+// cannot be sent with the selection. The caller still protects authored names.
+const standardUtilities = new Map([
+  [
+    "width",
+    /^w-(?:px|auto|full|min|max|fit|screen|\d+(?:\.\d+)?(?:\/\d+)?|\[[^\]]+\])$/,
+  ],
+  [
+    "height",
+    /^h-(?:px|auto|full|min|max|fit|screen|\d+(?:\.\d+)?(?:\/\d+)?|\[[^\]]+\])$/,
+  ],
+  ["flex-direction", /^flex-(?:row|col)(?:-reverse)?$/],
+  ["align-items", /^items-(?:start|end|center|baseline|stretch)$/],
+  [
+    "justify-content",
+    /^justify-(?:normal|start|end|center|between|around|evenly|stretch)$/,
+  ],
+  ["gap", /^gap-(?:px|\d+(?:\.\d+)?|\[[^\]]+\])$/],
+  ["row-gap", /^gap-y-(?:px|\d+(?:\.\d+)?|\[[^\]]+\])$/],
+  ["column-gap", /^gap-x-(?:px|\d+(?:\.\d+)?|\[[^\]]+\])$/],
+]);
+
 export function utilityMatches(token, prefix, property, rules) {
   const [scope, bare] = splitUtility(token);
   if (scope !== prefix) {
@@ -87,6 +110,7 @@ export function utilityMatches(token, prefix, property, rules) {
   return (
     (property === "display" && displayNames.has(utility)) ||
     utility.startsWith(`[${property}:`) ||
+    standardUtilities.get(property)?.test(utility) ||
     (declarations?.length &&
       declarations.every((row) => row.property === property))
   );

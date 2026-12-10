@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { ElementContext, SourceLocation } from "@airship/protocol";
 import { mapBuildFrame } from "./components";
-import { readCapped, toPosix, walkFiles } from "./walk";
+import { MAX_FILES, readCapped, toPosix, walkFiles } from "./walk";
 
 export interface ResolveInput {
   element?: ElementContext;
@@ -44,8 +44,17 @@ const WIN32 = process.platform === "win32";
  * `file://`, React's `about://React/Server/`, Turbopack/webpack schemes, a
  * `?id` suffix, or anything under `.next`.
  */
+const NEXT_BROWSER_CHUNK = /^https?:\/\/[^/]+\/_next\/static\/chunks\//;
 const NEEDS_MAPPING =
   /^(?:file:|about:|turbopack:|webpack(?:-internal)?:|\[project\])|\?|[\\/]\.next[\\/]/;
+
+const JSX_FILES = new Set([".js", ".jsx", ".tsx"]);
+export function studioJsxFiles(cwd: string): string[] {
+  const files = walkFiles(cwd, { extensions: JSX_FILES });
+  return files.length >= MAX_FILES
+    ? []
+    : files.map((file) => toPosix(relative(cwd, file)));
+}
 
 export function resolveServerSource(
   cwd: string,
@@ -78,7 +87,9 @@ export function resolveServerSource(
  * first. Anything that cannot be mapped is left as reported.
  */
 function mappedSource(cwd: string, source: SourceLocation): SourceLocation {
-  if (!NEEDS_MAPPING.test(source.file)) {
+  if (
+    !(NEEDS_MAPPING.test(source.file) || NEXT_BROWSER_CHUNK.test(source.file))
+  ) {
     return source;
   }
   const mapped = mapBuildFrame(cwd, source);

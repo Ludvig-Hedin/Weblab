@@ -27,7 +27,6 @@ import { cleanStega, hasStega } from "./stega";
 import {
   type InstanceHit,
   insideScope,
-  instanceAt,
   instanceFor,
   withProps,
 } from "./targeting";
@@ -67,6 +66,7 @@ export interface ComponentLayerDeps {
   resolver: SurfaceResolver;
   select: (node: Element) => void;
   selected: () => Selection | null;
+  studio?: () => boolean;
   /** Send the turn now: component actions are applied at once. False if refused. */
   submit: () => boolean;
 }
@@ -187,14 +187,28 @@ export class ComponentLayer {
     if (this.hits.has(node)) {
       return this.hits.get(node) ?? null;
     }
-    const hit = instanceFor(node, this.registry, this.scopeRef());
+    const section =
+      this.deps.studio?.() && !this.scopeRef()
+        ? node.closest("section, header, footer, nav, article")
+        : null;
+    const hit = instanceFor(node, this.registry, this.scopeRef(), section);
     this.hits.set(node, hit);
     return hit;
   }
 
   /** What a click on `node` selects: the instance it is part of, or itself. */
   retarget(node: Element): Element {
-    return this.hitFor(node)?.root ?? node;
+    if (this.deps.studio?.() && !this.scopeRef()) {
+      const section = node.closest("section, header, footer, nav, article");
+      if (section) {
+        return section;
+      }
+    }
+    const hit = this.hitFor(node);
+    if (hit) {
+      return hit.root;
+    }
+    return node;
   }
 
   identify(node: Element): { component: boolean; name: string } | null {
@@ -210,7 +224,8 @@ export class ComponentLayer {
   /** The instance the selection is, if it is one. */
   selectedInstance(): InstanceHit | null {
     const node = this.deps.selected()?.node;
-    return node ? instanceAt(node, this.registry, this.scopeRef()) : null;
+    const hit = node && this.hitFor(node);
+    return hit && hit.root === node ? hit : null;
   }
 
   /**
@@ -255,8 +270,8 @@ export class ComponentLayer {
         this.props.clear();
       },
       section: (node) => {
-        const found = instanceAt(node, this.registry, this.scopeRef());
-        if (!found) {
+        const found = this.hitFor(node);
+        if (found?.root !== node) {
           return null;
         }
         const hit = withProps(found);
@@ -332,7 +347,14 @@ export class ComponentLayer {
    * its field is right there. Anywhere else inside an instance, enter it.
    */
   onDoubleClick(raw: Element, caret: Point | null): boolean {
-    const found = instanceFor(raw, this.registry, this.scopeRef());
+    const studio = this.deps.studio?.() ?? false;
+    const found = instanceFor(
+      raw,
+      this.registry,
+      this.scopeRef(),
+      null,
+      studio
+    );
     if (!found) {
       return false;
     }
@@ -356,6 +378,11 @@ export class ComponentLayer {
     }
     if (raw.tagName === "IMG" && this.imageProp(hit, raw)) {
       this.deps.select(hit.root);
+      return true;
+    }
+    if (studio) {
+      this.scope.enter({ hit, info: this.registry.info(hit.link.key) });
+      this.deps.select(raw);
       return true;
     }
     this.enter(hit, raw);

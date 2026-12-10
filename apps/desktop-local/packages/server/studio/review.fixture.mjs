@@ -16,7 +16,6 @@ import {
   save,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
-const overridden = /May be overridden here.*\.grid.*display.*block/i;
 const flex = '  return <main className="flex"/>;';
 const block = '  return <main className="block"/>;';
 const component = (name, content) =>
@@ -86,7 +85,7 @@ test("moving the selected markup to a different named component refuses the dire
   });
 });
 
-test("a replacement utility overridden outside the utilities layer writes and names the winning rule", async () => {
+test("a replacement utility with no live selection evidence saves without guessing the winner", async () => {
   const original = component("A", flex);
   await project(original, async (path, dispatch) => {
     const result = await dispatch();
@@ -94,8 +93,8 @@ test("a replacement utility overridden outside the utilities layer writes and na
       readFileSync(path, "utf8"),
       original.replace('"flex"', '"grid"')
     );
-    assert.match(result.summary, overridden);
-    assert.match(result.styleWarning, overridden);
+    assert.equal(result.studioEffect, "unknown");
+    assert.equal(result.styleWarning, undefined);
   });
 });
 

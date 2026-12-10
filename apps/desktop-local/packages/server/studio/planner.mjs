@@ -200,6 +200,65 @@ export function literalClasses(source, { line, tagName, classes }) {
     : [];
 }
 
+// Carry a static image identity only when JSX cannot override the src.
+export function literalImageSrc(source, target) {
+  const opening = openingElement(
+    source,
+    target.line,
+    target.tagName,
+    target.classes
+  );
+  if (opening.attributes.some((a) => a.type === "JSXSpreadAttribute")) {
+    return;
+  }
+  const attrs = opening.attributes.filter((a) => a.name?.name === "src");
+  if (attrs.length === 1 && attrs[0].value?.type === "StringLiteral") {
+    return attrs[0].value.value;
+  }
+}
+
+// A typed delay or mask variable can coexist with a class edit. Inline CSS
+// declarations, computed keys and unknown spreads still require a human.
+function objectContainsOnly(expression, accepts) {
+  if (
+    expression?.type === "TSAsExpression" ||
+    expression?.type === "TSSatisfiesExpression"
+  ) {
+    return objectContainsOnly(expression.expression, accepts);
+  }
+  if (expression?.type === "ConditionalExpression") {
+    return (
+      objectContainsOnly(expression.consequent, accepts) &&
+      objectContainsOnly(expression.alternate, accepts)
+    );
+  }
+  return (
+    expression?.type === "ObjectExpression" &&
+    expression.properties.every(
+      (p) =>
+        p.type === "ObjectProperty" &&
+        !p.computed &&
+        accepts(p.key.name ?? p.key.value)
+    )
+  );
+}
+
+function canSetClass(attribute) {
+  if (attribute.type === "JSXSpreadAttribute") {
+    return objectContainsOnly(
+      attribute.argument,
+      (key) => key !== "style" && key !== "className"
+    );
+  }
+  return (
+    attribute.name?.name !== "style" ||
+    objectContainsOnly(
+      attribute.value?.expression,
+      (key) => typeof key === "string" && key.startsWith("--")
+    )
+  );
+}
+
 export function staticClasses(source, { line, tagName, classes }) {
   const opening = openingElement(source, line, tagName, classes);
   const attrs = opening.attributes;
@@ -207,9 +266,7 @@ export function staticClasses(source, { line, tagName, classes }) {
   if (
     names.length > 1 ||
     (names.length === 1 && names[0].value?.type !== "StringLiteral") ||
-    attrs.some(
-      (a) => a.type === "JSXSpreadAttribute" || a.name?.name === "style"
-    )
+    !attrs.every(canSetClass)
   ) {
     throw new Error("The element has dynamic classes or styles");
   }
@@ -268,6 +325,92 @@ export function changeClasses(source, element, remove, append = []) {
   });
 }
 
+const moduleClassSpace = /\s+/;
+const moduleCss = /\.module\.css$/;
+
+// A local CSS Module member is a static reference. Keep evaluating that
+// exact expression and append literal Tailwind classes beside it. Subsequent
+// saves may change only the literal list this writer produced.
+function moduleParts(exp) {
+  if (
+    exp?.type === "MemberExpression" &&
+    !exp.computed &&
+    exp.object.type === "Identifier" &&
+    exp.property.type === "Identifier"
+  ) {
+    return { member: exp, utilities: [] };
+  }
+  if (
+    exp?.type !== "CallExpression" ||
+    exp.arguments.length !== 1 ||
+    exp.arguments[0]?.value !== " " ||
+    exp.callee.type !== "MemberExpression" ||
+    exp.callee.computed ||
+    exp.callee.property.name !== "join"
+  ) {
+    return;
+  }
+  const array = exp.callee.object;
+  if (array.type !== "ArrayExpression" || array.elements.length !== 2) {
+    return;
+  }
+  const [member, literal] = array.elements;
+  if (
+    literal?.type !== "StringLiteral" ||
+    member?.type !== "MemberExpression"
+  ) {
+    return;
+  }
+  const parts = moduleParts(member);
+  if (parts) {
+    return {
+      member,
+      utilities: literal.value.split(moduleClassSpace).filter(Boolean),
+    };
+  }
+}
+
+function moduleUtility(source, target, opening, remove, utility) {
+  const names = opening.attributes.filter((a) => a.name?.name === "className");
+  if (names.length !== 1 || !opening.attributes.every(canSetClass)) {
+    return;
+  }
+  const exp = names[0].value?.expression;
+  const parts = moduleParts(exp);
+  if (!parts) {
+    return;
+  }
+  const { member, utilities } = parts;
+  const imported = program(source).body.some(
+    (s) =>
+      s.type === "ImportDeclaration" &&
+      moduleCss.test(s.source.value) &&
+      s.specifiers.some(
+        (spec) =>
+          spec.type === "ImportDefaultSpecifier" &&
+          spec.local.name === member.object.name
+      )
+  );
+  const [compiled, ...runtimeUtilities] = target.classes;
+  if (
+    !(imported && compiled?.endsWith(`__${member.property.name}`)) ||
+    runtimeUtilities.join(" ") !== utilities.join(" ")
+  ) {
+    return;
+  }
+  const next = utilities.filter((word) => !remove(word));
+  if (!next.includes(utility)) {
+    next.push(utility);
+  }
+  const memberText = source.slice(member.start, member.end);
+  const patch = {
+    end: exp.end,
+    start: exp.start,
+    text: `[${memberText}, ${JSON.stringify(next.join(" "))}].join(" ")`,
+  };
+  return { ...plan(source, patch), classes: [compiled, ...next] };
+}
+
 export function planUtility(source, target, rules, screens, protectedNames) {
   const state = target.state?.replace(leadingColon, "");
   const prefix = variantPrefix(
@@ -276,11 +419,25 @@ export function planUtility(source, target, rules, screens, protectedNames) {
     screens,
     target.webflowCurrent
   );
-  const utility = prefix + utilityFor(target.property, target.to);
+  const candidate = utilityFor(target.property, target.to);
+  const utility =
+    prefix + candidate + (target.studioUtilityPriority ? "!" : "");
   const remove = (word) =>
     word !== utility &&
     !protectedNames?.has(word) &&
     utilityMatches(word, prefix, target.property, rules);
+  if (target.classes.some((name) => name.includes("__"))) {
+    const opening = openingElement(
+      source,
+      target.line,
+      target.tagName,
+      target.classes
+    );
+    const module = moduleUtility(source, target, opening, remove, utility);
+    if (module) {
+      return module;
+    }
+  }
   return changeClasses(source, target, remove, [utility]);
 }
 export function planDisplay(

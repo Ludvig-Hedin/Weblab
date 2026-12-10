@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  alignServerClasses,
+  applySavedClasses,
+  changedClasses,
+  matchesSavedShape,
   PREVIEW_MARK,
   pageShape,
+  refreshSavedStyles,
   sameShape,
   serverMissed,
+  sharedShapes,
   syncFrame,
 } from "./canvas-sync";
 
@@ -13,7 +19,140 @@ const body = (html: string): HTMLElement => {
   return doc.body;
 };
 
+describe("reconciling saved class receipts against the served page", () => {
+  const update = [{ after: ["hero", "wide"], before: ["hero"] }];
+  it("applies only the confirmed delta at the same unique position", () => {
+    const old = body('<main><h1 class="hero animated">Title</h1></main>');
+    const served = body('<main><h1 class="hero wide">Title</h1></main>');
+    alignServerClasses(old, served, update);
+    expect(old.querySelector("h1")?.className).toBe("hero animated wide");
+  });
+  it("distinguishes images with identical classes by their saved src and position", () => {
+    const old = body(
+      '<footer><img class="hero" src="a.svg"><img class="hero" src="b.svg"></footer>'
+    );
+    const served = body(
+      '<footer><img class="hero" src="a.svg"><img class="hero wide" src="b.svg"></footer>'
+    );
+    alignServerClasses(old, served, update);
+    expect(old.querySelector(".wide")?.getAttribute("src")).toBe("b.svg");
+    expect(old.querySelector('[src="a.svg"]')?.className).toBe("hero");
+  });
+  it("leaves ambiguous matches and relocated content alone", () => {
+    const served = body('<main><h1 class="hero wide"></h1></main>');
+    for (const html of [
+      '<main><h1 class="hero"></h1><h1 class="hero"></h1></main>',
+      '<aside><h1 class="hero"></h1></aside>',
+    ]) {
+      const old = body(html);
+      alignServerClasses(old, served, update);
+      expect(old.querySelector(".wide")).toBeNull();
+    }
+  });
+});
+
 describe("pageShape", () => {
+  it("revalidates only Next's own CSS without changing link order or losing query parameters", () => {
+    const local = document.createElement("link");
+    const external = document.createElement("link");
+    local.rel = "stylesheet";
+    external.rel = "stylesheet";
+    local.href = "/_next/static/chunks/site.css?v=1";
+    external.href = "https://example.test/fonts.css";
+    const detached = document.createElement("div");
+    detached.append(local, external);
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementationOnce(detached.querySelectorAll.bind(detached));
+    try {
+      refreshSavedStyles(document, "save-1");
+      expect(local.href).toContain("site.css?v=1");
+      expect(local.href).not.toContain("__weblab_css");
+      expect(local.nextElementSibling?.getAttribute("href")).toContain(
+        "v=1&__weblab_css=save-1"
+      );
+      expect(local.nextElementSibling?.nextElementSibling).toBe(external);
+      expect(external.href).toBe("https://example.test/fonts.css");
+    } finally {
+      query.mockRestore();
+    }
+  });
+  it("rechecks the local utility sheet if the first CSS response predates an image save", async () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementationOnce(host.querySelectorAll.bind(host));
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = "/_next/static/site.css";
+    host.append(link);
+    const rules = (selectorText: string) => ({ cssRules: [{ selectorText }] });
+    Object.defineProperty(link, "sheet", { value: rules(".small") });
+    try {
+      refreshSavedStyles(document, "job", [
+        { after: ["[width:43px]"], before: ["small"], imageSrc: "/mark.svg" },
+      ]);
+      const copy = link.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(copy, "isConnected", { value: true });
+      Object.defineProperty(copy, "sheet", {
+        configurable: true,
+        value: rules(".small"),
+      });
+      copy.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(copy.href).toContain("__weblab_css=job-1");
+      Object.defineProperty(copy, "sheet", {
+        value: rules(`.${CSS.escape("[width:43px]")}`),
+      });
+      copy.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(copy.href).toContain("__weblab_css=job-1");
+    } finally {
+      query.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a correctly updated frame with extra client-only siblings", () => {
+    const tokens = new Set(["lg:new"]);
+    const expected = ["0:h1 lg:new", "0:footer"];
+    expect(matchesSavedShape([...expected, "0:aside"], expected, tokens)).toBe(
+      true
+    );
+    expect(
+      matchesSavedShape(["0:h1", "0:footer", "0:aside"], expected, tokens)
+    ).toBe(false);
+  });
+  it("uses the saved class delta immediately and undoes it without removing runtime classes", () => {
+    const node = document.createElement("h1");
+    document.body.append(node);
+    node.className = "title revealed";
+    applySavedClasses(node, ["title"], ["title", "lg:new"]);
+    expect(node.className).toBe("title revealed lg:new");
+    applySavedClasses(node, ["title", "lg:new"], ["title"]);
+    expect(node.className).toBe("title revealed");
+    node.remove();
+  });
+  it("detects a stale saved class while ignoring unrelated client-side classes", () => {
+    const tracked = changedClasses([
+      {
+        file: "hero.tsx",
+        patch:
+          '-<h1 className="title">\n+<h1 className="title lg:[color:red]">',
+      },
+    ]);
+    expect([...tracked]).toEqual(["lg:[color:red]"]);
+    const render = (classes: string) =>
+      pageShape(body(`<h1 class="${classes}"></h1>`), tracked);
+    expect(render("title revealed")).not.toEqual(
+      render("title lg:[color:red]")
+    );
+    expect(render("title lg:[color:red] revealed")).toEqual(
+      render("title lg:[color:red]")
+    );
+  });
+
   it("lists the page's elements by depth and tag", () => {
     expect(pageShape(body("<main><p>a</p><hr></main>"))).toEqual([
       "0:main",
@@ -68,6 +207,55 @@ function frameWith(canvasHtml: string, serverHtml: string) {
 }
 
 describe("syncFrame", () => {
+  it("does not accept a pre-save server response as proof that the canvas is current", async () => {
+    const old = '<main><h1 class="hero">Title</h1></main>';
+    const saved = '<main><h1 class="hero saved">Title</h1></main>';
+    const { doc, iframe, view } = frameWith(old, old);
+    view.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(old))
+      .mockResolvedValueOnce(new Response(saved));
+    const read = sharedShapes(new Set(["saved"]), [
+      { after: ["hero", "saved"], before: ["hero"] },
+    ]);
+    expect(await read(view)).toContain("1:h1 saved");
+    expect(doc.querySelector("h1")?.classList.contains("saved")).toBe(true);
+    expect(view.fetch).toHaveBeenCalledTimes(2);
+    iframe.remove();
+  });
+
+  it("restores an unchanged image on another route which uses the same asset", async () => {
+    const html = '<img src="/mark.svg" class="small">';
+    const { doc, iframe, view } = frameWith(html, html);
+    const read = sharedShapes(new Set(["large"]), [
+      { after: ["large"], before: ["small"], imageSrc: "/mark.svg" },
+    ]);
+    expect(await read(view)).toBeNull();
+    expect(doc.querySelector("img")?.className).toBe("small");
+    iframe.remove();
+  });
+
+  it("uses a saved static image identity while the server is rendering", async () => {
+    const { doc, iframe, view } = frameWith(
+      '<header><span class="logo"></span></header><footer><img class="logo" src="/wordmark.svg"></footer>',
+      ""
+    );
+    let respond!: (res: Response) => void;
+    view.fetch = () =>
+      new Promise((resolve) => {
+        respond = resolve;
+      });
+    const read = sharedShapes(new Set(["wide"]), [
+      { after: ["wide"], before: ["logo"], imageSrc: "/wordmark.svg" },
+    ]);
+    const result = read(view);
+    expect(doc.querySelector("img")?.className).toBe("wide");
+    expect(doc.querySelector("span")?.className).toBe("logo");
+    respond(new Response(doc.body.innerHTML));
+    await result;
+    iframe.remove();
+  });
+
   it("does nothing when the canvas already matches", async () => {
     const { iframe } = frameWith(
       "<main><p></p></main>",
@@ -100,6 +288,47 @@ describe("syncFrame", () => {
     expect(refresh).toHaveBeenCalledOnce();
     expect(result).toBe("refreshed");
     expect(reload).not.toHaveBeenCalled();
+    iframe.remove();
+  });
+
+  it("refreshes a missing saved class through the public Next router", async () => {
+    const { doc, iframe, view } = frameWith(
+      "<main><h1></h1></main>",
+      '<main><h1 class="saved"></h1></main>'
+    );
+    const refresh = vi.fn(() =>
+      doc.querySelector("h1")?.classList.add("saved")
+    );
+    (view as unknown as { next: unknown }).next = { router: { refresh } };
+    const tokens = new Set(["saved"]);
+    const done = syncFrame(
+      iframe,
+      new AbortController().signal,
+      vi.fn(),
+      sharedShapes(tokens),
+      tokens
+    );
+    expect(await done).toBe("refreshed");
+    expect(refresh).toHaveBeenCalledOnce();
+    iframe.remove();
+  });
+
+  it("does not render a frame again when it already has the saved classes", async () => {
+    const html = '<main><h1 class="saved"></h1></main>';
+    const { iframe, view } = frameWith(html, html);
+    const refresh = vi.fn();
+    (view as unknown as { next: unknown }).next = { router: { refresh } };
+    const tokens = new Set(["saved"]);
+    expect(
+      await syncFrame(
+        iframe,
+        new AbortController().signal,
+        vi.fn(),
+        sharedShapes(tokens),
+        tokens
+      )
+    ).toBe("in-sync");
+    expect(refresh).not.toHaveBeenCalled();
     iframe.remove();
   });
 

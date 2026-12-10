@@ -229,8 +229,11 @@ function describe(current: TokenRef | undefined, property: string): string {
  * Tokens that do not resolve on this element sort last and say so, rather than
  * being hidden — see `tokensForPicker` for why that distinction matters.
  */
-function openTokenPicker(anchor: HTMLElement, opts: TokenBadgeOptions): void {
-  const all = tokensForPicker(opts.property, opts.node);
+export function openTokenPicker(
+  anchor: HTMLElement,
+  opts: TokenBadgeOptions,
+  all = tokensForPicker(opts.property, opts.node)
+): void {
   const content = el("div", { class: cls("token-pick") });
 
   const search = el("input", {

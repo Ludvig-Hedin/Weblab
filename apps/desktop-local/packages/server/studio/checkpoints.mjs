@@ -69,7 +69,9 @@ function git(cwd, args, input, extraEnv) {
     input,
     maxBuffer: 1024 * 1024,
     stdio: ["pipe", "pipe", "pipe"],
-    timeout: 30_000,
+    // The first local fetch copies the committed tree, including large media.
+    // Subsequent saves reuse it and the small Git operations keep their usual limit.
+    timeout: args[0] === "fetch" ? 300_000 : 30_000,
   }).trimEnd();
 }
 

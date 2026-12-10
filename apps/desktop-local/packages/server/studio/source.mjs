@@ -72,6 +72,140 @@ function staticWords(opening) {
     : null;
 }
 
+const plainHtmlClass = /^[a-z][\w-]*$/i;
+function selectorPart(part) {
+  const [tag, ...classes] = (part ?? "").split(".");
+  return tag &&
+    classes.length &&
+    [tag, ...classes].every((name) => plainHtmlClass.test(name))
+    ? { classes, tag }
+    : null;
+}
+
+const nextModuleClass = /^([\w-]+)-module__[\w-]+__([\w-]+)$/;
+const moduleStylesheet = /\.module\.css$/;
+
+function classHint(name) {
+  return nextModuleClass.exec(name)?.[2] ?? name;
+}
+
+function matchesLiteral(opening, spec, imports) {
+  if (opening?.name?.name !== spec.tag) {
+    return false;
+  }
+  const attr = opening.attributes.find((a) => a.name?.name === "className");
+  if (attr?.value?.type === "StringLiteral") {
+    const words = attr.value.value.split(runOfSpace);
+    return spec.classes.every((name) => words.includes(name));
+  }
+  const member = attr?.value?.expression;
+  if (
+    member?.type !== "MemberExpression" ||
+    member.computed ||
+    spec.classes.length !== 1
+  ) {
+    return false;
+  }
+  const symbol = nextModuleClass.exec(spec.classes[0]);
+  const sheet = symbol && imports.get(member.object?.name);
+  return Boolean(
+    sheet &&
+      posix.basename(sheet, ".module.css") === symbol[1] &&
+      member.property?.name === symbol[2]
+  );
+}
+
+function* renderedChildren(node) {
+  for (const child of node.children) {
+    if (child.type === "JSXElement") {
+      yield child;
+    }
+    if (
+      child.type === "JSXExpressionContainer" &&
+      child.expression.type === "ConditionalExpression"
+    ) {
+      for (const branch of [
+        child.expression.consequent,
+        child.expression.alternate,
+      ]) {
+        if (branch.type === "JSXElement") {
+          yield branch;
+        }
+      }
+    }
+  }
+}
+
+function* matchingLines(source, parent, target) {
+  const ast = program(source);
+  const imports = new Map(
+    ast.program.body
+      .filter(
+        (n) =>
+          n.type === "ImportDeclaration" &&
+          moduleStylesheet.test(n.source.value)
+      )
+      .flatMap((n) =>
+        n.specifiers
+          .filter((spec) => spec.type === "ImportDefaultSpecifier")
+          .map((spec) => [spec.local.name, n.source.value])
+      )
+  );
+  for (const [owner] of nodes(ast)) {
+    if (
+      owner.type !== "JSXElement" ||
+      !matchesLiteral(owner.openingElement, parent, imports)
+    ) {
+      continue;
+    }
+    for (const node of renderedChildren(owner)) {
+      if (!matchesLiteral(node.openingElement, target, imports)) {
+        continue;
+      }
+      yield node.openingElement.loc.start.line;
+    }
+  }
+}
+
+// React can report a module initialization frame for every child. Require a
+// unique authored parent/child pair before recovering a target from the DOM.
+export function locateStudioElement(root, files, element) {
+  const chain = element.selector?.split(" > ") ?? [];
+  const parent = selectorPart(chain.at(-2));
+  if (!(parent && element.classes?.length)) {
+    return null;
+  }
+  const target = { classes: element.classes, tag: element.tagName };
+  let match = null;
+  for (const file of files) {
+    let source;
+    try {
+      source = readSource(root, file);
+    } catch {
+      continue;
+    }
+    if (
+      !(
+        parent.classes.every((c) => source.includes(classHint(c))) &&
+        source.includes(`<${target.tag}`)
+      )
+    ) {
+      continue;
+    }
+    try {
+      for (const line of matchingLines(source, parent, target)) {
+        if (match) {
+          return null;
+        }
+        match = { file, line };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return match;
+}
+
 function nameOf(opening) {
   return opening.name.type === "JSXIdentifier" ? opening.name.name : null;
 }

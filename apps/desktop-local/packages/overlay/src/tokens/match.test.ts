@@ -56,6 +56,17 @@ describe("findToken", () => {
     ]);
   });
 
+  it("keeps the name picked in the site palette when two colours match", () => {
+    load([
+      token("--primary", "#daf", "colors"),
+      token("--accent", "#daf", "colors"),
+    ]);
+    expect(findToken("color", "var(--accent, #daf)")).toMatchObject({
+      name: "--accent",
+      via: "reference",
+    });
+  });
+
   it("returns an exact match as exact", () => {
     const ref = findToken("padding-top", "16px");
     expect(ref?.name).toBe("--space-4");

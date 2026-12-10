@@ -21,9 +21,6 @@ import {
   save,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
-const stale = /stale|changed/i;
-const replacement = /May be overridden here.*\.section \.grid/;
-const missing = /May be overridden here/;
 const sourceFile = "page.tsx";
 const markup = 'export default () => <main className="flex"/>\n';
 const element = { classes: ["flex"], tagName: "main" };
@@ -134,8 +131,8 @@ test("changing runtime instances between selection and save still patches but ca
     ".flex"
   );
   assert.equal(result.output, result.expected);
-  assert.match(result.styleWarning, missing);
-  assert.match(result.summary, stale);
+  assert.equal(result.studioEffect, "unknown");
+  assert.equal(result.styleWarning, undefined);
 });
 test("switching utility classes never reuses an earlier negative ancestor match", async () => {
   const result = await write(
@@ -144,5 +141,6 @@ test("switching utility classes never reuses an earlier negative ancestor match"
     (k) => k
   );
   assert.equal(result.output, result.expected);
-  assert.match(result.styleWarning, replacement);
+  assert.equal(result.studioEffect, "unknown");
+  assert.equal(result.styleWarning, undefined);
 });
