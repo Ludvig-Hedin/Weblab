@@ -16,7 +16,8 @@ function untouchedDeclarations(css, scope, properties) {
     // Nested @media rules inherit their enclosing selector.
     let rule = parent;
     while (rule?.type === "atrule") rule = rule.parent;
-    if (rule?.selector === "." + scope && properties.includes(declaration.prop)) return;
+    if (rule?.selector === "." + scope && properties.includes(declaration.prop))
+      return;
     const context = [];
     while (parent && parent.type !== "root") {
       context.unshift(
@@ -497,7 +498,7 @@ for (const path of roots) {
           try {
             // Observe the editor before the independent browser begins four renders.
             canvas = await readRendered
-              .verifyCanvas()
+              .verifyCanvas(result.studioClassUpdates ?? [])
               .catch((err) => "FAIL: " + diagnostic(err));
             computed = await readRendered.verify();
             if (studio && !canvas.startsWith("PASS")) process.exitCode = 1;

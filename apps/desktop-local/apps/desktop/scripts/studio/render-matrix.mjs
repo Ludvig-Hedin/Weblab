@@ -326,7 +326,7 @@ export async function renderMatrix(root, profile, studio) {
           });
         }
         await shell?.bringToFront();
-        async function verifyCanvas() {
+        async function verifyCanvas(classUpdates) {
           if (!canvas) return "Not run";
           if (interaction === "hover") {
             const session = await context.newCDPSession(shell);
@@ -394,9 +394,48 @@ export async function renderMatrix(root, profile, studio) {
                 { timeout: 2000 }
               )
               .catch(() => null);
+            // Sample the frame and newly served HTML at the same selector to distinguish stale
+            // markup from a stale stylesheet or an element that moved during hydration.
+            const diagnostic = await shell
+              .evaluate(
+                async ({ path, classUpdates }) => {
+                  const frame = document.querySelector("iframe");
+                  const doc = frame?.contentDocument;
+                  if (!doc?.body) return { state: "no canvas document" };
+                  const response = await frame.contentWindow.fetch(
+                    doc.location.href,
+                    { cache: "no-store", signal: AbortSignal.timeout(8000) }
+                  );
+                  if (!response.ok) return { status: response.status };
+                  const served = new DOMParser().parseFromString(
+                    await response.text(),
+                    "text/html"
+                  );
+                  const [update] = classUpdates;
+                  return {
+                    state:
+                      document.querySelector("[data-canvas-sync]")?.dataset
+                        .canvasSync,
+                    serverClass: served
+                      .querySelector(path)
+                      ?.getAttribute("class"),
+                    updates: classUpdates.length,
+                    originals:
+                      update &&
+                      doc.getElementsByClassName(update.before.join(" "))
+                        .length,
+                    saved:
+                      update &&
+                      served.getElementsByClassName(update.after.join(" "))
+                        .length,
+                  };
+                },
+                { path, classUpdates }
+              )
+              .catch((error) => ({ error: error.message.split("\n")[0] }));
             return (
               "FAIL: stale after nine seconds (" +
-              JSON.stringify({ actual, location }) +
+              JSON.stringify({ actual, location, diagnostic }) +
               ")"
             );
           }

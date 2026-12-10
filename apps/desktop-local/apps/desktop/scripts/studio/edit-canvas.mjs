@@ -347,6 +347,47 @@ try {
     ),
     { observed }
   );
+  if (classConflict) {
+    const warned = await until(
+      () => page.evaluate(() => window.__matrixWarning),
+      "confirmed competing-rule warning",
+      12000
+    ).catch(() => false);
+    if (!warned) {
+      console.error(
+        "Class conflict evidence",
+        edits[0].visualChanges[0].changes,
+        await page.evaluate(() => {
+          const d = document.querySelector("iframe").contentDocument,
+            matches = [];
+          function read(rules, parent) {
+            for (const rule of rules) {
+              const path =
+                parent +
+                " / " +
+                (rule.selectorText ||
+                  rule.conditionText ||
+                  rule.name ||
+                  rule.constructor.name);
+              if (path.includes(".text-style-hero") && rule.style?.color)
+                matches.push([path, rule.style.color]);
+              if (rule.cssRules) read(rule.cssRules, path);
+            }
+          }
+          for (const sheet of d.styleSheets) {
+            try {
+              read(sheet.cssRules, "");
+            } catch {}
+          }
+          return {
+            classes: document.querySelector(".__airship-sh-pill-on")
+              ?.textContent,
+            matches,
+          };
+        })
+      );
+    }
+  }
   await restore();
   assert.equal(
     git("status", "--porcelain", "--untracked-files=all", "--", "src"),
