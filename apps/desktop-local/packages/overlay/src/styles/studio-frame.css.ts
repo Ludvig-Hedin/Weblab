@@ -26,7 +26,7 @@ ${S} :is(.${P}-sf-btn, .${P}-sf-icon, .${P}-sf-seg-btn, .${P}-sf-rail-btn, .${P}
 
 /* Top bar */
 ${S} .${P}-sf-top {
-  position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: ${Z};
+  position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: ${Z};
   display: flex; align-items: center; gap: 12px; padding: 0 12px 0 12px;
   background: var(--ap-surface-panel); border-bottom: 1px solid var(--ap-border-default);
   pointer-events: auto;
@@ -77,11 +77,11 @@ ${S} .${P}-sf-status {
 }
 ${S} .${P}-sf-status[hidden] { display: none; }
 
-/* Preview in Studio: the page starts under the 56 px bar, as the site does in
+/* Preview in Studio: the page starts under the 48 px bar, as the site does in
    a browser, with nothing of the editor over it. Before, the page filled the
    window behind the bar and the rail, so it opened looking scrolled, its
    navbar hidden under the bar. */
-html[data-${P}-view]:has(${S}) .${P}-view-frame { top: 56px; height: calc(100% - 56px); }
+html[data-${P}-view]:has(${S}) .${P}-view-frame { top: 48px; height: calc(100% - 48px); }
 html[data-${P}-view] ${S} .${P}-sf-rail,
 html[data-${P}-view] ${S} .${P}-sf-path,
 html[data-${P}-view] ${S} .${P}-sf-tb,
@@ -113,7 +113,7 @@ ${S} .${P}-sf-plate {
 
 /* Rail */
 ${S} .${P}-sf-rail {
-  position: fixed; top: 56px; left: 0; bottom: 0; width: 56px; z-index: ${Z};
+  position: fixed; top: 48px; left: 0; bottom: 0; width: 56px; z-index: ${Z};
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0;
   background: var(--ap-surface-panel); border-right: 1px solid var(--ap-border-default);
   pointer-events: auto;
@@ -137,13 +137,13 @@ ${S} .${P}-sf-zoom:hover { background: var(--ap-surface-hover); color: var(--ap-
 
 /* Panels: docked at the approved widths, never floating, no grips. */
 ${S} .${P}-dock-left {
-  top: 56px !important; left: 56px !important; bottom: 0 !important; height: auto !important;
+  top: 48px !important; left: 56px !important; bottom: 0 !important; height: auto !important;
   width: 280px !important; border-radius: 0 !important; border: 0 !important;
   border-right: 1px solid var(--ap-border-default) !important; box-shadow: none !important;
   transform: none !important; z-index: ${Z};
 }
 ${S} .${P}-dock-right {
-  top: 56px !important; right: 0 !important; left: auto !important; bottom: 0 !important;
+  top: 48px !important; right: 0 !important; left: auto !important; bottom: 0 !important;
   height: auto !important; width: 320px !important; border-radius: 0 !important; border: 0 !important;
   border-left: 1px solid var(--ap-border-default) !important; box-shadow: none !important;
   transform: none !important; z-index: ${Z};
@@ -206,7 +206,7 @@ html:has(${S}[data-studio-side]) .${P}-fc-size { display: none; }
 
 /* Side by side: the cascade line above the frames */
 ${S} .${P}-sf-flow {
-  position: fixed; top: 76px; left: calc(var(--${P}-inset-l, 56px) + 28px); z-index: ${Z};
+  position: fixed; top: 68px; left: calc(var(--${P}-inset-l, 56px) + 28px); z-index: ${Z};
   display: flex; align-items: center; gap: 8px; color: var(--ap-text-secondary); white-space: nowrap;
   pointer-events: none;
 }
@@ -225,7 +225,7 @@ ${S}[data-studio-moving] .${P}-sf-flow { visibility: hidden; }
 /* Side by side: click targets over the thumbnails, clipped to the canvas. */
 ${S} .${P}-sf-thumbs {
   position: fixed; inset: 0; z-index: ${Z}; pointer-events: none;
-  clip-path: inset(56px var(--${P}-inset-r, 320px) 32px var(--${P}-inset-l, 56px));
+  clip-path: inset(48px var(--${P}-inset-r, 320px) 32px var(--${P}-inset-l, 56px));
 }
 ${S} .${P}-sf-thumb {
   position: absolute; pointer-events: auto; border-radius: 6px; background: transparent;
@@ -407,7 +407,7 @@ ${S} .${P}-sf-rail-btn.${P}-sf-later { display: none; }
    of the top bar, in the panels' neutral border; only the open component's
    name keeps the component colour. */
 ${S} .${P}-cmp-bar {
-  top: 64px;
+  top: 56px;
   left: calc(50% + (var(--${P}-inset-l, 56px) - var(--${P}-inset-r, 320px)) / 2);
   max-width: min(640px, calc(100vw - var(--${P}-inset-l, 56px) - var(--${P}-inset-r, 320px) - 32px));
   height: 36px; padding: 0 6px 0 4px; border-radius: 10px;
@@ -416,4 +416,35 @@ ${S} .${P}-cmp-bar {
 }
 ${S} .${P}-cmp-crumb { height: 28px; padding: 0 8px; border-radius: 8px; }
 ${S} .${P}-cmp-note { color: var(--ap-text-tertiary); }
+/* Lighter top bar (owner, 2026-12-10: "messy and bulky"). One 28 px control
+   height and 13 px text, no separators or logo, icon-only back and Side by
+   side (both keep their names and tooltips), quiet secondary controls, and
+   unsaved work as a small dot instead of orange text. */
+${S} .${P}-sf-top { gap: 8px; padding: 0 10px; }
+${S}[data-studio-hostbar] .${P}-sf-top { padding-left: 80px; }
+${S} .${P}-sf-top .${P}-sf-sep,
+${S} .${P}-sf-top .${P}-sf-brand { display: none; }
+${S} .${P}-sf-top-l { gap: 6px; }
+${S} .${P}-sf-top-mid { gap: 4px; }
+${S} .${P}-sf-top-r { gap: 2px; }
+${S} .${P}-sf-top .${P}-sf-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 13px; }
+${S} .${P}-sf-top .${P}-sf-icon { width: 28px; height: 28px; border-radius: 8px; }
+${S} .${P}-sf-top .${P}-sf-sites { width: 28px; padding: 0; color: var(--ap-icon-secondary); }
+${S} .${P}-sf-top .${P}-sf-sites:hover { color: var(--ap-icon-primary); }
+${S} .${P}-sf-top .${P}-sf-sites > span:not(.${P}-ic),
+${S} .${P}-sf-top .${P}-sf-side > span:not(.${P}-ic) { display: none; }
+${S} .${P}-sf-top .${P}-sf-side { width: 28px; padding: 0; color: var(--ap-icon-secondary); }
+${S} .${P}-sf-top .${P}-sf-side:hover,
+${S} .${P}-sf-top .${P}-sf-side[aria-pressed="true"] { color: var(--ap-icon-primary); }
+${S} .${P}-sf-title { font-size: 13px; }
+${S} .${P}-sf-save { margin-left: 2px; font-size: 12px; }
+${S} .${P}-sf-save-pending { color: var(--ap-text-tertiary); }
+${S} .${P}-sf-save-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ap-semantic-warning); flex: none; }
+${S} .${P}-sf-top .${P}-sf-seg { padding: 2px; border-radius: 8px; }
+${S} .${P}-sf-top .${P}-sf-seg-btn { width: 28px; height: 24px; border-radius: 6px; }
+${S} .${P}-sf-top .${P}-sf-plate { border-radius: 6px; }
+${S} .${P}-sf-top .${P}-sf-preview { box-shadow: none; color: var(--ap-text-secondary); }
+${S} .${P}-sf-top .${P}-sf-preview:hover { color: var(--ap-text-primary); }
+${S} .${P}-sf-top .${P}-sf-btn-primary { padding: 0 12px; }
+${S} .${P}-sf-top .${P}-sf-btn-primary:hover { color: #fff; }
 `;

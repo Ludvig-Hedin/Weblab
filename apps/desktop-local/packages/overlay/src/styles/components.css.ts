@@ -38,7 +38,7 @@ export const css = `
 
 /* The bar across the top of the canvas while a component is open. */
 .${PREFIX}-cmp-bar {
-  position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+  position: fixed; top: 48px; left: 50%; transform: translateX(-50%);
   z-index: ${Z + 2};
   display: flex; align-items: center; gap: var(--ap-space-sm);
   max-width: min(640px, calc(100vw - 32px));

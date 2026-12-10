@@ -1146,12 +1146,12 @@
 }
 
 /* Weblab Studio: the editor's own bar is the window's bar, so the still
-   picture covers the whole window and panels open under the 56 px bar. */
+   picture covers the whole window and panels open under the 48 px bar. */
 html[data-studio] .pub-layer {
   inset: 0;
 }
 html[data-studio] .pub-panel {
-  top: 62px;
+  top: 54px;
 }
 
 /* Weblab Studio: the panel takes the window's Studio theme (styles.css,

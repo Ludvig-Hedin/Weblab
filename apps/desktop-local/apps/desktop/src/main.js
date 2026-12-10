@@ -264,11 +264,11 @@ function layoutEditor(session) {
   });
 }
 
-/** Studio's editor bar is 56 px tall; centre the window buttons in it. */
+/** Studio's editor bar is 48 px tall; centre the window buttons in it. */
 function placeWindowButtons(session, inEditor) {
   if (studio && process.platform === "darwin" && !session.win.isDestroyed()) {
     session.win.setWindowButtonPosition(
-      inEditor ? { x: 16, y: 21 } : { x: 14, y: 13 }
+      inEditor ? { x: 16, y: 17 } : { x: 14, y: 13 }
     );
   }
 }

@@ -212,7 +212,7 @@ export const COLLAPSE_NAV_BELOW = 1366;
 /** The approved panel widths. */
 export const LEFT_W = 280;
 export const RIGHT_W = 320;
-export const TOP_H = 56;
+export const TOP_H = 48;
 export const RAIL_W = 56;
 export const PATH_H = 32;
 
@@ -344,6 +344,8 @@ export class StudioFrame {
     this.sideBtn = el(
       "button",
       {
+        // The bar shows this as an icon; the name stays for screen readers.
+        "aria-label": "Side by side",
         "aria-pressed": "false",
         class: `${cls("sf-btn")} ${cls("sf-side")}`,
         ...tip("Show every breakpoint side by side"),
@@ -375,6 +377,7 @@ export class StudioFrame {
     this.sitesBtn = el(
       "button",
       {
+        "aria-label": "All sites",
         class: `${cls("sf-btn")} ${cls("sf-sites")}`,
         "data-host": "sites",
         hidden: "",
@@ -705,7 +708,10 @@ export class StudioFrame {
     const n = this.host.pendingCount();
     this.saveState.replaceChildren(
       ...(n
-        ? [el("span", { text: `${n} unsaved change${n === 1 ? "" : "s"}` })]
+        ? [
+            el("span", { class: cls("sf-save-dot") }),
+            el("span", { text: `${n} unsaved change${n === 1 ? "" : "s"}` }),
+          ]
         : [icon("check", "xs"), el("span", { text: "Saved" })])
     );
     this.saveState.classList.toggle(cls("sf-save-pending"), n > 0);
