@@ -145,6 +145,7 @@ import type { StudioCanvas } from "./studio/canvas-api";
 import {
   applySavedClasses,
   type CanvasTextUpdate,
+  captureTextOrigin,
   changedClasses,
   noteStartingStyles,
   type PagePrint,
@@ -954,7 +955,7 @@ export class AirshipApp {
   }
   /** Studio: what the running save carries; see `studio/carry.ts`. */
   private studioSent: SentSnapshot | null = null;
-  private studioSentText?: WeakRef<Element>;
+  private studioSentText?: CanvasTextUpdate["origin"];
   /** Studio: class usage across the project, from `studio:classes`. */
   private studioClasses = new Map<string, number>();
   /** Studio: which way the project's breakpoints cascade. */
@@ -5676,7 +5677,8 @@ export class AirshipApp {
             (entry.source?.studioPreview &&
               entry.source.studioPreview === textOp.target.source.studioPreview)
         );
-    this.studioSentText = textEntry && new WeakRef(textEntry.node);
+    this.studioSentText =
+      textEntry && captureTextOrigin(textEntry.node, textOp?.target.source);
     if (target?.source?.studioPreview) {
       const id = target.source.studioPreview;
       const entry = this.changeSet
@@ -7511,7 +7513,7 @@ export class AirshipApp {
       );
       const text = bundle.studioTextUpdate && {
         ...bundle.studioTextUpdate,
-        node: this.studioSentText,
+        origin: this.studioSentText,
       };
       this.studioSentText = undefined;
       this.studioSaveFiles.set(bundle.jobId, {

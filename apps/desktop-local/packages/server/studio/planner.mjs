@@ -501,7 +501,7 @@ function utilityChanges(target, prefix, support, rules, protectedNames) {
   const preserved = new Set();
   let retain = false;
   let otherBreakpoint = false;
-  let importantDisplay = false;
+  let importantReplacement = false;
   for (const word of target.classes) {
     const conflict = utilityConflict(word, target.property, rules);
     if (!conflict) {
@@ -531,13 +531,16 @@ function utilityChanges(target, prefix, support, rules, protectedNames) {
       retain = true;
       continue;
     }
-    importantDisplay ||= Boolean(important && target.property === "display");
+    importantReplacement ||= Boolean(
+      important &&
+        (scope || !companions.length || target.property === "display")
+    );
     removals.add(word);
     for (const companion of companions) {
       preserved.add(companion);
     }
   }
-  return { importantDisplay, otherBreakpoint, preserved, removals, retain };
+  return { importantReplacement, otherBreakpoint, preserved, removals, retain };
 }
 
 export function planUtility(source, target, rules, screens, protectedNames) {
@@ -549,14 +552,14 @@ export function planUtility(source, target, rules, screens, protectedNames) {
     target.webflowCurrent
   );
   const support = `supports-[${target.property}]:`;
-  const { importantDisplay, otherBreakpoint, preserved, removals, retain } =
+  const { importantReplacement, otherBreakpoint, preserved, removals, retain } =
     utilityChanges(target, prefix, support, rules, protectedNames);
   if (prefix && otherBreakpoint && (retain || prefix.startsWith("[@media"))) {
     throw uncertainUtility(target.property);
   }
   // A new important named class has no compiled evidence in the pre-save
   // sheet. Encode its property so later steps in this batch can verify it.
-  const important = target.studioUtilityPriority || importantDisplay;
+  const important = target.studioUtilityPriority || importantReplacement;
   const candidate = utilityFor(target.property, target.to, important);
   const utility =
     prefix +

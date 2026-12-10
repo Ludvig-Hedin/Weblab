@@ -41,6 +41,38 @@ describe("saved class colour evidence", () => {
     );
   });
 
+  it.each([
+    ["42px", "changed"],
+    ["90px", "unchanged"],
+  ])(
+    "checks the requested width when an important rule defeated the preview (%s)",
+    async (actual, expected) => {
+      const { title, sheet } = fixture();
+      title.style.width = "42px";
+      const computed = vi.spyOn(window, "getComputedStyle");
+      try {
+        const result = document.createElement("span").style;
+        result.width = "68px";
+        computed.mockReturnValue(result);
+        const check = savedStyleCheck(
+          title,
+          { property: "width", from: "68px", to: "42px" },
+          true
+        );
+        title.style.removeProperty("width");
+        const token = "md:[width:42px]!";
+        title.classList.add(token);
+        sheet.textContent = `.${CSS.escape(token)} { width:42px !important; }`;
+        result.width = actual;
+        expect(await check?.(false, AbortSignal.timeout(1000), [token])).toBe(
+          expected
+        );
+      } finally {
+        computed.mockRestore();
+      }
+    }
+  );
+
   it("recognises the requested colour when it wins", async () => {
     const { title, sheet, change } = fixture();
     const check = savedStyleCheck(title, change);

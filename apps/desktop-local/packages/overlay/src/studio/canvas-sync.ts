@@ -365,14 +365,125 @@ function awaitingSavedClasses(
   });
 }
 
-export type CanvasTextUpdate = NonNullable<
-  JobDiffBundle["studioTextUpdate"]
-> & {
-  node?: WeakRef<Element>;
+type TextReceipt = NonNullable<JobDiffBundle["studioTextUpdate"]>;
+interface TextOrigin {
+  opening: string;
+  count: number;
+  href: string;
+  index: number;
+  position: string;
+}
+export type CanvasTextUpdate = TextReceipt & {
+  origin?: Promise<TextOrigin | null>;
 };
 
-// The receipt confirms the source write. Only the original DOM node or a
-// unique JSX call site can identify its target after hydration or in a peer frame.
+// Reject shared locations even across different host tags. An unmapped node
+// of the literal tag could also be another instance of the edited JSX.
+async function textInstances(
+  view: Window,
+  tagName: string,
+  source: TextReceipt["source"]
+) {
+  const resolve = (view as Window & { __airshipFrame?: FrameAgent })
+    .__airshipFrame?.elementSource;
+  if (!(resolve && source?.file && source.line)) {
+    return null;
+  }
+  const peers = view.document.body.getElementsByTagName("*");
+  const nodes = Array.from(peers);
+  const locations = await Promise.all(
+    nodes.map((el) => resolve(el).catch(() => null))
+  );
+  if (
+    nodes.length !== peers.length ||
+    nodes.some((el, i) => el !== peers[i]) ||
+    locations.some(
+      (loc, index) =>
+        (!(loc?.file && loc.line) &&
+          nodes[index]?.localName === tagName.toLowerCase()) ||
+        (loc?.file === source.file &&
+          loc.line === source.line &&
+          source.column !== undefined &&
+          loc.column === undefined)
+    )
+  ) {
+    return null;
+  }
+  return nodes.filter((_, i) => {
+    const loc = locations[i];
+    return (
+      loc?.file === source.file &&
+      loc.line === source.line &&
+      (source.column === undefined || loc.column === source.column)
+    );
+  });
+}
+
+// Capture the occurrence before sending the edit. React may repurpose the same
+// DOM object for a different list item while the save is running.
+export async function captureTextOrigin(
+  node: Element,
+  source: TextReceipt["source"]
+): Promise<TextOrigin | null> {
+  const view = node.ownerDocument.defaultView;
+  if (!(view && node.isConnected)) {
+    return null;
+  }
+  const { href } = view.location;
+  const position = elementPosition(node);
+  const opening = (node.cloneNode(false) as Element).outerHTML;
+  const instances = await textInstances(view, node.localName, source);
+  const index = instances?.indexOf(node) ?? -1;
+  return instances && index >= 0 && elementPosition(node) === position
+    ? { count: instances.length, href, index, opening, position }
+    : null;
+}
+
+function matchesServedText(
+  served: Element,
+  node: Element,
+  instances: Element[],
+  origin: TextOrigin | null | undefined
+) {
+  if (
+    instances.length > 1 &&
+    (elementPosition(node) !== origin?.position ||
+      (node.cloneNode(false) as Element).outerHTML !== origin.opening)
+  ) {
+    return false;
+  }
+  const rendered = new Map(
+    Array.from(
+      served.getElementsByTagName("*"),
+      (el) => [elementPosition(el), el] as const
+    )
+  );
+  // All the occurrences must agree in order and markup. Without anything
+  // distinguishing this occurrence from another, its identity is unknown.
+  return (
+    instances.every((el) =>
+      rendered.get(elementPosition(el))?.isEqualNode(el)
+    ) && instances.filter((el) => node.isEqualNode(el)).length === 1
+  );
+}
+
+function applyText(node: Element, value: string) {
+  if (node.textContent === value) {
+    return true;
+  }
+  if (!node.childNodes.length) {
+    node.append(node.ownerDocument.createTextNode(value));
+  } else if (
+    node.childNodes.length === 1 &&
+    node.firstChild?.nodeType === Node.TEXT_NODE
+  ) {
+    node.firstChild.nodeValue = value;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 async function reconcileText(
   view: Window,
   update: CanvasTextUpdate,
@@ -380,56 +491,42 @@ async function reconcileText(
   verifyOnly = false
 ) {
   const doc = view.document;
-  let node = update.node?.deref();
-  if (!node?.isConnected || node.ownerDocument !== doc) {
-    const { source } = update;
-    const resolve = (view as Window & { __airshipFrame?: FrameAgent })
-      .__airshipFrame?.elementSource;
-    if (!(resolve && source?.line)) {
-      return false;
-    }
-    const candidates = Array.from(doc.getElementsByTagName(update.tagName));
-    const matches = await Promise.all(
-      candidates.map(async (candidate) => {
-        const location = await resolve(candidate).catch(() => null);
-        return location?.file === source.file &&
-          location.line === source.line &&
-          location.column === source.column
-          ? candidate
-          : null;
-      })
-    );
-    const found = matches.filter((candidate) => candidate !== null);
-    node = found.length === 1 ? found[0] : undefined;
+  const { href } = view.location;
+  const origin = await update.origin;
+  if (origin ? origin.href !== href : update.origin && !verifyOnly) {
+    return false;
   }
-  if (signal.aborted || doc !== view.document) {
-    return null;
+  const served = verifyOnly ? await serverBody(view) : null;
+  const instances = await textInstances(view, update.tagName, update.source);
+  if (
+    !instances?.length ||
+    (origin && instances.length !== origin.count) ||
+    signal.aborted ||
+    doc !== view.document ||
+    view.location.href !== href
+  ) {
+    return false;
   }
+
+  const repeated = instances.length > 1;
+  if (repeated && !(origin && verifyOnly)) {
+    return false;
+  }
+  const node = instances[origin?.index ?? 0];
   if (
     !node?.isConnected ||
-    node.ownerDocument !== doc ||
     node.localName !== update.tagName.toLowerCase() ||
     node.childElementCount
   ) {
     return false;
   }
-  if (node.textContent === update.after) {
-    return true;
-  }
   if (verifyOnly) {
-    return false;
+    if (!served || node.textContent !== update.after) {
+      return false;
+    }
+    return matchesServedText(served, node, instances, origin);
   }
-  if (node.childNodes.length === 0) {
-    node.append(doc.createTextNode(update.after));
-  } else if (
-    node.childNodes.length === 1 &&
-    node.firstChild?.nodeType === Node.TEXT_NODE
-  ) {
-    node.firstChild.nodeValue = update.after;
-  } else {
-    return false;
-  }
-  return true;
+  return applyText(node, update.after);
 }
 
 export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
@@ -509,6 +606,7 @@ export type SyncResult =
   | "refreshed"
   | "previews-cleared"
   | "reloaded"
+  | "not verified"
   | "skipped";
 
 export async function syncTextFrame(
@@ -531,7 +629,7 @@ export async function syncTextFrame(
     return "in-sync";
   }
   if (verifyOnly || signal.aborted) {
-    return "skipped";
+    return "not verified";
   }
   // Listen before starting navigation. A load alone does not confirm that
   // hydration restored the edited element.
@@ -550,17 +648,17 @@ export async function syncTextFrame(
       timer = setTimeout(() => resolve(false), SETTLE_MAX_MS);
     });
     if (reload(iframe) === false || !(await loaded) || signal.aborted) {
-      return "skipped";
+      return "not verified";
     }
     const fresh = iframe.contentDocument;
     if (!(fresh && iframe.contentWindow)) {
-      return "skipped";
+      return "not verified";
     }
     await settled(fresh, signal);
     return !signal.aborted &&
       (await reconcileText(iframe.contentWindow, text, signal, true))
       ? "reloaded"
-      : "skipped";
+      : "not verified";
   } finally {
     clearTimeout(timer);
     listeners.abort();

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   alignServerClasses,
   applySavedClasses,
+  captureTextOrigin,
   changedClasses,
   matchesSavedShape,
   noteStartingStyles,
@@ -469,7 +470,15 @@ describe("syncFrame", () => {
   ])(
     "reconciles %s in place using the edited node",
     async (_name, live, server) => {
-      const { doc, iframe } = frameWith(live, server);
+      const { doc, iframe, view } = frameWith(live, server);
+      Object.assign(view, {
+        __airshipFrame: {
+          elementSource: async (el: Element) =>
+            el.getAttribute("data-item") === "A"
+              ? source
+              : { ...source, line: 22 },
+        },
+      });
       try {
         const target = doc.querySelector('[data-item="A"]');
         if (!target) {
@@ -480,7 +489,7 @@ describe("syncFrame", () => {
         const reload = vi.fn();
         const text = {
           ...receipt,
-          node: new WeakRef(target),
+          origin: captureTextOrigin(target, source),
         };
         expect(
           await syncTextFrame(
@@ -499,39 +508,44 @@ describe("syncFrame", () => {
     }
   );
 
-  it.each(["Saved", "Still stale", undefined])(
-    "verifies the selected source after reload when its text is %s",
-    async (reloadedText) => {
+  it.each([
+    ["Save", "Same", "Saved"],
+    ["Undo", "Saved", "Same"],
+  ])(
+    "reloads once on %s after React reuses the selected span for B",
+    async (_, before, after) => {
+      const saved = label("A", after) + label("B", "Other");
       const { doc, iframe, view } = frameWith(
-        label("A", "Same"),
-        label("A", "Saved")
+        label("A", before) + label("B", "Other"),
+        saved
       );
       try {
-        const selected = doc.body.firstElementChild;
+        Object.assign(view, {
+          __airshipFrame: { elementSource: async () => source },
+        });
+        const selected = doc.querySelector("span");
         if (!selected) {
-          throw new Error("Missing selected test label");
+          throw new Error("Missing first label");
         }
-        const node = new WeakRef(selected);
-        doc.body.innerHTML = label("B", "Saved");
-        const agent = {
-          elementSource: vi.fn(async (el: Element) =>
-            el.getAttribute("data-item") === "A"
-              ? source
-              : { ...source, line: 22 }
-          ),
-        };
-        Object.assign(view, { __airshipFrame: agent });
+        const origin = captureTextOrigin(selected, source);
+        await origin;
+        // No DOM node moves: React repurposes both existing list positions.
+        selected.setAttribute("data-item", "B");
+        selected.textContent = "Other";
+        const sibling = selected.nextElementSibling;
+        if (!sibling) {
+          throw new Error("Missing second label");
+        }
+        sibling.setAttribute("data-item", "A");
+        sibling.textContent = before;
         const reload = vi.fn(() => {
-          if (reloadedText !== undefined) {
-            doc.body.insertAdjacentHTML("beforeend", label("A", reloadedText));
-          }
+          expect(selected.textContent).toBe("Other");
+          expect(sibling.textContent).toBe(before);
+          doc.body.innerHTML = saved;
           iframe.dispatchEvent(new Event("load"));
           return true;
         });
-        const text = {
-          ...receipt,
-          node,
-        };
+        const text = { ...receipt, after, before, origin };
         expect(
           await syncTextFrame(
             iframe,
@@ -539,17 +553,175 @@ describe("syncFrame", () => {
             reload,
             text
           )
-        ).toBe(reloadedText === "Saved" ? "reloaded" : "skipped");
+        ).toBe("reloaded");
         expect(reload).toHaveBeenCalledOnce();
-        expect(doc.querySelector('[data-item="A"]')?.textContent).toBe(
-          reloadedText
-        );
-        expect(agent.elementSource).toHaveBeenCalled();
+        expect(view.fetch).toHaveBeenCalledOnce();
+        expect(doc.querySelector('[data-item="A"]')?.textContent).toBe(after);
+        expect(doc.querySelector('[data-item="B"]')?.textContent).toBe("Other");
       } finally {
         iframe.remove();
       }
     }
   );
+
+  it.each([
+    "stale response",
+    "wrong index",
+    "missing source",
+    "unresolved sibling",
+  ])(
+    "cannot verify a repeated location after one reload with %s",
+    async (failure) => {
+      const old = label("A", "Same") + label("B", "Other");
+      const saved = label("A", "Saved") + label("B", "Other");
+      const { doc, iframe, view } = frameWith(
+        old,
+        failure === "stale response" ? old : saved
+      );
+      try {
+        const resolve = vi.fn(
+          async (_el: Element): Promise<typeof source | null> => source
+        );
+        Object.assign(view, { __airshipFrame: { elementSource: resolve } });
+        const selected = doc.querySelector("span");
+        if (!selected) {
+          throw new Error("Missing first label");
+        }
+        const origin = captureTextOrigin(selected, source);
+        await origin;
+        const reload = vi.fn(() => {
+          doc.body.innerHTML =
+            failure === "wrong index"
+              ? label("B", "Saved") + label("A", "Same")
+              : saved;
+          if (failure === "missing source") {
+            resolve.mockResolvedValue(null);
+          }
+          if (failure === "unresolved sibling") {
+            resolve.mockImplementation(async (el) =>
+              el.getAttribute("data-item") === "A" ? source : null
+            );
+          }
+          iframe.dispatchEvent(new Event("load"));
+          return true;
+        });
+        expect(
+          await syncTextFrame(iframe, new AbortController().signal, reload, {
+            ...receipt,
+            origin,
+          })
+        ).toBe("not verified");
+        expect(reload).toHaveBeenCalledOnce();
+      } finally {
+        iframe.remove();
+      }
+    }
+  );
+
+  it.each(["Saved", "Still stale", undefined])(
+    "verifies a removed label against the served page when it returns as %s",
+    async (reloadedText) => {
+      const { doc, iframe, view } = frameWith(
+        label("A", "Same"),
+        label("A", "Saved") + label("B", "Saved")
+      );
+      try {
+        Object.assign(view, {
+          __airshipFrame: {
+            elementSource: async (el: Element) =>
+              el.getAttribute("data-item") === "A"
+                ? source
+                : { ...source, line: 22 },
+          },
+        });
+        const selected = doc.querySelector("span");
+        if (!selected) {
+          throw new Error("Missing selected span");
+        }
+        const origin = captureTextOrigin(selected, source);
+        await origin;
+        doc.body.innerHTML = label("B", "Saved");
+        const reload = vi.fn(() => {
+          if (reloadedText !== undefined) {
+            doc.body.insertAdjacentHTML("afterbegin", label("A", reloadedText));
+          }
+          iframe.dispatchEvent(new Event("load"));
+          return true;
+        });
+        expect(
+          await syncTextFrame(iframe, new AbortController().signal, reload, {
+            ...receipt,
+            origin,
+          })
+        ).toBe(reloadedText === "Saved" ? "reloaded" : "not verified");
+        expect(reload).toHaveBeenCalledOnce();
+      } finally {
+        iframe.remove();
+      }
+    }
+  );
+
+  it("verifies a unique source after reload when it could not be resolved before saving", async () => {
+    const saved = label("A", "Saved");
+    const { doc, iframe, view } = frameWith(label("A", "Same"), saved);
+    try {
+      const selected = doc.querySelector("span");
+      if (!selected) {
+        throw new Error("Missing selected span");
+      }
+      const origin = captureTextOrigin(selected, source);
+      const reload = vi.fn(() => {
+        expect(selected.textContent).toBe("Same");
+        Object.assign(view, {
+          __airshipFrame: { elementSource: async () => source },
+        });
+        doc.body.innerHTML = saved;
+        iframe.dispatchEvent(new Event("load"));
+        return true;
+      });
+      expect(
+        await syncTextFrame(iframe, new AbortController().signal, reload, {
+          ...receipt,
+          origin,
+        })
+      ).toBe("reloaded");
+      expect(reload).toHaveBeenCalledOnce();
+      expect(view.fetch).toHaveBeenCalledOnce();
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("reloads when a different tag shares the source of the only span", async () => {
+    const old = `${label("A", "Same")}<button>Other</button>`;
+    const saved = `${label("A", "Saved")}<button>Other</button>`;
+    const { doc, iframe, view } = frameWith(old, saved);
+    try {
+      Object.assign(view, {
+        __airshipFrame: { elementSource: async () => source },
+      });
+      const selected = doc.querySelector("span");
+      if (!selected) {
+        throw new Error("Missing selected span");
+      }
+      const origin = captureTextOrigin(selected, source);
+      const reload = vi.fn(() => {
+        expect(selected.textContent).toBe("Same");
+        doc.body.innerHTML = saved;
+        iframe.dispatchEvent(new Event("load"));
+        return true;
+      });
+      expect(
+        await syncTextFrame(iframe, new AbortController().signal, reload, {
+          ...receipt,
+          origin,
+        })
+      ).toBe("reloaded");
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      iframe.remove();
+    }
+  });
 
   it("does not accept a pre-save server response as proof that the canvas is current", async () => {
     const old = '<main><h1 class="hero">Title</h1></main>';

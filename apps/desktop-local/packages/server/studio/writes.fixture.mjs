@@ -527,20 +527,45 @@ for (const token of ["w-17", "w-17!"]) {
   );
 }
 
+const mediaFiles = /\.(mp4|webm|mov|m4a|mp3|wav)(\?|$)/i;
+async function measureImportantWidth(classes, css) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const context = await browser.newContext({
+      viewport: { height: 600, width: 767 },
+    });
+    await context.route(mediaFiles, (route) => route.abort());
+    const page = await context.newPage();
+    await page.setContent(
+      `<style>${css}</style><main class="${classes}"></main>`
+    );
+    const width = () =>
+      page.locator("main").evaluate((el) => getComputedStyle(el).width);
+    const narrow = await width();
+    await page.setViewportSize({ height: 600, width: 768 });
+    return [narrow, await width()];
+  } finally {
+    await browser.close();
+  }
+}
+
 for (const [token, context] of [
   ["md:w-17", { breakpoint: { direction: "min", id: "md", width: 768 } }],
+  ["md:w-17!", { breakpoint: { direction: "min", id: "md", width: 768 } }],
   ["hover:w-17", { state: "hover" }],
 ]) {
   test(
     `replaces ${token} inside its compiled variant and undoes exactly`,
     fixture(async ({ root, profile, read, write }) => {
       const file = "app/page.tsx";
-      const source = markup.replace("card flex", token);
+      const classes = token.endsWith("!") ? ["card", token] : [token];
+      const source = markup.replace("card flex", classes.join(" "));
       write(file, source);
-      const element = { classes: [token], tagName: "main" };
-      const compiler = await compile(
-        "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @layer utilities { @tailwind utilities; }"
-      );
+      const element = { classes, tagName: "main" };
+      const theme =
+        "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @layer utilities { @tailwind utilities; } .card { width: 90px; }";
+      const compiler = await compile(theme);
       const sheets = [
         { css: compiler.build([token]), path: "/_next/static/css/app.css" },
       ];
@@ -563,7 +588,19 @@ for (const [token, context] of [
         new AbortController().signal,
         randomUUID()
       );
-      assert.equal(read(file), source.replace("w-17", "[width:42px]"));
+      const saved = read(file);
+      assert.equal(saved, source.replace("w-17", "[width:42px]"));
+      if (token.endsWith("!")) {
+        const compiled = await compile(theme);
+        const [, savedClasses] = saved.split('"');
+        assert.deepEqual(
+          await measureImportantWidth(
+            savedClasses,
+            compiled.build(savedClasses.split(" "))
+          ),
+          ["90px", "42px"]
+        );
+      }
       await undo(
         root,
         profile,

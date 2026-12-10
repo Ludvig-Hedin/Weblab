@@ -103,10 +103,16 @@ export function savedStyleCheck(
   const probe = node.ownerDocument.createElement("span").style;
   probe.setProperty(property, change.to);
   const inline = (node as HTMLElement).style?.getPropertyValue(property);
+  const requested = probe.getPropertyValue(property);
+  // An existing important rule can defeat the temporary inline preview.
+  // Pixel widths already use the same units as the computed result.
+  const comparable =
+    (property === "width" && requested.endsWith("px")) ||
+    (property === "color" && literal.test(change.to));
   const desired =
-    oneOff && inline && !(property === "color" && literal.test(change.to))
+    oneOff && inline && !comparable
       ? view.getComputedStyle(node).getPropertyValue(property)
-      : probe.getPropertyValue(property);
+      : requested;
   if (
     !desired ||
     (!oneOff && hasDeclaration(node.ownerDocument, original, property, desired))
