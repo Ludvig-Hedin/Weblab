@@ -10,6 +10,58 @@ import { chromium } from "playwright";
 
 const widths = [1440, 991, 767, 390];
 const media = /\.(mp4|webm|mov|m4a|mp3|wav)(\?|$)/i;
+async function forceHover(cdp, selector) {
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector,
+  });
+  if (!nodeId) return;
+  try {
+    await cdp.send("CSS.forcePseudoState", {
+      nodeId,
+      forcedPseudoClasses: ["hover"],
+    });
+  } catch (error) {
+    // Hydration may replace the node between the two CDP calls.
+    if (!/Could not find node|No node with given id/.test(error.message))
+      throw error;
+  }
+}
+
+// A fresh site tab can receive saved markup and compiled CSS in separate updates.
+// Reapply hover on the current node without editing the site's DOM or styles.
+export async function readSavedHover(page, cdp, selector, classes, wanted, timeout = 20000) {
+  const deadline = Date.now() + timeout;
+  let sample;
+  do {
+    await forceHover(cdp, selector);
+    sample = await page.evaluate(
+      ({ selector, classes, properties }) => {
+        const el = document.querySelector(selector);
+        if (!el) return { state: "target missing" };
+        if (!classes.every((name) => el.classList.contains(name)))
+          return { state: "saved classes missing" };
+        if (!el.matches(":hover")) return { state: "target no longer hovered" };
+        const css = getComputedStyle(el);
+        return {
+          state: "hovered",
+          values: Object.fromEntries(
+            properties.map((prop) => [prop, css.getPropertyValue(prop)])
+          ),
+        };
+      },
+      { selector, classes, properties: Object.keys(wanted) }
+    );
+    if (sample.values && Object.entries(wanted).every(([key, value]) => sample.values[key] === value))
+      return sample.values;
+    await delay(120);
+  } while (Date.now() < deadline);
+  throw Error(
+    `Saved hover at ${page.viewportSize().width} px: ${JSON.stringify(sample)} (wanted ${JSON.stringify(wanted)})`
+  );
+}
+
 async function startSite(root, profile) {
   const port = await new Promise((ok, fail) => {
     const probe = createServer();
@@ -123,19 +175,6 @@ export async function renderMatrix(root, profile, studio) {
       await cdp.send("DOM.enable");
       await cdp.send("CSS.enable");
       await page.goto(url + route, { waitUntil: "domcontentloaded" });
-    }
-    async function state(path, hover) {
-      if (!hover) return;
-      const { root: document } = await cdp.send("DOM.getDocument");
-      const { nodeId } = await cdp.send("DOM.querySelector", {
-        nodeId: document.nodeId,
-        selector: path,
-      });
-      if (nodeId)
-        await cdp.send("CSS.forcePseudoState", {
-          nodeId,
-          forcedPseudoClasses: ["hover"],
-        });
     }
     function snapshot(el, args) {
       const { fields, apply, overriddenClass } = args;
@@ -350,7 +389,7 @@ export async function renderMatrix(root, profile, studio) {
         // declarations. A site's exit transitions must not leak into its baseline.
         for (const [index, width] of [...widths.entries()].reverse()) {
           await measureAt(width);
-          await state(path, interaction === "hover");
+          if (interaction === "hover") await forceHover(cdp, path);
           expected[index] = await target.evaluate(snapshot, {
             fields,
             overriddenClass,
@@ -501,8 +540,12 @@ export async function renderMatrix(root, profile, studio) {
           const failures = [];
           for (const [i, width] of widths.entries()) {
             await measureAt(width);
-            await state(path, interaction === "hover");
             await savedTarget.waitFor({ state: "attached", timeout: 20000 });
+            if (interaction === "hover") {
+              assert.equal(classUpdates.length, 1, "Expected the saved hover target's classes");
+              await readSavedHover(page, cdp, path, classUpdates[0].after, expected[i]);
+              continue;
+            }
             const actual = await savedTarget.evaluate(snapshot, {
               fields,
               overriddenClass,

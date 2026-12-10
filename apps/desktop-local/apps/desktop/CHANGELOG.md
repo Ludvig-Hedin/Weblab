@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The independent hover check waits for the saved classes and measures the hovered element again if hot reload replaces it or delivers its stylesheet later.
+
 - Studio refuses ambiguous dynamic headings, preserves responsive widths and combined utilities, verifies repeated images by position, checks Undo stylesheets against their prior declarations and detects overrides inside nested media rules.
 
 - Studio verifies the page before recovering a selection or updating another canvas, preserves multi-property utilities, swaps stylesheets after load on Save and Undo, and checks for overridden one-off styles after JSX saves.
