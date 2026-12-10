@@ -42,7 +42,13 @@ assert.equal(
   git("status", "--porcelain", "--untracked-files=all", "--", "src"),
   ""
 );
-const [selector, file, property, value, expected] = sites[site];
+const classConflict = process.argv.includes("--class-conflict");
+assert(
+  !classConflict || site === "prosper",
+  "The competing-rule case uses the Prosper homepage"
+);
+const [selector, componentFile, property, value, expected] = sites[site];
+const file = classConflict ? "src/app/globals.css" : componentFile;
 const original = readFileSync(join(root, file), "utf8");
 const port = Number(process.argv[3] ?? 4778);
 assert(Number.isInteger(port) && port >= 4500 && port < 4899);
@@ -211,11 +217,13 @@ try {
     "one double-click to select " + targetName
   );
   console.error(site, "Editing selected layer");
-  const scope = page.getByRole("radio", { name: "Only this one" });
+  const scope = page.getByRole("radio", {
+    name: classConflict ? /All.*with this class/ : "Only this one",
+  });
   await scope.click();
   await until(
     async () => (await scope.getAttribute("aria-checked")) === "true",
-    "one-element scope"
+    classConflict ? "shared-class scope" : "one-element scope"
   );
 
   await page.locator('[data-tip="Show the code (CSS)"]').click();
@@ -270,7 +278,10 @@ try {
   assert.equal(bundle.diffs[0].file, file);
   const after = readFileSync(join(root, file), "utf8");
   assert(
-    after !== original && after.includes("lg:"),
+    after !== original &&
+      (classConflict
+        ? after.includes("color: " + value)
+        : after.includes("lg:")),
     "Missing saved source change"
   );
   assert.equal(
@@ -278,7 +289,7 @@ try {
       .length,
     1
   );
-  assert(!bundle.styleWarning, bundle.styleWarning);
+  if (!classConflict) assert(!bundle.styleWarning, bundle.styleWarning);
   // An unsaved inline preview alone must never pass the canvas check.
   const inSync = await until(
     () =>
@@ -292,7 +303,7 @@ try {
             i.contentWindow.getComputedStyle(h).getPropertyValue(p) === w
           );
         },
-        [selector, property, expected]
+        [selector, property, classConflict ? baseline[0] : expected]
       ),
     "canvas reconciliation",
     9000
@@ -305,7 +316,7 @@ try {
   const observed = [];
   for (const [i, width] of widths.entries()) {
     await real.setViewportSize({ width, height: 950 });
-    const want = width >= 1024 ? expected : baseline[i];
+    const want = !classConflict && width >= 1024 ? expected : baseline[i];
     await until(
       async () =>
         (await real.locator(selector).first().evaluate(readStyle, property)) ===
@@ -343,8 +354,10 @@ try {
   );
   assert.equal(
     await page.evaluate(() => window.__matrixWarning),
-    false,
-    "False override toast"
+    classConflict,
+    classConflict
+      ? "Missing warning for a confirmed competing utility"
+      : "False override toast"
   );
   assert(inSync, "Canvas timed out after Save");
   console.log(
@@ -354,6 +367,7 @@ try {
       property,
       source: file,
       canvas: "PASS",
+      ...(classConflict ? { competingRuleWarning: "PASS" } : {}),
       widths,
       observed,
       pendingUndoRedo: "PASS",
