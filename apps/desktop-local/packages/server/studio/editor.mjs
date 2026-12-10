@@ -105,7 +105,8 @@ export function capture(project, file, line, msg) {
     projectInventory = inventory(
       root,
       file,
-      bindings.map((sheet) => sheet.file)
+      bindings.map((sheet) => sheet.file),
+      true
     );
   } catch {
     /* Unknown sheet uses agent saving. */
@@ -142,12 +143,16 @@ export function changedTarget() {
   return error;
 }
 
-// A variable the user picked is written as `var(--name)`. A value that only
-// happens to equal a variable, and a detached one, are written as values.
+// Bind an explicitly chosen variable or an exact project colour. Detach always wins.
+const colourProperty = /^(?:color|[a-z-]+-color|fill|stroke)$/;
 const cssVariable = /^--[a-zA-Z0-9_-]+$/;
 export function boundChange(change) {
   const { token, hardcode, ...rest } = change;
-  if (hardcode || token?.via !== "reference") {
+  const matchedColour =
+    token?.exact &&
+    token.kind === "css-var" &&
+    colourProperty.test(change.property);
+  if (hardcode || !(token?.via === "reference" || matchedColour)) {
     return rest;
   }
   if (token.kind !== "css-var" || !cssVariable.test(token.name)) {
@@ -302,7 +307,8 @@ function prepare(root, previews, targets, direction, ops = []) {
   const notes = ops.length
     ? applySourceOps(root, previews, ops, files, classesBy)
     : [];
-  const effect = effects.find((outcome) => outcome.effect !== "applies") ??
+  const effect = effects.find((outcome) => outcome.effect === "loses") ??
+    effects.find((outcome) => outcome.effect === "unknown") ??
     effects.at(-1) ?? { effect: "applies" };
   return {
     changes: [...files]
@@ -397,7 +403,7 @@ function displayEdit(root, preview, change, current, line, selection) {
 }
 
 function cascadeNotice(outcome) {
-  if (outcome.effect === "applies") {
+  if (outcome.effect !== "loses") {
     return;
   }
   const rule = outcome.competingRule;

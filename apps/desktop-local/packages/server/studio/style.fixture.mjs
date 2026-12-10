@@ -445,3 +445,38 @@ test(
     assert.ok(read(css).includes("overflow: hidden"));
   })
 );
+
+test(
+  "a large generated script does not hide a project's named rem breakpoint or matched colour",
+  fixture(async ({ read, saveEdits, undoResult, write }) => {
+    write("generated.js", " ".repeat(300_000));
+    write(
+      css,
+      '@import "tailwindcss";\n@theme { --breakpoint-wide: 64rem; --breakpoint-lg: initial; }'
+    );
+    const result = await saveEdits(
+      ["card", "flex"],
+      [
+        {
+          breakpoint: { direction: "min", id: "desktop", width: 1024 },
+          changes: [
+            {
+              ...change("color", "#db3514"),
+              token: {
+                exact: true,
+                kind: "css-var",
+                name: "--brand",
+                via: "value",
+              },
+            },
+          ],
+          studioMode: "only-this-one",
+        },
+      ]
+    );
+    assert.equal(read(page), markup("card flex wide:[color:var(--brand)]"));
+    assert.equal(result.styleWarning, undefined);
+    await undoResult(result);
+    assert.equal(read(page), markup("card flex"));
+  })
+);

@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   classUsage,
@@ -15,7 +15,7 @@ import {
 import postcss from "postcss";
 import selectorParser from "postcss-selector-parser";
 import ts from "typescript";
-import { readSource } from "./files.mjs";
+import { readSource, sourceByteLimit } from "./files.mjs";
 import { changeClasses } from "./planner.mjs";
 import {
   extractOneOffs,
@@ -36,11 +36,20 @@ const defaultStylesheet =
 const ownedClass = /^-?[a-zA-Z_][\w-]*$/;
 const leadingDotPath = /^\.\//;
 
-function sourceFiles(root) {
+function sourceFiles(root, preview) {
   let total = 0;
   let entries = 0;
   const files = Object.create(null);
   function read(path) {
+    // A style preview only follows stylesheet imports. Large generated scripts
+    // are opaque import boundaries. Project-wide rename still reads strictly.
+    if (
+      preview &&
+      script.test(path) &&
+      lstatSync(join(root, path)).size > sourceByteLimit
+    ) {
+      return;
+    }
     const contents = readSource(root, path, true);
     total += Buffer.byteLength(contents);
     if (total > 8_000_000) {
@@ -90,8 +99,8 @@ const runtimeImports = Object.fromEntries(
   ].map((name) => [name, "class-free"])
 );
 
-export function inventory(root, selectedFile, linked = []) {
-  const files = sourceFiles(root);
+export function inventory(root, selectedFile, linked = [], preview = false) {
+  const files = sourceFiles(root, preview);
   const configPath = files["tsconfig.json"] ? "tsconfig.json" : "jsconfig.json";
   let config;
   if (files[configPath]) {

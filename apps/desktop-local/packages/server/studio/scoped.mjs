@@ -219,7 +219,7 @@ export function scopedEdit(
   return { after: plan.after, before, effect, file: choice.file };
 }
 
-const screenWidth = /^(\d+)px$/;
+const screenWidth = /^(\d+(?:\.\d+)?)(px|rem)$/;
 const breakpointVariable = /^--breakpoint-/;
 function screensFor(inventory) {
   if (!inventory) {
@@ -231,11 +231,14 @@ function screensFor(inventory) {
       rule.walkDecls(breakpointVariable, (decl) => {
         const name = decl.prop.slice("--breakpoint-".length);
         const width = screenWidth.exec(decl.value);
-        screens.set(name, width ? Number(width[1]) : undefined);
+        screens.set(
+          name,
+          width ? Number(width[1]) * (width[2] === "rem" ? 16 : 1) : undefined
+        );
       });
     });
   }
-  // Unknown Tailwind config and non-pixel breakpoints use exact media variants.
+  // Unknown Tailwind config and unresolved breakpoints use exact media variants.
   const custom = Object.keys(inventory.files).some((file) =>
     file.startsWith("tailwind.config.")
   );
