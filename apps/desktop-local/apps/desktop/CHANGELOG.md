@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Studio verifies repeated text against the selected item’s own identifiers and those of its parents, even after reordering. Unmapped neighbours no longer delay unique text edits, and fractional pixel widths tolerate browser layout rounding.
+
 - After Save and Undo, Studio reloads repeated text once and verifies the edited occurrence against the served page. Unique text updates in place. Responsive and state-specific width edits retain their original importance and pixel widths are checked against the requested value.
 
 - Text saves and Undo follow the edited label through hydration. Studio can replace a width at its breakpoint or hover state while preserving utilities with additional conditions.

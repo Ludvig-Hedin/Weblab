@@ -219,7 +219,14 @@ export function savedStyleCheck(
         confirm(win.getComputedStyle(current).getPropertyValue(property));
       }
       function confirm(actual: string) {
-        if (actual === desired) {
+        // Browser layout quantizes pixel lengths to 1/64 of a CSS pixel.
+        const roundedWidth =
+          property === "width" &&
+          actual.endsWith("px") &&
+          desired.endsWith("px") &&
+          Math.abs(Number(actual.slice(0, -2)) - Number(desired.slice(0, -2))) <
+            1 / 64;
+        if (actual === desired || roundedWidth) {
           finish("changed");
         } else if (actual && actual === previous) {
           finish("unchanged");

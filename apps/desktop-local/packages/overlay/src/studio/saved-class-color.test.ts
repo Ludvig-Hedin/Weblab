@@ -42,13 +42,15 @@ describe("saved class colour evidence", () => {
   });
 
   it.each([
-    ["42px", "changed"],
-    ["90px", "unchanged"],
+    ["42px", "42px", "changed"],
+    ["42.1px", "42.0938px", "changed"],
+    ["42.1px", "42.125px", "unchanged"],
+    ["42px", "90px", "unchanged"],
   ])(
     "checks the requested width when an important rule defeated the preview (%s)",
-    async (actual, expected) => {
+    async (requested, actual, expected) => {
       const { title, sheet } = fixture();
-      title.style.width = "42px";
+      title.style.width = requested;
       const computed = vi.spyOn(window, "getComputedStyle");
       try {
         const result = document.createElement("span").style;
@@ -56,13 +58,13 @@ describe("saved class colour evidence", () => {
         computed.mockReturnValue(result);
         const check = savedStyleCheck(
           title,
-          { property: "width", from: "68px", to: "42px" },
+          { property: "width", from: "68px", to: requested },
           true
         );
         title.style.removeProperty("width");
-        const token = "md:[width:42px]!";
+        const token = `md:[width:${requested}]!`;
         title.classList.add(token);
-        sheet.textContent = `.${CSS.escape(token)} { width:42px !important; }`;
+        sheet.textContent = `.${CSS.escape(token)} { width:${requested} !important; }`;
         result.width = actual;
         expect(await check?.(false, AbortSignal.timeout(1000), [token])).toBe(
           expected

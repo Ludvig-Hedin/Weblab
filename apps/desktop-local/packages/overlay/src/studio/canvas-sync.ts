@@ -367,23 +367,16 @@ function awaitingSavedClasses(
 
 type TextReceipt = NonNullable<JobDiffBundle["studioTextUpdate"]>;
 interface TextOrigin {
-  opening: string;
+  identity: string | null;
   count: number;
   href: string;
-  index: number;
-  position: string;
 }
 export type CanvasTextUpdate = TextReceipt & {
   origin?: Promise<TextOrigin | null>;
 };
 
-// Reject shared locations even across different host tags. An unmapped node
-// of the literal tag could also be another instance of the edited JSX.
-async function textInstances(
-  view: Window,
-  tagName: string,
-  source: TextReceipt["source"]
-) {
+// Count mapped occurrences across all host tags, including polymorphic components.
+async function textInstances(view: Window, source: TextReceipt["source"]) {
   const resolve = (view as Window & { __airshipFrame?: FrameAgent })
     .__airshipFrame?.elementSource;
   if (!(resolve && source?.file && source.line)) {
@@ -391,20 +384,19 @@ async function textInstances(
   }
   const peers = view.document.body.getElementsByTagName("*");
   const nodes = Array.from(peers);
-  const locations = await Promise.all(
-    nodes.map((el) => resolve(el).catch(() => null))
+  const locations = await Promise.all(nodes.map((el) => resolve(el))).catch(
+    () => null
   );
   if (
+    !locations ||
     nodes.length !== peers.length ||
     nodes.some((el, i) => el !== peers[i]) ||
     locations.some(
-      (loc, index) =>
-        (!(loc?.file && loc.line) &&
-          nodes[index]?.localName === tagName.toLowerCase()) ||
-        (loc?.file === source.file &&
-          loc.line === source.line &&
-          source.column !== undefined &&
-          loc.column === undefined)
+      (loc) =>
+        loc?.file === source.file &&
+        loc.line === source.line &&
+        source.column !== undefined &&
+        loc.column === undefined
     )
   ) {
     return null;
@@ -419,6 +411,24 @@ async function textInstances(
   });
 }
 
+// A list can reuse a DOM node and its position for a different record. Use
+// authored identifiers on the element and its ancestors, independent of text.
+function textIdentity(node: Element): string {
+  const chain = [];
+  for (
+    let el: Element | null = node;
+    el && el !== node.ownerDocument.body;
+    el = el.parentElement
+  ) {
+    const attributes = Array.from(el.attributes)
+      .filter(({ name }) => name === "id" || name.startsWith("data-"))
+      .map(({ name, value }) => [name, value] as const)
+      .sort(([a], [b]) => a.localeCompare(b));
+    chain.push([el.localName, attributes]);
+  }
+  return JSON.stringify(chain);
+}
+
 // Capture the occurrence before sending the edit. React may repurpose the same
 // DOM object for a different list item while the save is running.
 export async function captureTextOrigin(
@@ -430,41 +440,35 @@ export async function captureTextOrigin(
     return null;
   }
   const { href } = view.location;
-  const position = elementPosition(node);
-  const opening = (node.cloneNode(false) as Element).outerHTML;
-  const instances = await textInstances(view, node.localName, source);
-  const index = instances?.indexOf(node) ?? -1;
-  return instances && index >= 0 && elementPosition(node) === position
-    ? { count: instances.length, href, index, opening, position }
-    : null;
+  const identity = textIdentity(node);
+  const instances = await textInstances(view, source);
+  if (!instances?.includes(node) || textIdentity(node) !== identity) {
+    return null;
+  }
+  const distinct = !instances.some(
+    (el) => el !== node && textIdentity(el) === identity
+  );
+  return {
+    count: instances.length,
+    href,
+    identity: distinct ? identity : null,
+  };
 }
 
-function matchesServedText(
-  served: Element,
-  node: Element,
-  instances: Element[],
-  origin: TextOrigin | null | undefined
-) {
-  if (
-    instances.length > 1 &&
-    (elementPosition(node) !== origin?.position ||
-      (node.cloneNode(false) as Element).outerHTML !== origin.opening)
-  ) {
-    return false;
-  }
+function matchesServedText(served: Element, instances: Element[]) {
   const rendered = new Map(
     Array.from(
       served.getElementsByTagName("*"),
       (el) => [elementPosition(el), el] as const
     )
   );
-  // All the occurrences must agree in order and markup. Without anything
-  // distinguishing this occurrence from another, its identity is unknown.
-  return (
-    instances.every((el) =>
-      rendered.get(elementPosition(el))?.isEqualNode(el)
-    ) && instances.filter((el) => node.isEqualNode(el)).length === 1
-  );
+  return instances.every((el) => {
+    const serverNode = rendered.get(elementPosition(el));
+    return (
+      serverNode?.isEqualNode(el) &&
+      textIdentity(serverNode) === textIdentity(el)
+    );
+  });
 }
 
 function applyText(node: Element, value: string) {
@@ -497,7 +501,7 @@ async function reconcileText(
     return false;
   }
   const served = verifyOnly ? await serverBody(view) : null;
-  const instances = await textInstances(view, update.tagName, update.source);
+  const instances = await textInstances(view, update.source);
   if (
     !instances?.length ||
     (origin && instances.length !== origin.count) ||
@@ -512,7 +516,10 @@ async function reconcileText(
   if (repeated && !(origin && verifyOnly)) {
     return false;
   }
-  const node = instances[origin?.index ?? 0];
+  const candidates = origin
+    ? instances.filter((el) => textIdentity(el) === origin.identity)
+    : instances;
+  const node = candidates.length === 1 ? candidates[0] : undefined;
   if (
     !node?.isConnected ||
     node.localName !== update.tagName.toLowerCase() ||
@@ -524,7 +531,7 @@ async function reconcileText(
     if (!served || node.textContent !== update.after) {
       return false;
     }
-    return matchesServedText(served, node, instances, origin);
+    return matchesServedText(served, instances);
   }
   return applyText(node, update.after);
 }

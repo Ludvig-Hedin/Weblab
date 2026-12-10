@@ -564,6 +564,90 @@ describe("syncFrame", () => {
     }
   );
 
+  const listItem = (id: string, value: string) =>
+    `<li data-item="${id}"><span class="label">${value}</span></li>`;
+  const originalList = listItem("A", "Same") + listItem("B", "Same");
+  const savedA = listItem("A", "Saved") + listItem("B", "Same");
+  const reorderedA = listItem("B", "Same") + listItem("A", "Saved");
+  const savedB = listItem("B", "Saved") + listItem("A", "Same");
+
+  it.each([
+    ["right parent after reorder", reorderedA, reorderedA, "reloaded"],
+    ["wrong parent in both responses", savedB, savedB, "not verified"],
+    [
+      "wrong parent only in the served response",
+      savedA,
+      savedB,
+      "not verified",
+    ],
+  ])(
+    "verifies repeated spans by their parent on reload: %s",
+    async (_name, live, served, expected) => {
+      const { doc, iframe, view } = frameWith(
+        `<ul>${originalList}</ul>`,
+        `<ul>${served}</ul>`
+      );
+      try {
+        Object.assign(view, {
+          __airshipFrame: {
+            elementSource: async (el: Element) =>
+              el.localName === "span" ? source : null,
+          },
+        });
+        const selected = doc.querySelector("span");
+        if (!selected) {
+          throw new Error("Missing selected span");
+        }
+        const origin = captureTextOrigin(selected, source);
+        const reload = vi.fn(() => {
+          doc.body.innerHTML = `<ul>${live}</ul>`;
+          iframe.dispatchEvent(new Event("load"));
+          return true;
+        });
+        expect(
+          await syncTextFrame(iframe, new AbortController().signal, reload, {
+            ...receipt,
+            origin,
+          })
+        ).toBe(expected);
+        expect(reload).toHaveBeenCalledOnce();
+      } finally {
+        iframe.remove();
+      }
+    }
+  );
+
+  it("updates a uniquely mapped label beside an unmapped span in place", async () => {
+    const sibling = '<span class="label">Same</span>';
+    const { doc, iframe, view } = frameWith(
+      label("A", "Same") + sibling,
+      label("A", "Saved") + sibling
+    );
+    try {
+      const target = doc.querySelector("span");
+      if (!target) {
+        throw new Error("Missing mapped span");
+      }
+      Object.assign(view, {
+        __airshipFrame: {
+          elementSource: async (el: Element) => (el === target ? source : null),
+        },
+      });
+      const reload = vi.fn(() => false);
+      expect(
+        await syncTextFrame(iframe, new AbortController().signal, reload, {
+          ...receipt,
+          origin: captureTextOrigin(target, source),
+        })
+      ).toBe("in-sync");
+      expect(target.textContent).toBe("Saved");
+      expect(target.nextElementSibling?.textContent).toBe("Same");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      iframe.remove();
+    }
+  });
+
   it.each([
     "stale response",
     "wrong index",
