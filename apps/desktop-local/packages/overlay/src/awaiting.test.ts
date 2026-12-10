@@ -21,8 +21,8 @@
  * still writing into it.
  */
 
-import { describe, expect, it } from "vitest";
-import { reconcileJob } from "./app";
+import { describe, expect, it, vi } from "vitest";
+import { AirshipApp, reconcileJob } from "./app";
 
 const job = (
   jobId: string,
@@ -80,4 +80,45 @@ describe("reconcileJob", () => {
     ]);
     expect(verdict).toEqual({ jobId: "mine", kind: "running" });
   });
+});
+
+describe("Studio save broadcasts", () => {
+  it.each([false, true])(
+    "follows another editor only when this canvas has no pending changes (%s)",
+    (pending) => {
+      const receiver = {
+        activeJobId: null,
+        awaiting: false,
+        hasPendingEdits: () => pending,
+        onStudioEvent: () => false,
+        receiveCompletedJob: Reflect.get(
+          AirshipApp.prototype,
+          "receiveCompletedJob"
+        ),
+        refreshFrameStyles: vi.fn(),
+        runningJobs: new Set(["theirs"]),
+        socket: { send: vi.fn() },
+        studioFrame: {},
+        studioSaves: [],
+        syncStudioCanvas: vi.fn(),
+        trackStudioSave: Reflect.get(AirshipApp.prototype, "trackStudioSave"),
+      };
+      Reflect.get(AirshipApp.prototype, "onEvent").call(receiver, {
+        bundle: {
+          checkpointId: "refs/weblab-studio/checkpoints/test",
+          diffs: [{ file: "hero.tsx", patch: '+<h1 className="blue" />' }],
+          jobId: "theirs",
+          status: "done",
+          studioClassUpdates: [{ id: "peer" }],
+        },
+        jobId: "theirs",
+        type: "job:done",
+      });
+      expect(receiver.syncStudioCanvas.mock.calls.length).toBe(pending ? 0 : 1);
+      expect(receiver.refreshFrameStyles.mock.calls.length).toBe(
+        pending ? 0 : 1
+      );
+      expect(receiver.studioSaves).toEqual([]);
+    }
+  );
 });

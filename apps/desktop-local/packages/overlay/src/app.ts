@@ -7194,9 +7194,7 @@ export class AirshipApp {
           this.socket.send({ type: "studio:classes" });
         }
         desktopHost()?.jobState?.(this.runningJobs.size > 0);
-        if (ev.jobId === this.activeJobId) {
-          this.onDone(ev.bundle);
-        }
+        this.receiveCompletedJob(ev.jobId, ev.bundle);
         break;
       case "history":
         this.renderHistory(ev.entries);
@@ -7336,14 +7334,21 @@ export class AirshipApp {
     return true;
   }
 
-  private trackStudioSave(bundle: JobDiffBundle): void {
+  private receiveCompletedJob(jobId: string, bundle: JobDiffBundle): void {
+    if (jobId === this.activeJobId) {
+      this.onDone(bundle);
+    } else if (this.studioFrame && !this.awaiting && !this.hasPendingEdits()) {
+      this.trackStudioSave(bundle, false);
+    }
+  }
+
+  private trackStudioSave(bundle: JobDiffBundle, local = true): void {
     if (
       this.studioFrame &&
       bundle.status === "done" &&
       bundle.diffs.length &&
       bundle.checkpointId?.startsWith("refs/weblab-studio/checkpoints/")
     ) {
-      this.studioSaves.push(bundle.jobId);
       const files = bundle.diffs.map(({ file }) => file);
       if (
         bundle.studioClassUpdates?.length ||
@@ -7351,6 +7356,12 @@ export class AirshipApp {
       ) {
         this.refreshFrameStyles(bundle.jobId);
       }
+      if (!local) {
+        // A broadcast from another editor has no local selection or undo entry.
+        this.syncStudioCanvas(changedClasses(bundle.diffs));
+        return;
+      }
+      this.studioSaves.push(bundle.jobId);
       const entries = this.changeSet.entries();
       const updates = (bundle.studioClassUpdates ?? []).flatMap(
         ({ id, before, after }) => {
@@ -7369,8 +7380,6 @@ export class AirshipApp {
         files,
         updates,
       });
-      // A direct save from another editor shares this daemon. An idle canvas
-      // follows the saved source without clearing local pending edits.
       if (!(this.applyingVisual || this.hasPendingEdits())) {
         this.syncStudioCanvas(this.studioSaveFiles.get(bundle.jobId)?.classes);
       }
