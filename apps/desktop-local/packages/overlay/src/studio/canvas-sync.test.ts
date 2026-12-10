@@ -4,6 +4,7 @@ import {
   applySavedClasses,
   changedClasses,
   matchesSavedShape,
+  noteStartingStyles,
   PREVIEW_MARK,
   pageShape,
   refreshSavedStyles,
@@ -87,19 +88,23 @@ describe("pageShape", () => {
       .spyOn(document, "querySelectorAll")
       .mockImplementation(host.querySelectorAll.bind(host));
     try {
+      const originalSheet = new CSSStyleSheet();
+      originalSheet.insertRule(".hero { color: red }");
+      Object.defineProperty(link, "sheet", { value: originalSheet });
       refreshSavedStyles(document, "save");
       const saved = link.nextElementSibling as HTMLLinkElement;
       expect(link.disabled).toBeFalsy();
       saved.dispatchEvent(new Event("load"));
       expect(link.disabled).toBe(true);
-      refreshSavedStyles(document, "undo");
+      refreshSavedStyles(document, "undo-save");
       const undo = host.querySelector<HTMLLinkElement>(
-        '[data-weblab-refreshed-css="undo"]'
+        '[data-weblab-refreshed-css="undo-save"]'
       );
       if (!undo) {
         throw new Error("Missing Undo stylesheet");
       }
       expect(saved.parentNode).toBe(host);
+      Object.defineProperty(undo, "sheet", { value: originalSheet });
       undo.dispatchEvent(new Event("load"));
       expect(saved.parentNode).toBeNull();
       expect(link.disabled).toBe(true);
@@ -110,42 +115,122 @@ describe("pageShape", () => {
     }
   });
 
-  it("rechecks the local utility sheet if the first CSS response predates an image save", async () => {
+  it("rejects stale Undo CSS and restores the pre-save sheet on a load error", async () => {
     vi.useFakeTimers();
     const host = document.createElement("div");
     const query = vi
       .spyOn(document, "querySelectorAll")
-      .mockImplementationOnce(host.querySelectorAll.bind(host));
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.href = "/_next/static/site.css";
-    host.append(link);
-    const rules = (selectorText: string) => ({ cssRules: [{ selectorText }] });
-    Object.defineProperty(link, "sheet", { value: rules(".small") });
+      .mockImplementation(host.querySelectorAll.bind(host));
+    const original = document.createElement("link");
+    original.rel = "stylesheet";
+    original.href = "/_next/static/site.css";
+    host.append(original);
+    const sheet = (link: HTMLLinkElement, text: string) => {
+      const css = new CSSStyleSheet();
+      css.insertRule(text);
+      Object.defineProperty(link, "sheet", { configurable: true, value: css });
+    };
     try {
-      refreshSavedStyles(document, "job", [
-        { after: ["[width:43px]"], before: ["small"], imageSrc: "/mark.svg" },
-      ]);
-      const copy = link.nextElementSibling as HTMLLinkElement;
-      Object.defineProperty(copy, "isConnected", { value: true });
-      Object.defineProperty(copy, "sheet", {
-        configurable: true,
-        value: rules(".small"),
-      });
-      copy.dispatchEvent(new Event("load"));
+      sheet(original, ".hero { color: red }");
+      refreshSavedStyles(document, "job");
+      const saved = original.nextElementSibling as HTMLLinkElement;
+      sheet(saved, ".hero { color: red; opacity: .5 }");
+      saved.dispatchEvent(new Event("load"));
+      refreshSavedStyles(document, "undo-job");
+      const undo = original.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(undo, "isConnected", { value: true });
+      sheet(undo, ".hero { color: red; opacity: .5 }");
+      undo.dispatchEvent(new Event("load"));
+      expect(undo.media).toBe("not all");
       await vi.advanceTimersByTimeAsync(500);
-      expect(copy.href).toContain("__weblab_css=job-1");
-      Object.defineProperty(copy, "sheet", {
-        value: rules(`.${CSS.escape("[width:43px]")}`),
-      });
-      copy.dispatchEvent(new Event("load"));
+      undo.dispatchEvent(new Event("error"));
+      expect(original.disabled).toBeFalsy();
+      expect(saved.media === "not all" || !saved.parentNode).toBe(true);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(copy.href).toContain("__weblab_css=job-1");
+      expect(undo.href).toContain("undo-job-2");
+      sheet(undo, ".hero { color: red }");
+      undo.dispatchEvent(new Event("load"));
+      expect(undo.media).not.toBe("not all");
     } finally {
       query.mockRestore();
       vi.useRealTimers();
     }
   });
+
+  it("checks the pre-write declarations when HMR beats the save receipt", () => {
+    const host = document.createElement("div");
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementation(host.querySelectorAll.bind(host));
+    const original = document.createElement("link");
+    original.rel = "stylesheet";
+    original.href = "/_next/static/site.css";
+    host.append(original);
+    const css = new CSSStyleSheet();
+    css.insertRule(".hero { color: red }");
+    Object.defineProperty(original, "sheet", { value: css });
+    try {
+      noteStartingStyles(document, "early");
+      (css.cssRules[0] as CSSStyleRule).style.setProperty("opacity", ".5");
+      refreshSavedStyles(document, "early");
+      const saved = original.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(saved, "sheet", { value: css });
+      saved.dispatchEvent(new Event("load"));
+      refreshSavedStyles(document, "undo-early");
+      const undo = original.nextElementSibling as HTMLLinkElement;
+      Object.defineProperty(undo, "sheet", { value: css });
+      undo.dispatchEvent(new Event("load"));
+      expect(undo.media).toBe("not all");
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it.each([
+    ["[width:43px]", ""],
+    ["lg:hover:[opacity:0.62]", ":hover"],
+  ])(
+    "rechecks stale CSS and activates the compiled selector for %s",
+    async (name, suffix) => {
+      vi.useFakeTimers();
+      const host = document.createElement("div");
+      const query = vi
+        .spyOn(document, "querySelectorAll")
+        .mockImplementationOnce(host.querySelectorAll.bind(host));
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/_next/static/site.css";
+      host.append(link);
+      const rules = (selectorText: string) => ({
+        cssRules: [{ selectorText }],
+      });
+      Object.defineProperty(link, "sheet", { value: rules(".small") });
+      try {
+        refreshSavedStyles(document, "job", [
+          { after: [name], before: ["small"], imageSrc: "/mark.svg" },
+        ]);
+        const copy = link.nextElementSibling as HTMLLinkElement;
+        Object.defineProperty(copy, "isConnected", { value: true });
+        Object.defineProperty(copy, "sheet", {
+          configurable: true,
+          value: rules(".small"),
+        });
+        copy.dispatchEvent(new Event("load"));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(copy.href).toContain("__weblab_css=job-1");
+        Object.defineProperty(copy, "sheet", {
+          value: rules(`.${CSS.escape(name)}${suffix}`),
+        });
+        copy.dispatchEvent(new Event("load"));
+        expect(copy.media).not.toBe("not all");
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(copy.href).toContain("__weblab_css=job-1");
+      } finally {
+        query.mockRestore();
+        vi.useRealTimers();
+      }
+    }
+  );
 
   it("keeps a correctly updated frame with extra client-only siblings", () => {
     const tokens = new Set(["lg:new"]);
@@ -269,7 +354,8 @@ describe("syncFrame", () => {
   });
 
   it("keeps a different route's image intact across a failed refresh", async () => {
-    const html = '<img src="/mark.svg" class="small">';
+    const html =
+      '<header><img src="/mark.svg" class="small"></header><footer><img src="/mark.svg" class="large"></footer>';
     const { doc, iframe, view } = frameWith(html, html);
     try {
       view.fetch = vi
@@ -279,9 +365,45 @@ describe("syncFrame", () => {
       const updates = [
         { before: ["small"], after: ["large"], imageSrc: "/mark.svg" },
       ];
-      await sharedShapes(undefined, updates)(view);
-      await sharedShapes(undefined, updates)(view);
+      expect(await sharedShapes(undefined, updates)(view)).toBeNull();
+      expect(await sharedShapes(undefined, updates)(view)).toBeNull();
+      expect(view.fetch).toHaveBeenCalledTimes(3);
       expect(doc.querySelector("img")?.className).toBe("small");
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("requires the served header to confirm an already applied local edit", async () => {
+    const old =
+      '<header><img src="/mark.svg" class="small"></header><footer><img src="/mark.svg" class="large"></footer>';
+    const { iframe, view } = frameWith(old.replace("small", "large"), old);
+    try {
+      expect(
+        await sharedShapes(undefined, [
+          { before: ["small"], after: ["large"], imageSrc: "/mark.svg" },
+        ])(view)
+      ).toBeNull();
+      expect(view.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      iframe.remove();
+    }
+  });
+
+  it("applies the receipt only when the header itself changes in the fresh response", async () => {
+    const old =
+      '<header><img src="/mark.svg" class="small"></header><footer><img src="/mark.svg" class="large"></footer>';
+    const { doc, iframe, view } = frameWith(old, old);
+    try {
+      view.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(old))
+        .mockResolvedValueOnce(new Response(old.replace("small", "large")));
+      await sharedShapes(undefined, [
+        { before: ["small"], after: ["large"], imageSrc: "/mark.svg" },
+      ])(view);
+      expect(view.fetch).toHaveBeenCalledTimes(2);
+      expect(doc.querySelector("header img")?.className).toBe("large");
     } finally {
       iframe.remove();
     }

@@ -432,14 +432,20 @@ export function planUtility(source, target, rules, screens, protectedNames) {
       (protectedNames?.has(word) ||
         !utilityMatches(word, prefix, target.property, rules))
   );
+  // Tailwind orders supports variants after plain utilities and before
+  // responsive variants. The property test succeeds wherever the edit can
+  // apply, without raising specificity or suppressing wider breakpoints.
+  const support = `supports-[${target.property}]:`;
   const utility =
     prefix +
+    (retainedConflict && !target.studioUtilityPriority ? support : "") +
     candidate +
-    (target.studioUtilityPriority || retainedConflict ? "!" : "");
+    (target.studioUtilityPriority ? "!" : "");
   const remove = (word) =>
     word !== utility &&
     !protectedNames?.has(word) &&
-    utilityMatches(word, prefix, target.property, rules);
+    (utilityMatches(word, prefix, target.property, rules) ||
+      utilityMatches(word, prefix + support, target.property, rules));
   if (target.classes.some((name) => name.includes("__"))) {
     const opening = openingElement(
       source,

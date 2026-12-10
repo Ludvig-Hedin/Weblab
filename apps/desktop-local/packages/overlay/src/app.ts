@@ -145,6 +145,7 @@ import type { StudioCanvas } from "./studio/canvas-api";
 import {
   applySavedClasses,
   changedClasses,
+  noteStartingStyles,
   type PagePrint,
   pagePrint,
   refreshSavedStyles,
@@ -7212,6 +7213,7 @@ export class AirshipApp {
         this.gitHealth = ev.health;
         break;
       case "job:created":
+        this.noteStartingFrameStyles(ev.job.jobId);
         this.runningJobs.add(ev.job.jobId);
         desktopHost()?.jobState?.(true);
         if (this.awaiting && !this.activeJobId) {
@@ -7345,6 +7347,16 @@ export class AirshipApp {
         break;
       default:
         break;
+    }
+  }
+
+  private noteStartingFrameStyles(revision: string): void {
+    if (this.studioFrame) {
+      for (const frame of this.stage.loadedFrames?.() ?? []) {
+        if (frame.contentDocument) {
+          noteStartingStyles(frame.contentDocument, revision);
+        }
+      }
     }
   }
 

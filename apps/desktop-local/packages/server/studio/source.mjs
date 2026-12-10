@@ -85,8 +85,13 @@ function selectorPart(part) {
 const nextModuleClass = /^([\w-]+)-module__[\w-]+__([\w-]+)$/;
 const moduleStylesheet = /\.module\.css$/;
 
-function classHint(name) {
-  return nextModuleClass.exec(name)?.[2] ?? name;
+function dynamicClasses(opening) {
+  return (
+    staticWords(opening) === null ||
+    opening.attributes.some(
+      (attribute) => attribute.type === "JSXSpreadAttribute"
+    )
+  );
 }
 
 function matchesLiteral(opening, spec, imports) {
@@ -115,24 +120,46 @@ function matchesLiteral(opening, spec, imports) {
   );
 }
 
+// Fragments, conditionals and mapped elements can all render directly under
+// this parent. Stop at each JSX element so deeper descendants stay excluded.
 function* renderedChildren(node) {
-  for (const child of node.children) {
+  const pending = [...node.children];
+  while (pending.length) {
+    const child = pending.pop();
     if (child.type === "JSXElement") {
       yield child;
+    } else {
+      pending.push(...childNodes(child));
     }
-    if (
-      child.type === "JSXExpressionContainer" &&
-      child.expression.type === "ConditionalExpression"
-    ) {
-      for (const branch of [
-        child.expression.consequent,
-        child.expression.alternate,
-      ]) {
-        if (branch.type === "JSXElement") {
-          yield branch;
-        }
-      }
+  }
+}
+
+function* childMatches(owner, target, imports, verified) {
+  for (const node of renderedChildren(owner)) {
+    const child = node.openingElement;
+    if (child.name?.name !== target.tag) {
+      continue;
     }
+    const matches = matchesLiteral(child, target, imports);
+    if (!(matches || dynamicClasses(child))) {
+      continue;
+    }
+    // Runtime text can precede a static fragment, so only reject a
+    // different title when every part of it is known.
+    const dynamicText = Array.from(nodes(node)).some(
+      ([part]) =>
+        part.type === "JSXExpressionContainer" &&
+        part.expression.type !== "StringLiteral"
+    );
+    const text = dynamicText ? "" : textOf(node);
+    if (text && target.text && !text.startsWith(target.text)) {
+      continue;
+    }
+    yield verified &&
+    matches &&
+    !child.attributes.some((a) => a.type === "JSXSpreadAttribute")
+      ? child.loc.start.line
+      : null;
   }
 }
 
@@ -159,23 +186,13 @@ function* matchingLines(source, parent, target) {
       continue;
     }
     const opening = owner.openingElement;
-    const verified = matchesLiteral(opening, parent, imports);
-    const dynamic =
-      staticWords(opening) === null ||
-      opening.attributes.some((a) => a.type === "JSXSpreadAttribute");
-    if (!(verified || dynamic)) {
+    const verified =
+      matchesLiteral(opening, parent, imports) &&
+      !opening.attributes.some((a) => a.type === "JSXSpreadAttribute");
+    if (!(verified || dynamicClasses(opening))) {
       continue;
     }
-    for (const node of renderedChildren(owner)) {
-      if (!matchesLiteral(node.openingElement, target, imports)) {
-        continue;
-      }
-      const text = textOf(node);
-      if (text && target.text && !text.startsWith(target.text)) {
-        continue;
-      }
-      yield verified ? node.openingElement.loc.start.line : null;
-    }
+    yield* childMatches(owner, target, imports, verified);
   }
 }
 
@@ -188,10 +205,7 @@ function* fileMatches(root, file, parent, target) {
     yield null;
     return;
   }
-  if (
-    source.includes(`<${target.tag}`) &&
-    target.classes.every((c) => source.includes(classHint(c)))
-  ) {
+  if (source.includes(`<${target.tag}`) && source.includes(`<${parent.tag}`)) {
     yield* matchingLines(source, parent, target);
   }
 }

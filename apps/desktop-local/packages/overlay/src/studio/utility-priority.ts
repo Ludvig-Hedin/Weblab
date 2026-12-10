@@ -24,15 +24,12 @@ export function unlayeredProperties(
     return [];
   }
   const found = new Set<string>();
-  function record(rule: CSSStyleRule, selector: string) {
-    if (!node.matches(selector)) {
+  function record(style: CSSStyleDeclaration, selector: string) {
+    if (!(selector && node.matches(selector))) {
       return;
     }
     for (const property of properties) {
-      if (
-        rule.style.getPropertyValue(property) ||
-        rule.style.getPropertyValue("all")
-      ) {
+      if (style.getPropertyValue(property) || style.getPropertyValue("all")) {
         found.add(property);
       }
     }
@@ -44,12 +41,15 @@ export function unlayeredProperties(
         case "CSSStyleRule": {
           const style = rule as CSSStyleRule;
           const selector = nestedSelector(style.selectorText, parent);
-          record(style, selector);
+          record(style.style, selector);
           if (style.cssRules?.length) {
             visit(style.cssRules, selector);
           }
           break;
         }
+        case "CSSNestedDeclarations":
+          record((rule as CSSStyleRule).style, parent);
+          break;
         case "CSSMediaRule": {
           const media = rule as CSSMediaRule;
           if (view?.matchMedia(media.conditionText).matches) {

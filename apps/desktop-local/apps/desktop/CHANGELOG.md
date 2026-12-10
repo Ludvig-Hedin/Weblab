@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Studio refuses ambiguous dynamic headings, preserves responsive widths and combined utilities, verifies repeated images by position, checks Undo stylesheets against their prior declarations and detects overrides inside nested media rules.
+
 - Studio verifies the page before recovering a selection or updating another canvas, preserves multi-property utilities, swaps stylesheets after load on Save and Undo, and checks for overridden one-off styles after JSX saves.
 
 - A calmer editor frame. The top bar is 48 px with one control size, shows the site's name, and drops the logo and separator lines. "All sites" and "Side by side" are quiet grey, the device switch is centred on the window, unsaved work is a small amber dot, and Publish is the only blue button. The bar still fits at the 820 px minimum window width. The bottom bar no longer repeats top-bar controls, the component bar is a neutral pill, and the selection toolbar stays clear of both bars.

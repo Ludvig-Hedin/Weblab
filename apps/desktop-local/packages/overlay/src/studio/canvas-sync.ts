@@ -230,6 +230,43 @@ function elementPosition(node: Element): string {
   return parts.join("/");
 }
 
+// A URL identifies an asset, not its instance. Reused assets must also
+// occupy the same authored position in this route's two documents.
+function imageMatches(live: Element, served: Element, update: SavedClasses) {
+  const images = (body: Element) =>
+    Array.from(body.getElementsByTagName("img")).filter(
+      (node) => node.getAttribute("src") === update.imageSrc
+    );
+  const old = images(live);
+  const fresh = images(served);
+  return old.flatMap((node) => {
+    const applied = hasSavedDelta(node, update);
+    if (
+      !(applied || update.before.every((name) => node.classList.contains(name)))
+    ) {
+      return [];
+    }
+    const target =
+      old.length === 1 && fresh.length === 1
+        ? fresh[0]
+        : fresh.find(
+            (other) => elementPosition(node) === elementPosition(other)
+          );
+    return [
+      { node, applied, confirmed: !!target && hasSavedDelta(target, update) },
+    ];
+  });
+}
+
+function hasSavedDelta(node: Element, { before, after }: SavedClasses) {
+  return (
+    after.every((name) => node.classList.contains(name)) &&
+    before.every(
+      (name) => after.includes(name) || !node.classList.contains(name)
+    )
+  );
+}
+
 /** A save in another window has no selected node in this one. Update it only
  * when both documents independently identify one element at the same position. */
 export function alignServerClasses(
@@ -237,19 +274,23 @@ export function alignServerClasses(
   served: Element,
   updates: readonly SavedClasses[]
 ): void {
-  for (const { before, after, imageSrc } of updates) {
+  for (const update of updates) {
+    const { before, after, imageSrc } = update;
     if (!(before.length && after.length)) {
+      continue;
+    }
+    if (imageSrc) {
+      for (const { node, confirmed } of imageMatches(live, served, update)) {
+        if (confirmed) {
+          applySavedClasses(node, before, after);
+        }
+      }
       continue;
     }
     const originals = live.getElementsByClassName(before.join(" "));
     const saved = served.getElementsByClassName(after.join(" "));
-    const matches = Array.from(saved).filter(
-      (node) =>
-        !imageSrc ||
-        (node.localName === "img" && node.getAttribute("src") === imageSrc)
-    );
-    const [target] = matches;
-    if (matches.length !== 1 || !target) {
+    const [target] = Array.from(saved);
+    if (saved.length !== 1 || !target) {
       continue;
     }
     const src = target.localName === "img" && target.getAttribute("src");
@@ -261,7 +302,7 @@ export function alignServerClasses(
     if (
       candidates.length === 1 &&
       old &&
-      (imageSrc || elementPosition(old) === elementPosition(target))
+      elementPosition(old) === elementPosition(target)
     ) {
       applySavedClasses(old, before, after);
     }
@@ -269,31 +310,28 @@ export function alignServerClasses(
 }
 
 function awaitingSavedClasses(
+  live: Element,
   served: Element,
   updates: readonly SavedClasses[]
 ): boolean {
-  return updates.some(
-    ({ before, after }) =>
+  return updates.some((update) => {
+    if (update.imageSrc) {
+      const pairs = imageMatches(live, served, update);
+      const pending = pairs.filter(({ applied }) => !applied);
+      return (
+        pairs.some(({ applied, confirmed }) => applied && !confirmed) ||
+        (pending.length > 0 && !pending.some(({ confirmed }) => confirmed))
+      );
+    }
+    const { before, after } = update;
+    return (
       before.length > 0 &&
       after.length > 0 &&
       after.some((name) => !before.includes(name)) &&
       !served.getElementsByClassName(after.join(" ")).length &&
       served.getElementsByClassName(before.join(" ")).length > 0
-  );
-}
-
-async function readSavedBody(
-  view: Window,
-  updates: readonly SavedClasses[],
-  signal?: AbortSignal
-) {
-  const first = await serverBody(view);
-  if (!first || signal?.aborted || !awaitingSavedClasses(first, updates)) {
-    return first;
-  }
-  // A dev server can answer an in-flight render with pre-save markup.
-  // Read its next render before declaring the frame in sync.
-  return serverBody(view);
+    );
+  });
 }
 
 export type ShapeReader = (view: Window) => Promise<string[] | null>;
@@ -305,15 +343,27 @@ export function sharedShapes(
   signal?: AbortSignal
 ): ShapeReader {
   const seen = new Map<string, Promise<HTMLElement | null>>();
+  const retries = new Map<string, Promise<HTMLElement | null>>();
+  function request(cache: typeof seen, key: string, view: Window) {
+    const existing = cache.get(key);
+    if (existing) {
+      return existing;
+    }
+    const pending = serverBody(view);
+    cache.set(key, pending);
+    return pending;
+  }
   return async (view) => {
     const key = view.location.href;
     const doc = view.document;
-    let pending = seen.get(key);
-    if (!pending) {
-      pending = readSavedBody(view, updates, signal);
-      seen.set(key, pending);
+    let served = await request(seen, key, view);
+    if (
+      served &&
+      !signal?.aborted &&
+      awaitingSavedClasses(doc.body, served, updates)
+    ) {
+      served = await request(retries, key, view);
     }
-    const served = await pending;
     if (
       !served ||
       signal?.aborted ||
@@ -322,7 +372,7 @@ export function sharedShapes(
     ) {
       return null;
     }
-    if (awaitingSavedClasses(served, updates)) {
+    if (awaitingSavedClasses(doc.body, served, updates)) {
       return null;
     }
     alignServerClasses(doc.body, served, updates);
@@ -476,24 +526,98 @@ export async function serverMissed(
  * across frames. Project assets and third-party styles are left alone.
  */
 const refreshedCss = "data-weblab-refreshed-css";
-const refreshedSheets = new WeakMap<
-  HTMLLinkElement,
+const localSheets = `link[rel~="stylesheet"][href]:not([${refreshedCss}])`;
+interface SheetBaseline {
+  link: HTMLLinkElement;
+  authored: string | null;
+  includeUtilities: boolean;
+}
+type SheetHistory = Map<string, SheetBaseline>;
+const sheetHistories = new WeakMap<Document, Map<string, SheetHistory>>();
+interface FrameSheets {
+  active?: HTMLLinkElement;
+  pending?: HTMLLinkElement;
+  copies: Set<HTMLLinkElement>;
+}
+const refreshedSheets = new WeakMap<HTMLLinkElement, FrameSheets>();
+const startingSheets = new WeakMap<
+  Document,
   {
-    active?: HTMLLinkElement;
-    pending?: HTMLLinkElement;
-    observer: MutationObserver;
+    revision: string;
+    content: Map<string, { all: string | null; authored: string | null }>;
   }
 >();
+
+function localSheetUrl(original: HTMLLinkElement) {
+  const doc = original.ownerDocument;
+  const url = new URL(original.href, doc.baseURI);
+  return url.origin === doc.location.origin &&
+    url.pathname.startsWith("/_next/static/") &&
+    url.pathname.endsWith(".css")
+    ? url
+    : null;
+}
+
+// Remember what the frame showed before the write, even if Next replaces
+// its link before the save receipt arrives. Keep only the pending job here.
+export function noteStartingStyles(doc: Document, revision: string): void {
+  const content = new Map<
+    string,
+    { all: string | null; authored: string | null }
+  >();
+  for (const original of doc.querySelectorAll<HTMLLinkElement>(localSheets)) {
+    const url = localSheetUrl(original);
+    if (!url) {
+      continue;
+    }
+    const link = refreshedSheets.get(original)?.active ?? original;
+    content.set(url.pathname, {
+      all: sheetContent(link, true),
+      authored: sheetContent(link, false),
+    });
+  }
+  startingSheets.set(doc, { revision, content });
+}
+
+// Tailwind may retain generated utilities after their JSX classes disappear.
+// Authored declarations (including nested conditions) must return to their
+// pre-save content. CSS-only edits also verify the utilities layer itself.
+function sheetContent(
+  link: HTMLLinkElement,
+  includeUtilities: boolean
+): string | null {
+  try {
+    if (!link.sheet) {
+      return null;
+    }
+    return Array.from(link.sheet.cssRules)
+      .filter(
+        (rule) =>
+          includeUtilities ||
+          rule.constructor.name !== "CSSLayerBlockRule" ||
+          (rule as CSSLayerBlockRule).name !== "utilities"
+      )
+      .map((rule) => rule.cssText)
+      .join("\n");
+  } catch {
+    return null;
+  }
+}
 
 // A cache-busted CSS request can still return the previous compilation. Look
 // for the writer's actual selectors in the same local utility sheet before
 // considering delivery complete. Leave unrelated bundles alone.
+const studioStateSuffix =
+  /:(?:hover|focus-visible|active)$|\[aria-current=(?:"page"|page)\]$|:is\(\[aria-current=(?:"page"|page)\],\s*\.w--current\)$/;
 function sheetSelectors(sheet: CSSStyleSheet | null): Set<string> {
   const selectors = new Set<string>();
   function visit(rules: CSSRuleList) {
     for (const rule of rules) {
       if ("selectorText" in rule) {
-        selectors.add((rule as CSSStyleRule).selectorText);
+        const selector = (rule as CSSStyleRule).selectorText;
+        selectors.add(selector);
+        // Next emits both nested and flattened state variants.
+        selectors.add(selector.replace(studioStateSuffix, ""));
       }
       if ("cssRules" in rule) {
         visit((rule as CSSGroupingRule).cssRules);
@@ -510,22 +634,17 @@ function sheetSelectors(sheet: CSSStyleSheet | null): Set<string> {
   return selectors;
 }
 
-function watchSavedUtilities(
+function requiredUtilitySelectors(
   original: HTMLLinkElement,
-  copy: HTMLLinkElement,
-  updates: readonly SavedClasses[],
-  url: URL,
-  revision: string,
-  activate: () => void
+  updates: readonly SavedClasses[]
 ) {
+  const needed = new Set<string>();
   if (!updates.length) {
-    copy.addEventListener("load", activate, { once: true });
-    return;
+    return needed;
   }
   const previous = sheetSelectors(
     refreshedSheets.get(original)?.active?.sheet ?? original.sheet
   );
-  const needed = new Set<string>();
   for (const { before, after } of updates) {
     if (!before.some((name) => previous.has(`.${CSS.escape(name)}`))) {
       continue;
@@ -536,29 +655,7 @@ function watchSavedUtilities(
       }
     }
   }
-  if (!needed.size) {
-    copy.addEventListener("load", activate, { once: true });
-    return;
-  }
-  let attempt = 0;
-  copy.addEventListener("load", () => {
-    const delivered = sheetSelectors(copy.sheet);
-    attempt += 1;
-    if (attempt > 5 || [...needed].every((name) => delivered.has(name))) {
-      activate();
-      return;
-    }
-    window.setTimeout(
-      () => {
-        if (!copy.isConnected || copy.previousElementSibling !== original) {
-          return;
-        }
-        url.searchParams.set("__weblab_css", `${revision}-${attempt}`);
-        copy.href = url.href;
-      },
-      250 * 2 ** (attempt - 1)
-    );
-  });
+  return needed;
 }
 
 export function refreshSavedStyles(
@@ -566,79 +663,221 @@ export function refreshSavedStyles(
   revision: string,
   updates: readonly SavedClasses[] = []
 ): void {
-  for (const original of doc.querySelectorAll<HTMLLinkElement>(
-    `link[rel~="stylesheet"][href]:not([${refreshedCss}])`
-  )) {
-    const url = new URL(original.href, doc.baseURI);
+  let histories = sheetHistories.get(doc);
+  if (!histories) {
+    histories = new Map();
+    sheetHistories.set(doc, histories);
+  }
+  for (const original of doc.querySelectorAll<HTMLLinkElement>(localSheets)) {
+    const local = localSheetUrl(original);
     if (
-      (original.disabled && !refreshedSheets.get(original)?.active) ||
-      url.origin !== doc.location.origin ||
-      !url.pathname.startsWith("/_next/static/") ||
-      !url.pathname.endsWith(".css")
+      !local ||
+      (original.disabled && !refreshedSheets.get(original)?.active)
     ) {
       continue;
     }
+    let history = histories.get(local.pathname);
+    if (!history) {
+      history = new Map();
+      histories.set(local.pathname, history);
+    }
+    refreshSheet(original, local, revision, updates, history);
+  }
+}
 
-    let state = refreshedSheets.get(original);
-    if (!state) {
-      const parent = original.parentNode;
-      const observer = new MutationObserver(() => {
-        if (original.parentNode === parent) {
-          return;
-        }
-        const removed = refreshedSheets.get(original);
-        removed?.active?.remove();
-        removed?.pending?.remove();
-        observer.disconnect();
-        refreshedSheets.delete(original);
-      });
-      if (original.parentNode) {
-        observer.observe(original.parentNode, { childList: true });
-      }
-      state = { observer };
-      refreshedSheets.set(original, state);
-    }
-    const sheets = state;
-    if (
-      (sheets.pending ?? sheets.active)?.getAttribute(refreshedCss) === revision
-    ) {
-      continue;
-    }
-    sheets.pending?.remove();
-    const copy = doc.createElement("link");
-    copy.rel = "stylesheet";
-    copy.media = "not all";
-    copy.nonce = original.nonce;
-    copy.integrity = original.integrity;
-    if (original.crossOrigin !== null) {
-      copy.crossOrigin = original.crossOrigin;
-    }
-    copy.setAttribute(refreshedCss, revision);
-    url.searchParams.set("__weblab_css", revision);
-    copy.href = url.href;
-    sheets.pending = copy;
-    watchSavedUtilities(original, copy, updates, url, revision, () => {
-      if (sheets.pending !== copy) {
+function frameSheets(original: HTMLLinkElement): FrameSheets {
+  const existing = refreshedSheets.get(original);
+  if (existing) {
+    return existing;
+  }
+  const sheets: FrameSheets = { copies: new Set() };
+  const parent = original.parentNode;
+  if (parent) {
+    const observer = new MutationObserver(() => {
+      if (original.parentNode === parent) {
         return;
       }
-      copy.media = original.media;
-      original.disabled = true;
-      sheets.active?.remove();
-      sheets.active = copy;
-      sheets.pending = undefined;
+      for (const copy of sheets.copies) {
+        copy.remove();
+      }
+      sheets.copies.clear();
+      observer.disconnect();
+      refreshedSheets.delete(original);
     });
-    copy.addEventListener(
-      "error",
-      () => {
-        if (sheets.pending === copy) {
-          sheets.pending = undefined;
-          copy.remove();
-        }
-      },
-      { once: true }
-    );
-    original.after(copy);
+    observer.observe(parent, { childList: true });
   }
+  refreshedSheets.set(original, sheets);
+  return sheets;
+}
+
+function verifiedStyles(
+  copy: HTMLLinkElement,
+  baseline: SheetBaseline | undefined,
+  needed: Set<string>
+) {
+  if (
+    baseline &&
+    (baseline.authored === null ||
+      sheetContent(copy, baseline.includeUtilities) !== baseline.authored)
+  ) {
+    return false;
+  }
+  if (!needed.size) {
+    return true;
+  }
+  const delivered = sheetSelectors(copy.sheet);
+  return [...needed].every((name) => delivered.has(name));
+}
+
+function refreshSheet(
+  original: HTMLLinkElement,
+  url: URL,
+  revision: string,
+  updates: readonly SavedClasses[],
+  priorSheets: SheetHistory
+) {
+  const doc = original.ownerDocument;
+  const undoId = revision.startsWith("undo-") ? revision.slice(5) : null;
+  const baseline = undoId ? priorSheets.get(undoId) : undefined;
+  // A newly opened page has no prior compilation to verify. Leave delivery to HMR.
+  if (undoId && !baseline) {
+    return;
+  }
+  const sheets = frameSheets(original);
+  if (
+    (sheets.pending ?? sheets.active)?.getAttribute(refreshedCss) === revision
+  ) {
+    return;
+  }
+  if (sheets.pending) {
+    sheets.copies.delete(sheets.pending);
+    sheets.pending.remove();
+  }
+  const copy = doc.createElement("link");
+  copy.rel = "stylesheet";
+  copy.media = "not all";
+  copy.nonce = original.nonce;
+  copy.integrity = original.integrity;
+  if (original.crossOrigin !== null) {
+    copy.crossOrigin = original.crossOrigin;
+  }
+  copy.setAttribute(refreshedCss, revision);
+  url.searchParams.set("__weblab_css", revision);
+  copy.href = url.href;
+  sheets.pending = copy;
+  sheets.copies.add(copy);
+  if (!(undoId || priorSheets.has(revision))) {
+    const current = sheets.active ?? original;
+    const includeUtilities = !updates.length;
+    const start = startingSheets.get(doc);
+    const captured =
+      start?.revision === revision
+        ? start.content.get(url.pathname)
+        : undefined;
+    priorSheets.set(revision, {
+      link: current,
+      authored:
+        (includeUtilities ? captured?.all : captured?.authored) ??
+        sheetContent(current, includeUtilities),
+      includeUtilities,
+    });
+  }
+  const needed = requiredUtilitySelectors(original, updates);
+  function deactivate(link: HTMLLinkElement) {
+    if (link === original) {
+      original.disabled = true;
+    } else if (
+      Array.from(priorSheets.values()).some((prior) => prior.link === link)
+    ) {
+      link.media = "not all";
+    } else {
+      sheets.copies.delete(link);
+      link.remove();
+    }
+  }
+  function restoreBaseline() {
+    if (!baseline) {
+      return;
+    }
+    // The framework can replace or disable its original link during HMR.
+    // Return control to that link if our saved predecessor is unavailable.
+    const prior = baseline.link;
+    const fallback =
+      prior.parentNode &&
+      prior !== original &&
+      sheetContent(prior, baseline.includeUtilities) === baseline.authored
+        ? prior
+        : original;
+    if (sheets.active && sheets.active !== fallback) {
+      deactivate(sheets.active);
+    }
+    if (fallback === original) {
+      original.disabled = false;
+      sheets.active = undefined;
+    } else {
+      fallback.media = original.media;
+      sheets.active = fallback;
+    }
+  }
+  let attempts = 0;
+  let retryTimer: number | undefined;
+  function retry() {
+    if (sheets.pending !== copy || retryTimer !== undefined) {
+      return;
+    }
+    restoreBaseline();
+    attempts += 1;
+    if (attempts > 5) {
+      sheets.copies.delete(copy);
+      sheets.pending = undefined;
+      copy.remove();
+      console.warn(
+        "Studio could not verify the updated stylesheet.",
+        url.pathname
+      );
+      return;
+    }
+    retryTimer = window.setTimeout(
+      () => {
+        retryTimer = undefined;
+        if (sheets.pending !== copy || !copy.isConnected) {
+          return;
+        }
+        url.searchParams.set("__weblab_css", `${revision}-${attempts}`);
+        copy.href = url.href;
+      },
+      250 * 2 ** (attempts - 1)
+    );
+  }
+  copy.addEventListener("error", retry);
+  copy.addEventListener("load", () => {
+    if (sheets.pending !== copy) {
+      return;
+    }
+    if (!verifiedStyles(copy, baseline, needed)) {
+      retry();
+      return;
+    }
+    window.clearTimeout(retryTimer);
+    if (undoId) {
+      priorSheets.delete(undoId);
+    }
+    if (
+      baseline &&
+      baseline.link !== original &&
+      baseline.link !== sheets.active
+    ) {
+      deactivate(baseline.link);
+    }
+    if (sheets.active) {
+      deactivate(sheets.active);
+    }
+    copy.media = original.media;
+    original.disabled = true;
+    sheets.active = copy;
+    sheets.pending = undefined;
+  });
+  original.after(copy);
 }
 
 /** Apply only the writer's confirmed class delta to the very node that requested it.

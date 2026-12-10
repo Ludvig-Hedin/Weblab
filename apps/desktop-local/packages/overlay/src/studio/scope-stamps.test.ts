@@ -1,5 +1,5 @@
 import type { CreateJobRequest, ElementContext } from "@airship/protocol";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChangeSet } from "../change-set";
 import { ScopeStamps, splitByScope } from "./scope-stamps";
 import { unlayeredProperties } from "./utility-priority";
@@ -121,5 +121,44 @@ it("accounts for the enclosing selector of a nested unlayered rule", () => {
   } finally {
     banner.remove();
     css.remove();
+  }
+});
+
+it("reads declarations that CSSOM nests directly under a matching media rule", () => {
+  const css = document.createElement("style");
+  const title = document.createElement("h1");
+  title.className = "title";
+  document.body.append(title);
+  document.head.append(css);
+  const media = vi.spyOn(window, "matchMedia");
+  try {
+    const child = new CSSStyleSheet();
+    child.insertRule(".probe { color: red }");
+    const { style } = child.cssRules[0] as CSSStyleRule;
+    const { sheet } = css;
+    if (!sheet) {
+      throw new Error("Missing fixture stylesheet");
+    }
+    sheet.insertRule(".title {}");
+    const [parent] = Array.from(sheet.cssRules);
+    Object.defineProperty(parent, "cssRules", {
+      value: [
+        {
+          constructor: { name: "CSSMediaRule" },
+          conditionText: "(min-width: 700px)",
+          cssRules: [{ constructor: { name: "CSSNestedDeclarations" }, style }],
+        },
+      ],
+    });
+    for (const matches of [true, false]) {
+      media.mockReturnValue({ matches } as MediaQueryList);
+      expect(unlayeredProperties(title, ["color"])).toEqual(
+        matches ? ["color"] : []
+      );
+    }
+  } finally {
+    media.mockRestore();
+    css.remove();
+    title.remove();
   }
 });

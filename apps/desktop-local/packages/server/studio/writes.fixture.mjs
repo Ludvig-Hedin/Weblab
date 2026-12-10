@@ -135,7 +135,9 @@ test("Studio emits independent utility and declaration targets for each state an
         });
         assert.ok(
           oneOff.after.includes(
-            width || variant ? `card flex ${name}` : "card flex grid!"
+            width || variant
+              ? `card flex ${name}`
+              : "card flex supports-[display]:grid"
           )
         );
         const classPlan = planClass(
@@ -449,3 +451,44 @@ test(
     assert.ok(read(file).includes('className="card flex"'));
   })
 );
+
+test("a combined width utility keeps its ratio and yields to md:w-full", async () => {
+  const classes = ["w-17", "md:w-full"];
+  const { after } = planUtility(
+    markup.replace("card flex", classes.join(" ")),
+    {
+      classes,
+      line: 1,
+      property: "width",
+      tagName: "main",
+      to: "42px",
+    },
+    new Map([["w-17", [{ property: "width" }, { property: "aspect-ratio" }]]])
+  );
+  const compiler = await compile(
+    "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @utility w-17 { width:68px; aspect-ratio:2; } @tailwind utilities;"
+  );
+  const css = postcss.parse(compiler.build(after.split('"')[1].split(" ")));
+  for (const [width, expected] of [
+    [390, "42px"],
+    [1024, "100%"],
+  ]) {
+    const declarations = new Map();
+    css.walkDecls((decl) => {
+      for (let rule = decl.parent; rule; rule = rule.parent) {
+        if (
+          rule.type === "atrule" &&
+          rule.name === "media" &&
+          !matchesWidth(rule.params, width)
+        ) {
+          return;
+        }
+      }
+      if (!declarations.get(decl.prop)?.important || decl.important) {
+        declarations.set(decl.prop, decl);
+      }
+    });
+    assert.equal(declarations.get("width")?.value, expected, String(width));
+    assert.equal(declarations.get("aspect-ratio")?.value, "2");
+  }
+});

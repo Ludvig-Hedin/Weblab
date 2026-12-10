@@ -558,7 +558,7 @@ test(
     );
     assert.deepEqual(result.studioClassUpdates, [
       {
-        after: ["h-4", "[height:29px]!"],
+        after: ["h-4", "supports-[height]:[height:29px]"],
         before: ["h-4"],
         id,
         imageSrc: "/wordmark.svg",
@@ -646,7 +646,7 @@ test(
     assert.equal(
       read(page).replaceAll(/ +/g, " "),
       markup(
-        "flex flex-col items-center gap-10 md:gap-8 w-[62.92px] h-4 md:h-6 min-w-2 [flex-direction:row-reverse]! [align-items:flex-end]! [gap:13px]! [width:43px]! [height:29px]!"
+        "flex flex-col items-center gap-10 md:gap-8 w-[62.92px] h-4 md:h-6 min-w-2 supports-[flex-direction]:[flex-direction:row-reverse] supports-[align-items]:[align-items:flex-end] supports-[gap]:[gap:13px] supports-[width]:[width:43px] supports-[height]:[height:29px]"
       )
     );
   })
@@ -759,3 +759,32 @@ test("a width edit preserves a multi-property utility, even without compiled evi
     assert.ok(result.after.includes("[width:42px]"));
   }
 });
+
+test(
+  "fallback refuses a route's dynamic heading beside an imported static lookalike",
+  fixture(({ root, write }) => {
+    const shared = "app/shared.tsx";
+    write(
+      page,
+      'import Shared from "./shared"; export default ({classes}) => <><div className="banner"><h1 className={classes}>Here</h1></div><Shared /></>'
+    );
+    write(
+      shared,
+      'export default () => <div className="banner"><h1 className="title">Here</h1></div>'
+    );
+    assert.equal(
+      locateStudioElement(
+        root,
+        [page, shared],
+        {
+          selector: "div.banner > h1.title",
+          classes: ["title"],
+          tagName: "h1",
+          textPreview: "Here",
+        },
+        (file) => file === page || file === shared
+      ),
+      null
+    );
+  })
+);

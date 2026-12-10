@@ -4,6 +4,8 @@ The acceptance runs used disposable, remote-free local clones of Prosper (`076fa
 
 ## Follow-up verification
 
+- Second re-review on the disposable Prosper clone. All five regressions failed on the prior implementation. The focused overlay and server checks passed (45 Vitest tests and 33 Bun fixtures), as did the overlay typecheck, touched-file lint and CLI build. The full matrix restored all 11 supported edits and refused CMS text as expected. All independent four-width measurements passed, but the footer hover canvas missed nine seconds. After fixing flattened hover selectors, that canvas passed in 188 ms and the independent tab measured opacity 1 instead of 0.62 at 1440 px. The separate inspector conflict, pending Undo/Redo and byte-exact saved Undo passed. The full matrix and inspector ran during implementation. Final cleanup and the already-applied image case received focused verification.
+
 All 11 supported Prosper edits saved correctly, passed at four widths and restored the original source on Undo. Ten passed in the full canvas run. The container missed its canvas deadline and passed alone in 3,206 ms. CMS text was refused as expected. The separate inspector conflict check warned and restored the original CSS, and all five focused regressions passed.
 
 The original failing footer run measured 62.9 × 16 px while the saved site rendered 43 × 29 px. The editor used the served page to identify an image after recompilation. The writer now includes the literal JSX asset URL in the class receipt. The canvas uses it only for a unique image with all the expected original classes, then reconciles against the served page. The nine-second canvas deadline is unchanged.
