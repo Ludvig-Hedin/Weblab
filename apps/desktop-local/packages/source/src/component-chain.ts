@@ -69,6 +69,13 @@ const STACK_LINE = /^\s*at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?\s*$/;
 const LIBRARY_FUNCTION =
   /^(?:exports\.)?(?:jsx|jsxs|jsxDEV|jsxDEV\$1|createElement|fakeJSXCallSite|react[-_]stack[-_]bottom[-_]frame|Object\.react_stack_bottom_frame|Function\.all)$/;
 const LIBRARY_URL = /node_modules|<anonymous>|react-server-dom|\/next\/dist\//;
+// Turbopack's loader calls every client module from the very same line.
+const NEXT_RUNTIME_CHUNK =
+  /\/_next\/static\/chunks\/turbopack[-_][^/]*\.js(?:[?#]|$)/;
+export function isNextRuntimeChunk(url: string): boolean {
+  return NEXT_RUNTIME_CHUNK.test(url);
+}
+
 /** React's placeholder for a server prop it refused to serialize. */
 const OMITTED = "This object has been omitted by React";
 
@@ -136,7 +143,11 @@ export function callSiteFrames(stack: string): string[] {
       continue;
     }
     const [, fn, url, row, col] = match;
-    if ((fn && LIBRARY_FUNCTION.test(fn)) || LIBRARY_URL.test(url ?? "")) {
+    if (
+      (fn && LIBRARY_FUNCTION.test(fn)) ||
+      LIBRARY_URL.test(url ?? "") ||
+      isNextRuntimeChunk(url ?? "")
+    ) {
       continue;
     }
     out.push(`${url}:${row}:${col}`);
