@@ -81,6 +81,14 @@ export function utilityFor(property, value) {
 // They are safe to replace at the same variant when a large compiled sheet
 // cannot be sent with the selection. The caller still protects authored names.
 const standardUtilities = new Map([
+  [
+    "width",
+    /^w-(?:px|auto|full|min|max|fit|screen|\d+(?:\.\d+)?(?:\/\d+)?|\[[^\]]+\])$/,
+  ],
+  [
+    "height",
+    /^h-(?:px|auto|full|min|max|fit|screen|\d+(?:\.\d+)?(?:\/\d+)?|\[[^\]]+\])$/,
+  ],
   ["flex-direction", /^flex-(?:row|col)(?:-reverse)?$/],
   ["align-items", /^items-(?:start|end|center|baseline|stretch)$/],
   [

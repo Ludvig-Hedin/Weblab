@@ -586,7 +586,17 @@ test(
 test(
   "a one-off replaces same-breakpoint standard layout utilities with no compiled sheet",
   fixture(async ({ saveEdits, read, write }) => {
-    const classes = ["flex", "flex-col", "items-center", "gap-10", "md:gap-8"];
+    const classes = [
+      "flex",
+      "flex-col",
+      "items-center",
+      "gap-10",
+      "md:gap-8",
+      "w-[62.92px]",
+      "h-4",
+      "md:h-6",
+      "min-w-2",
+    ];
     write(page, markup(classes.join(" ")));
     await saveEdits(classes, [
       {
@@ -594,6 +604,8 @@ test(
           change("flex-direction", "row-reverse"),
           change("align-items", "flex-end"),
           change("gap", "13px"),
+          change("width", "43px"),
+          change("height", "29px"),
         ],
         studioMode: "only-this-one",
       },
@@ -601,7 +613,7 @@ test(
     assert.equal(
       read(page).replaceAll(/ +/g, " "),
       markup(
-        "flex md:gap-8 [flex-direction:row-reverse] [align-items:flex-end] [gap:13px]"
+        "flex md:gap-8 md:h-6 min-w-2 [flex-direction:row-reverse] [align-items:flex-end] [gap:13px] [width:43px] [height:29px]"
       )
     );
   })
