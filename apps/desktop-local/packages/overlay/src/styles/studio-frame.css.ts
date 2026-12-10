@@ -392,4 +392,28 @@ ${S} .${P}-cmp-tag { font-size: 12px; line-height: 16px; }
 ${S} .${P}-pop { background: var(--ap-studio-raised); border-radius: 12px; }
 ${S} .${P}-pop-bar { background: var(--ap-studio-raised); }
 ${S} .${P}-pop-scrim { background: var(--ap-studio-scrim); }
+
+/* Calmer frame (owner, 2026-12-10: "cleaner ... a bit cluttered"). */
+/* The tool bar keeps the canvas tools only. Edit/View is the top bar's
+   Preview, and the palette and shortcuts are the rail's Search and Help, so
+   Studio shows each of them once. */
+${S} .${P}-bar > .${P}-seg-group,
+${S} .${P}-bar > .${P}-bar-sep:has(+ .${P}-seg-group),
+${S} .${P}-bar > .${P}-bar-help,
+${S} .${P}-bar > .${P}-iconbtn { display: none !important; }
+/* A panel that is not built yet stays out of the rail until it is. */
+${S} .${P}-sf-rail-btn.${P}-sf-later { display: none; }
+/* Inside a component: the bar floats over the middle of the canvas, clear
+   of the top bar, in the panels' neutral border; only the open component's
+   name keeps the component colour. */
+${S} .${P}-cmp-bar {
+  top: 64px;
+  left: calc(50% + (var(--${P}-inset-l, 56px) - var(--${P}-inset-r, 320px)) / 2);
+  max-width: min(640px, calc(100vw - var(--${P}-inset-l, 56px) - var(--${P}-inset-r, 320px) - 32px));
+  height: 36px; padding: 0 6px 0 4px; border-radius: 10px;
+  border: 1px solid var(--ap-border-default); background: var(--ap-studio-raised);
+  box-shadow: var(--ap-studio-toolbar-shadow, var(--ap-shadow-floating));
+}
+${S} .${P}-cmp-crumb { height: 28px; padding: 0 8px; border-radius: 8px; }
+${S} .${P}-cmp-note { color: var(--ap-text-tertiary); }
 `;

@@ -83,6 +83,8 @@ export type HostAction =
 
 export interface HostBarState {
   items: Partial<Record<HostAction, HostBarItem>>;
+  /** The open site's name; the bar's title. Empty outside a site. */
+  site?: string;
   status: string;
 }
 
@@ -312,6 +314,8 @@ export class StudioFrame {
   private readonly undoBtn: HTMLButtonElement;
   private readonly redoBtn: HTMLButtonElement;
   private readonly saveState: HTMLElement;
+  /** The site's name once the Mac app says it; the product name until then. */
+  private readonly title: HTMLElement;
   private readonly hostStatus: HTMLElement;
   private readonly sitesBtn: HTMLElement;
   private readonly publishBtn: HTMLElement;
@@ -366,6 +370,7 @@ export class StudioFrame {
       "history.redo"
     );
     this.saveState = el("span", { class: cls("sf-save") });
+    this.title = el("span", { class: cls("sf-title"), text: "Weblab Studio" });
     this.hostStatus = el("span", { class: cls("sf-status"), hidden: "" });
     this.sitesBtn = el(
       "button",
@@ -425,7 +430,7 @@ export class StudioFrame {
         el("div", { class: cls("sf-top-l") }, [
           this.sitesBtn,
           el("span", { class: cls("sf-brand") }, [icon("logo", "md")]),
-          el("span", { class: cls("sf-title"), text: "Weblab Studio" }),
+          this.title,
           this.saveState,
           this.hostStatus,
         ]),
@@ -576,6 +581,7 @@ export class StudioFrame {
 
   private paintHostBar(state: HostBarState): void {
     this.hostItems = state.items;
+    this.title.textContent = state.site?.trim() || "Weblab Studio";
     this.sitesBtn.hidden = !state.items.sites;
     const { publish } = state.items;
     this.publishBtn.hidden = !publish;
@@ -1656,8 +1662,12 @@ export class StudioFrame {
   /** Editor chrome the toolbar must leave readable: frame names and the
    * cascade line above Side by side. */
   private chromeRects(): Box[] {
+    // Frame names, the tool bar along the bottom and the component bar on top:
+    // the selection toolbar used to land on the tool bar for tall selections.
     const boxes = Array.from(
-      document.querySelectorAll<HTMLElement>(".__airship-fc-label")
+      document.querySelectorAll<HTMLElement>(
+        `.__airship-fc-label, .${cls("bar")}, .${cls("cmp-bar")}`
+      )
     ).map((n) => n.getBoundingClientRect());
     if (this.side) {
       boxes.push(this.flowLine.getBoundingClientRect());

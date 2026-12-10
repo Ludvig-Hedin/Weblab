@@ -49,7 +49,12 @@ if (api.studio && api.hostBar) {
           .trim(),
       };
     }
-    return { items, status: $("#status")?.textContent.trim() || "" };
+    return {
+      items,
+      // The open site's name, so Studio's bar can title itself with it.
+      site: currentSite?.name || "",
+      status: $("#status")?.textContent.trim() || "",
+    };
   };
   let last = "";
   const push = () => {
