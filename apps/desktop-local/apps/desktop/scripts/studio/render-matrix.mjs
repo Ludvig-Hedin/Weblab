@@ -288,6 +288,28 @@ export async function renderMatrix(root, profile, studio) {
             );
           }
         }
+        async function readyForMeasurement() {
+          await page.bringToFront();
+          if (component === "sections/hero-prompt") {
+            // The real component fits its heading using a measured font after hydration.
+            await page
+              .locator("#hero-prompt[data-ready]")
+              .waitFor({ state: "attached" });
+          }
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        }
+        async function measureAt(width) {
+          await page.setViewportSize({ width, height: 950 });
+          await page.waitForFunction((wanted) => innerWidth === wanted, width);
+          // Let the site's resize handlers and ResizeObservers run before reading.
+          await page.evaluate(
+            () =>
+              new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve))
+              )
+          );
+        }
+        await readyForMeasurement();
         const expected = [];
         const priority = await target.evaluate(
           unlayeredProperties,
@@ -296,8 +318,7 @@ export async function renderMatrix(root, profile, studio) {
         // Read unchanged small widths before temporarily applying the proposed
         // declarations. A site's exit transitions must not leak into its baseline.
         for (const [index, width] of [...widths.entries()].reverse()) {
-          await page.setViewportSize({ width, height: 950 });
-          await page.waitForFunction((w) => innerWidth === w, width);
+          await measureAt(width);
           await state(path, interaction === "hover");
           expected[index] = await target.evaluate(snapshot, {
             fields,
@@ -382,9 +403,10 @@ export async function renderMatrix(root, profile, studio) {
         }
         async function verify() {
           await page.reload({ waitUntil: "domcontentloaded" });
+          await readyForMeasurement();
           const failures = [];
           for (const [i, width] of widths.entries()) {
-            await page.setViewportSize({ width, height: 950 });
+            await measureAt(width);
             await state(path, interaction === "hover");
             await target.waitFor({ state: "attached", timeout: 20000 });
             const actual = await target.evaluate(snapshot, {
