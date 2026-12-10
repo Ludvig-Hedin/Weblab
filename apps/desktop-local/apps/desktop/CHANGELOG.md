@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Match saved classes against local server HTML when the canvas has the same unique element. Resolve an unmapped conditional control from its CSS Module parent. Use the image URL and its position to distinguish the footer wordmark from elements sharing its layout classes. The [real-site verification report](scripts/studio/edit-matrix-results.md) records timing, conflict-warning coverage and content limits.
+
 - Select a section on a component-driven page with one click and its heading with one double-click. The shared-component notice remains visible.
 - Save styles with the project’s named breakpoints and colour variables. Check changed classes against the locally served page after Save and Undo, and show override warnings when there is a competing declaration.
 - Keep inline custom properties and unrelated conditional attributes intact when editing an element’s static class list.

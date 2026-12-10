@@ -74,6 +74,10 @@ The first command exercises Studio’s local edit and Undo protocol against the 
 
 The second command drives selection, the inspector, pending Undo and Redo, Save and saved Undo through the editor controls. It uses the installed Google Chrome in headless mode and the packaged Electron runtime with an isolated home folder. The sites and editor use loopback ports. Both scripts block external browser requests, video and audio. They print their results to standard output and exit nonzero on failures. A data-driven text binding keeps its source expression and produces an explicit refusal.
 
+On Prosper, append `--class-conflict` to the second command to check a genuine override. The hero’s own colour utility takes priority over its shared text class. The test checks the unchanged rendered colour, the saved class rule, the warning and exact Undo.
+
+The [real-site results](scripts/studio/edit-matrix-results.md) include the per-edit checks, timing failures and supported content limits.
+
 ### Style and class writes
 
 Studio can save several style changes together across elements, breakpoints and states. The default target is the attached CSS class or combo. **Only this

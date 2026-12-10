@@ -1,0 +1,206 @@
+# Studio editing verification, 10 December 2026
+
+The acceptance runs used disposable, remote-free local clones of Prosper (`076fa4f0`), Agera (`101139a`) and Cardinal (`f014193`). Website content came from the local checkout. The tests blocked external requests, video and audio. No environment file or production database was used.
+
+## Coverage
+
+The matrix drives the packaged Studio edit and Undo protocol. For each supported edit it checks the saved file, the size and scope of the diff, the absence of a false override warning and the original source bytes after Undo. It measures the desktop Studio frame without a manual reload, then checks the independently served site at 1440, 991, 767 and 390 px. Multiple properties in one row are checked individually. The separate controls test clicks a section and double-clicks its content, then operates the actual inspector, Undo, Redo, Save and saved Undo.
+
+The packaged Electron binary ran its local backend in an isolated profile. The editor and independent site were opened in the installed headless Chrome. The packaged app is a local development build. The native macOS window, installation and publishing are outside this matrix.
+
+The matrix distributes property groups across representative elements. It does not exercise every property on every element, every project page, or every control in the colour picker.
+
+## Results
+
+Each row contains the latest result for that case. The desktop canvas deadline was nine seconds after the save receipt. The final confirmation used targeted reruns after the three full-site runs. Agera’s font-dependent heading and Cardinal’s footer needed those reruns. The inspector tests below operate the user controls directly. Some local runs overlapped and some cold homepage requests on Prosper took over 25 seconds.
+
+| Site | Element | Changes | Source and Undo | Site at four widths | Studio canvas |
+|---|---|---|---|---|---|
+| agera | heading | color, font-size, font-weight, line-height, letter-spacing, text-align at desktop | PASS | Pass | PASS (2075 ms) |
+| agera | paragraph | padding-top, margin-bottom at tablet | PASS | Pass | PASS (4937 ms) |
+| agera | container | display, gap, flex-direction, align-items, justify-content at base | PASS | Pass | PASS (3579 ms) |
+| agera | section | background-color at desktop | PASS | Pass | PASS (2178 ms) |
+| agera | image | width, height, border-radius, border-top-width, border-top-style, border-top-color, box-shadow at base | PASS | Pass | PASS (1904 ms) |
+| agera | button | opacity on hover at desktop | PASS | Pass | PASS (68 ms) |
+| agera | navigation | display at tablet | PASS | Pass | PASS (1415 ms) |
+| agera | literal text | text | PASS | Pass | PASS (16 ms) |
+| agera | image swap | src | PASS | Pass | PASS (1483 ms) |
+| agera | same class | opacity at desktop | PASS | Pass | PASS (1519 ms) |
+| cardinal | heading | color, font-size, font-weight, line-height, letter-spacing, text-align at desktop | PASS | Pass | PASS (4765 ms) |
+| cardinal | paragraph | padding-top, margin-bottom at tablet | PASS | Pass | PASS (2029 ms) |
+| cardinal | container | display, gap, flex-direction, align-items, justify-content at base | PASS | Pass | PASS (3221 ms) |
+| cardinal | section | background-color at desktop | PASS | Pass | PASS (3164 ms) |
+| cardinal | image | width, height, border-radius, border-top-width, border-top-style, border-top-color, box-shadow at base | PASS | Pass | PASS (3518 ms) |
+| cardinal | navigation | opacity on hover at desktop | PASS | Pass | PASS (240 ms) |
+| cardinal | shared footer | display at tablet | PASS | Pass | PASS (5514 ms) |
+| cardinal | literal text | text | PASS | Pass | PASS (2617 ms) |
+| cardinal | image swap | src | PASS | Pass | PASS (3796 ms) |
+| cardinal | same class | color at desktop | PASS | Pass | PASS (2925 ms) |
+| prosper | heading | color, font-size, font-weight, line-height, letter-spacing, text-align at desktop | PASS | Pass | PASS (5199 ms) |
+| prosper | paragraph | padding-top, margin-bottom at tablet | PASS | Pass | PASS (5995 ms) |
+| prosper | container | display, gap, flex-direction, align-items, justify-content at base | PASS | Pass | PASS (7753 ms) |
+| prosper | section | background-color at desktop | PASS | Pass | PASS (5294 ms) |
+| prosper | image | width, height, border-radius, border-top-width, border-top-style, border-top-color, box-shadow at base | PASS | Pass | Failed to update within 9 s |
+| prosper | shared footer | opacity on hover at desktop | PASS | Pass | PASS (219 ms) |
+| prosper | shared footer | display at tablet | PASS | Pass | PASS (3666 ms) |
+| prosper | social link | opacity at desktop | PASS | Pass | PASS (6440 ms) |
+| prosper | CMS text | text | Unsupported CMS binding (explicit refusal) | Not run | Not run |
+| prosper | image swap | src | PASS | Pass | PASS (6643 ms) |
+| prosper | same class | color at desktop | PASS | The heading retained its existing colour at 1440 px | The heading’s own colour utility wins |
+| prosper | project colour | color at desktop | PASS | Pass | PASS (6245 ms) |
+
+“Base” is the Phone setting on these mobile-first projects. A successful property test verifies the specified value and unchanged values below its breakpoint. A shared-class case verifies the chosen class rule and preserves unrelated authored declarations.
+
+### Editor controls and open cases
+
+The controls test exercises an actual section click, one double-click, the scope control, a CSS property edit, pending Undo and Redo, Save and saved Undo. The matrix above uses the Studio protocol for its edits. These tests cover different paths.
+
+| Site | Interaction in the packaged editor | Result |
+|---|---|---|
+| Prosper | Homepage → LandingHeroSection (used on 33 pages) → h1 → Desktop colour | Pass. Correct element, one-file save, canvas, four widths, pending Undo and Redo, exact saved Undo, no false override. |
+| Prosper | Homepage → hero heading → All with this class → Desktop colour | Failed on `1602c09b5`. The real CSS rule changed, the heading’s utility won and saved Undo restored the source. The expected override warning did not appear. |
+| Agera | Homepage → header → Get started button → Desktop opacity | Pass. Correct element, one-file save, canvas, four widths, pending Undo and Redo, exact saved Undo, no false override. |
+| Cardinal | Homepage → ScrollHero → animated h1 → Desktop opacity | Pass. Correct element, one-file save, canvas, four widths, pending Undo and Redo, exact saved Undo, no false override. |
+
+The three inspector runs above were recorded on revision `e9386218c`. Subsequent changes were tested with the focused cases below.
+
+The original Prosper report now passes through the inspector. On Desktop, click the hero section, double-click the heading, choose **Only this one**, set its colour and save. The canvas showed the new colour without a reload, the three narrower widths preserved the old value, and Undo restored the exact source. A separate test selects the existing colour variable `--ochre` and checks the written desktop utility at four widths.
+
+Prosper’s hero text comes from a content expression. Studio reports “This text is mixed with other content or comes from code. Change it in Code.” The literal text and image swap cases on Agera and Cardinal succeeded in the protocol runs.
+
+On Prosper the shared hero text rule can lose to a one-off text utility on the heading. The protocol case requested #345678. The source change was confined to its desktop media rule, and the directly served heading stayed rgb(38, 38, 38). In a separate inspector run, choose **All with this class**, apply `#c2410c` at Desktop and save. The current warning result is recorded below.
+
+On Prosper, the hero container passed the final targeted check in 7.8 seconds after missing the nine-second deadline in an earlier run. The footer wordmark and the header mask share layout classes. Before the final image fix, the independently served image had the new 43 × 29 px size while the canvas still showed 62.9 × 16 px.
+
+The regression command for the missing warning is `bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4782 --class-conflict`. It reports “Missing warning for a confirmed competing utility”. The loaded stylesheet contained the saved RGB value of 194, 65, 12 while the live heading retained RGB 38, 38, 38.
+
+An instrumented run of the same packaged editor located the heading and started the live check. During its nine-second window the checker never recognized the new declaration. A later CSSOM read in the same frame found the rule inside the components layer and the desktop media query. This narrows the remaining issue to delivery timing or rule recognition. The check did not establish which.
+
+The final footer-image run on `47a0e3bcc` still missed the nine-second deadline. Its source, independently rendered size and border values at all four widths, and exact Undo passed. At the deadline the Studio frame still measured 62.9 × 16 px. The subsequent diagnostic saw the new class in server HTML and the editor reported “in-sync”. That status alone cannot confirm timely visual feedback.
+
+Two interrupted trials left an isolated fixture edit. The known test-only diff was compared with the original bytes and recovered. The harness now verifies the selected radio scope, validates all returned files during Undo, and attempts recovery from a disconnected Studio process.
+
+## Reproduce
+
+From `apps/desktop-local/apps/desktop`, run the following against a disposable local clone with the matching name, branch `weblab-test`, no remote and clean source. Each site must have its own clone and dependencies. Run one site at a time for latency checks.
+
+```sh
+bun scripts/studio/edit-matrix.mjs --studio /absolute/path/to/prosper-weblab-test
+bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4782
+bun scripts/studio/edit-canvas.mjs /absolute/path/to/prosper-weblab-test 4782 --class-conflict
+bun scripts/studio/edit-matrix.mjs --studio --case=image --case=container /absolute/path/to/prosper-weblab-test
+```
+
+Substitute Agera or Cardinal to run the same checks on that site. Add `--case=heading`, or repeat that flag with another row name, to narrow the matrix. `--render` runs the writer and real site. Run without a flag for source and Undo only. A reduced source-only run cannot resolve CSS Module runtime classes.
+
+## Focused verification
+
+| Working directory under `apps/desktop-local` | Command | Result |
+|---|---|---|
+| `packages/overlay` | `bun x vitest run src/studio/{scope-stamps,canvas-sync}.test.ts src/components/components.test.ts src/inspector/text-edit.test.ts src/studio-context.test.ts --testTimeout=60000 --maxWorkers=1` | 79 passed before the final canvas optimization |
+| `packages/overlay` | `bun x vitest run src/studio/canvas-sync.test.ts --testTimeout=60000 --maxWorkers=1` and `bun run typecheck` | 16 canvas tests passed at that revision. The later combined run of the canvas and save-event suites passed all 27 tests. |
+| `packages/server` | `bun test ./studio/style.fixture.mjs --timeout=120000` | 19 passed, including image sizing, verified CSS Module parents, and duplicate-target refusal. |
+| `packages/server` | `bun test ./studio/{context,review,writes}.fixture.mjs` (individual runs) | 3, 3 and 9 passed respectively |
+| `packages/server` | Style and checkpoint fixtures | 19 passed together before the sizing change |
+| `packages/source` | Resolution tests for client sources and Next sourcemaps | 21 passed. The module-loader exclusion passed 13 focused tests. |
+| `packages/server` | `bun x vitest run src/proxy.test.ts` | 33 passed, including idempotent local frame retry and POST handling. |
+| `packages/overlay` | `bun x vitest run src/studio/{canvas-sync,saved-class-color}.test.ts --testTimeout=60000 --maxWorkers=1` and `bun run typecheck` | 22 passed, including identification of images that share classes. Typecheck passed. |
+| Workspace | `bun run turbo run build --filter=@airshiplabs/cli --concurrency=1` | Passed |
+| `packages/server`, then `apps/desktop` | `bun studio/build.mjs`, `WEBLAB_SKIP_CLI_BUILD=1 bun scripts/stage.mjs`, `bun scripts/build-mac.cjs --studio --dir` | Packaged macOS arm64 app. The staged editor overlay and save engine matched the packaged copies byte for byte. |
+
+## Local changes
+
+Paths below are relative to `apps/desktop-local/`. Each commit is in the editing worktree on branch `fix/2026-12-10-studio-editing-polish`.
+
+- `e3d272646` studio: preserve project colour and breakpoint names in style saves
+  `packages/overlay/src/inspector/controls/color-picker.ts`, `packages/overlay/src/inspector/controls/token-field.ts`, `packages/overlay/src/tokens/match.test.ts`, `packages/overlay/src/tokens/match.ts`, `packages/server/studio/classes.mjs`, `packages/server/studio/context.fixture.mjs`, `packages/server/studio/editor.mjs`, `packages/server/studio/files.mjs`, `packages/server/studio/review.fixture.mjs`, `packages/server/studio/scoped.mjs`, `packages/server/studio/style.fixture.mjs`
+
+- `f1e9d15b0` studio: select the section and reconcile saved classes in the canvas
+  `packages/overlay/src/app.ts`, `packages/overlay/src/components/components.test.ts`, `packages/overlay/src/components/layer.ts`, `packages/overlay/src/components/targeting.ts`, `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`
+
+- `c41c9cf39` studio: preserve inline variables and verified non-style spreads
+  `packages/server/studio/planner.mjs`, `packages/server/studio/style.fixture.mjs`
+
+- `060c3f8a5` studio: reuse verified style metadata across selections and edits
+  `packages/server/studio/classes.mjs`, `packages/server/studio/scoped.mjs`, `packages/server/studio/style.fixture.mjs`
+
+- `9a7a6f063` studio: reconcile saved classes and preserve styles on CSS Module sites
+  `packages/core/src/runner.ts`, `packages/overlay/src/app.ts`, `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`, `packages/overlay/src/studio/scope-stamps.test.ts`, `packages/overlay/src/studio/scope-stamps.ts`, `packages/overlay/src/studio/utility-priority.ts`, `packages/protocol/src/index.ts`, `packages/server/src/index.ts`, `packages/server/studio/editor.mjs`, `packages/server/studio/planner.mjs`, `packages/server/studio/scoped.mjs`, `packages/server/studio/style.fixture.mjs`
+
+- `e7b6d08ff` studio: allow large media projects to finish their initial checkpoint
+  `packages/server/studio/checkpoints.mjs`
+
+- `1cd5bb195` studio: resolve client selections through the Next development source map
+  `packages/source/src/components.test.ts`, `packages/source/src/components.ts`, `packages/source/src/server.ts`
+
+- `985c7e853` studio: simplify verified style writes and check their save receipts
+  `packages/overlay/src/studio/scope-stamps.test.ts`, `packages/server/studio/editor.mjs`, `packages/server/studio/planner.mjs`, `packages/server/studio/style.fixture.mjs`
+
+- `2db4799e8` studio: refresh the frame stylesheet and target authored animated headings
+  `packages/overlay/src/app.ts`, `packages/overlay/src/hook.ts`, `packages/overlay/src/inspector/text-edit.test.ts`, `packages/overlay/src/inspector/text-edit.ts`, `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`
+
+- `5d15ab654` studio: preserve framework stylesheet links and replace conflicting layout utilities
+  `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`, `packages/server/studio/style.fixture.mjs`, `packages/server/studio/utility.mjs`
+
+- `42ac5b40a` studio: add a repeatable local editing matrix for three real sites
+  `apps/desktop/CHANGELOG.md`, `apps/desktop/README.md`, `apps/desktop/scripts/studio/edit-canvas.mjs`, `apps/desktop/scripts/studio/edit-matrix.mjs`, `apps/desktop/scripts/studio/matrix-studio.mjs`, `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `ed7a5a57d` studio: replace conflicting image size utilities at the edited breakpoint
+  `packages/server/studio/style.fixture.mjs`, `packages/server/studio/utility.mjs`
+
+- `1bacfccf6` studio: skip redundant router renders after a saved class reaches the frame
+  `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`
+
+- `a20e1751f` studio: verify responsive edits in the active frame before independent renders
+  `apps/desktop/README.md`, `apps/desktop/scripts/studio/edit-canvas.mjs`, `apps/desktop/scripts/studio/edit-matrix.mjs`, `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `9a3723a1d` studio: reconcile direct saves received from another editor connection
+  `packages/overlay/src/app.ts`, `packages/overlay/src/awaiting.test.ts`
+
+- `aa0559828` studio: skip the Next module loader when locating clicked elements
+  `packages/source/src/browser.ts`, `packages/source/src/component-chain.test.ts`, `packages/source/src/component-chain.ts`
+
+- `0e4cb79d3` studio: verify the selected component and saved bytes directly in the matrix
+  `apps/desktop/scripts/studio/edit-canvas.mjs`, `apps/desktop/scripts/studio/edit-matrix.mjs`, `apps/desktop/scripts/studio/matrix-studio.mjs`, `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `e1d6058be` studio: reconnect a canvas document read after a local server connection reset
+  `packages/server/src/proxy.test.ts`, `packages/server/src/proxy.ts`
+
+- `669e5a5a2` studio: resolve unmapped JSX through a unique authored parent and child
+  `packages/server/src/studio.ts`, `packages/server/studio/editor.mjs`, `packages/server/studio/source.mjs`, `packages/server/studio/style.fixture.mjs`, `packages/source/src/server.ts`
+
+- `08626da1e` studio: verify the chosen edit scope and recover interrupted matrix runs
+  `apps/desktop/scripts/studio/edit-canvas.mjs`, `apps/desktop/scripts/studio/edit-matrix.mjs`, `apps/desktop/scripts/studio/matrix-studio.mjs`, `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `39da5bb5b` studio: reconcile a saved class against the matching server-rendered element
+  `packages/overlay/src/app.ts`, `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`
+
+- `e9386218c` studio: locate conditional controls inside a verified CSS Module parent
+  `packages/server/studio/source.mjs`, `packages/server/studio/style.fixture.mjs`
+
+- `0c707789d` studio: verify shared-class edits inside nested media rules
+  `apps/desktop/scripts/studio/edit-matrix.mjs`
+
+- `aae20366d` studio: measure responsive headings after their fonts and layout settle
+  `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `e937b992a` studio: exercise a genuinely overridden class through the inspector
+  `apps/desktop/scripts/studio/edit-canvas.mjs`
+
+- `a9181096d` studio: verify the saved site in a fresh tab after each canvas check
+  `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `c50baf71a` studio: reconcile Undo using the class change observed in the other window
+  `packages/overlay/src/app.ts`, `packages/overlay/src/awaiting.test.ts`
+
+- `48450b67c` studio: confirm an overridden class colour against the active saved rule
+  `packages/overlay/src/app.ts`, `packages/overlay/src/studio/saved-class-color.test.ts`, `packages/overlay/src/studio/saved-class-color.ts`
+
+- `ff8172f70` studio: capture source and canvas evidence for mismatched saves
+  `apps/desktop/scripts/studio/edit-canvas.mjs`, `apps/desktop/scripts/studio/edit-matrix.mjs`, `apps/desktop/scripts/studio/render-matrix.mjs`
+
+- `1602c09b5` studio: verify the submitted class colour after saving
+  `packages/overlay/src/app.ts`, `packages/overlay/src/studio/saved-class-color.test.ts`, `packages/overlay/src/studio/saved-class-color.ts`
+
+- `47a0e3bcc` studio: distinguish saved images with matching layout classes
+  `packages/overlay/src/studio/canvas-sync.test.ts`, `packages/overlay/src/studio/canvas-sync.ts`
