@@ -481,6 +481,9 @@ function replacementParts(
   protectedNames
 ) {
   const protectedName = protectedNames?.has(word);
+  if (rows?.some((row) => !row.bare)) {
+    throw uncertainUtility(word);
+  }
   if (!protectedName && utilityMatches(word, scope, target.property, rules)) {
     return [];
   }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Studio refuses width edits that would remove a utility’s hover or conditional styles and reloads the canvas once when duplicate labels make a text edit ambiguous.
+
 - Studio can save important display changes alongside spacing and alignment. The canvas reloads once when it cannot identify a saved class change and updates a verified literal text edit in place.
 
 - Studio now requires a unique static render path for unmapped saves, replaces conflicting important utilities only when it can preserve their other styles, checks an image’s position before updating the canvas, and re-fetches the original stylesheet if Undo cannot verify a replacement.

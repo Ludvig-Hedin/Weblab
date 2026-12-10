@@ -138,20 +138,6 @@ export function compiledUtilities(sheets, names) {
   const rules = new Map();
   for (const sheet of sheets ?? []) {
     postcss.parse(sheet.css).walkRules((rule) => {
-      const ast = selectorParser().astSync(rule.selector);
-      const [first] = ast.first?.nodes ?? [];
-      if (
-        !(
-          ast.nodes.length === 1 &&
-          first?.type === "class" &&
-          first.parent.nodes.every(
-            (node) => node === first || node.type === "pseudo"
-          ) &&
-          names.includes(first.value)
-        )
-      ) {
-        return;
-      }
       let owner = rule.parent;
       while (
         owner?.type === "atrule" &&
@@ -162,19 +148,33 @@ export function compiledUtilities(sheets, names) {
       if (owner?.type !== "atrule") {
         return;
       }
-      const decls = rules.get(first.value) ?? [];
-      rule.walkDecls((decl) => {
-        decls.push({
-          bare:
-            first.parent.nodes.length === 1 &&
-            decl.parent === rule &&
-            rule.parent === owner,
-          important: !!decl.important,
-          property: decl.prop,
-          value: decl.value,
-        });
+      const ast = selectorParser().astSync(rule.selector);
+      const tokens = new Set();
+      ast.walkClasses((node) => {
+        if (names.includes(node.value)) {
+          tokens.add(node.value);
+        }
       });
-      rules.set(first.value, decls);
+      const bare =
+        rule.parent === owner &&
+        ast.nodes.length === 1 &&
+        ast.first.nodes.length === 1 &&
+        ast.first.first.type === "class" &&
+        rule.nodes.every(
+          (node) => node.type === "decl" || node.type === "comment"
+        );
+      for (const token of tokens) {
+        const decls = rules.get(token) ?? [];
+        rule.walkDecls((decl) => {
+          decls.push({
+            bare,
+            important: !!decl.important,
+            property: decl.prop,
+            value: decl.value,
+          });
+        });
+        rules.set(token, decls);
+      }
     });
   }
   return rules;

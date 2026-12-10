@@ -381,18 +381,26 @@ function alignServerText(live: Element, served: Element, update: TextUpdate) {
   if (!targets.length) {
     return null;
   }
-  if (targets.length !== 1) {
+  if (
+    targets.length !== 1 ||
+    textLeaves(served, update, update.before).length
+  ) {
     return "reload";
   }
   const position = elementPosition(targets[0]);
-  const applied = textLeaves(live, update, update.after);
-  if (applied.some((node) => elementPosition(node) === position)) {
+  const candidates = [
+    ...textLeaves(live, update, update.before),
+    ...textLeaves(live, update, update.after),
+  ];
+  const [old] = candidates;
+  if (candidates.length !== 1 || elementPosition(old) !== position) {
+    return "reload";
+  }
+  if (old.textContent === update.after) {
     return "in-sync";
   }
-  const originals = textLeaves(live, update, update.before);
-  const old = originals.find((node) => elementPosition(node) === position);
   if (
-    old?.childNodes.length !== 1 ||
+    old.childNodes.length !== 1 ||
     old.firstChild?.nodeType !== Node.TEXT_NODE
   ) {
     return "reload";

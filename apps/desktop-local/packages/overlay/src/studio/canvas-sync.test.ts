@@ -460,6 +460,34 @@ describe("syncFrame", () => {
     }
   });
 
+  it("reloads once when hydration reorders two identical labels", async () => {
+    const label = (id: string, value: string) =>
+      `<span data-item="${id}" class="label">${value}</span>`;
+    const { doc, iframe, view } = frameWith(
+      label("B", "Same") + label("A", "Same"),
+      label("A", "Saved") + label("B", "Same")
+    );
+    try {
+      const reload = vi.fn();
+      const read = sharedShapes(undefined, [], undefined, {
+        after: "Saved",
+        before: "Same",
+        classes: ["label"],
+        tagName: "span",
+      });
+      expect(
+        await syncFrame(iframe, new AbortController().signal, reload, read)
+      ).toBe("reloaded");
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(doc.querySelector('[data-item="B"]')?.textContent).toBe("Same");
+      expect(doc.querySelector('[data-item="A"]')?.textContent).toBe("Same");
+      doc.querySelector('[data-item="B"]')?.replaceChildren("Saved");
+      expect(await read(view)).toBe("reload");
+    } finally {
+      iframe.remove();
+    }
+  });
+
   it("does not accept a pre-save server response as proof that the canvas is current", async () => {
     const old = '<main><h1 class="hero">Title</h1></main>';
     const saved = '<main><h1 class="hero saved">Title</h1></main>';

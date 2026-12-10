@@ -518,6 +518,47 @@ for (const token of ["w-17", "w-17!"]) {
   );
 }
 
+test(
+  "a base width save refuses tile! with a nested hover width",
+  fixture(async ({ root, profile, read, write }) => {
+    const file = "app/page.tsx";
+    const source = markup.replace("card flex", "tile!");
+    const element = { classes: ["tile!"], tagName: "main" };
+    write(file, source);
+    const compiler = await compile(
+      "@utility tile { width: 68px; &:hover { width: 96px; } } @layer utilities { @tailwind utilities; }"
+    );
+    const css = compiler.build(element.classes);
+    assert.ok(css.includes("&:hover"));
+    const sheets = [{ css, path: "/_next/static/css/app.css" }];
+    await assert.rejects(
+      save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              changes: [{ from: "68px", property: "width", to: "42px" }],
+              element,
+              studioMode: "only-this-one",
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      ),
+      {
+        message:
+          "Studio cannot safely replace tile! at this breakpoint. Change it in Code.",
+      }
+    );
+    assert.equal(read(file), source);
+  })
+);
+
 test("an important width needs evidence before splitting and must yield to other breakpoints", () => {
   for (const [classes, priority] of [
     [["w-17!", "md:w-full"], false],
