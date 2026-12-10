@@ -200,6 +200,48 @@ export function literalClasses(source, { line, tagName, classes }) {
     : [];
 }
 
+// A typed delay or mask variable can coexist with a class edit. Inline CSS
+// declarations, computed keys and unknown spreads still require a human.
+function objectContainsOnly(expression, accepts) {
+  if (
+    expression?.type === "TSAsExpression" ||
+    expression?.type === "TSSatisfiesExpression"
+  ) {
+    return objectContainsOnly(expression.expression, accepts);
+  }
+  if (expression?.type === "ConditionalExpression") {
+    return (
+      objectContainsOnly(expression.consequent, accepts) &&
+      objectContainsOnly(expression.alternate, accepts)
+    );
+  }
+  return (
+    expression?.type === "ObjectExpression" &&
+    expression.properties.every(
+      (p) =>
+        p.type === "ObjectProperty" &&
+        !p.computed &&
+        accepts(p.key.name ?? p.key.value)
+    )
+  );
+}
+
+function canSetClass(attribute) {
+  if (attribute.type === "JSXSpreadAttribute") {
+    return objectContainsOnly(
+      attribute.argument,
+      (key) => key !== "style" && key !== "className"
+    );
+  }
+  return (
+    attribute.name?.name !== "style" ||
+    objectContainsOnly(
+      attribute.value?.expression,
+      (key) => typeof key === "string" && key.startsWith("--")
+    )
+  );
+}
+
 export function staticClasses(source, { line, tagName, classes }) {
   const opening = openingElement(source, line, tagName, classes);
   const attrs = opening.attributes;
@@ -207,9 +249,7 @@ export function staticClasses(source, { line, tagName, classes }) {
   if (
     names.length > 1 ||
     (names.length === 1 && names[0].value?.type !== "StringLiteral") ||
-    attrs.some(
-      (a) => a.type === "JSXSpreadAttribute" || a.name?.name === "style"
-    )
+    !attrs.every(canSetClass)
   ) {
     throw new Error("The element has dynamic classes or styles");
   }

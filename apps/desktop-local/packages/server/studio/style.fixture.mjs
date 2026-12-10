@@ -23,6 +23,7 @@ import {
 
 const noRootChange = () => undefined;
 const tokenReason = /Studio binds CSS variables/;
+const alteredClass = /className="card [^"]+"/;
 const dynamicReason = /dynamic classes/;
 const staticReason = /static Tailwind utility/;
 const css = "app/globals.css";
@@ -478,5 +479,40 @@ test(
     assert.equal(result.styleWarning, undefined);
     await undoResult(result);
     assert.equal(read(page), markup("card flex"));
+  })
+);
+
+test(
+  "one-off edits preserve typed inline variables and unrelated conditional attributes",
+  fixture(async ({ read, saveEdits, write }) => {
+    const opening =
+      '<main style={{"--delay": "20ms"} as CSSProperties} {...(external ? {rel: "noreferrer"} : {})} className="card" />';
+    const before = `export default function Page(){return ${opening};}\n`;
+    write(page, before);
+    await saveEdits(
+      ["card"],
+      [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
+    );
+    assert.equal(read(page).replace(alteredClass, 'className="card"'), before);
+    for (const dynamic of [
+      "style={{opacity: .3}}",
+      "{...props}",
+      '{...(flag ? {className:"other"} : {})}',
+    ]) {
+      write(
+        page,
+        "export default function Page(){return <main " +
+          dynamic +
+          ' className="card"/>;}'
+      );
+      // biome-ignore lint/performance/noAwaitInLoops: Each assertion follows a different write to the same file.
+      await assert.rejects(
+        saveEdits(
+          ["card"],
+          [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
+        ),
+        dynamicReason
+      );
+    }
   })
 );
