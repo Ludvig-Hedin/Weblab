@@ -379,21 +379,63 @@ export async function serverMissed(
  * order. React keeps the same link nodes and the browser shares the response
  * across frames. Project assets and third-party styles are left alone.
  */
+const refreshedCss = "data-weblab-refreshed-css";
+
 export function refreshSavedStyles(doc: Document, revision: string): void {
-  for (const link of doc.querySelectorAll<HTMLLinkElement>(
-    'link[rel~="stylesheet"][href]'
+  for (const original of doc.querySelectorAll<HTMLLinkElement>(
+    `link[rel~="stylesheet"][href]:not([${refreshedCss}])`
   )) {
-    const url = new URL(link.href, doc.baseURI);
+    const url = new URL(original.href, doc.baseURI);
     if (
+      original.disabled ||
       url.origin !== doc.location.origin ||
       !url.pathname.startsWith("/_next/static/") ||
-      !url.pathname.endsWith(".css") ||
-      url.searchParams.get("__weblab_css") === revision
+      !url.pathname.endsWith(".css")
     ) {
       continue;
     }
+
+    // Turbopack looks up its link using the original href. Retain both the
+    // node and its href. Replace the neighbouring refresh copy on each save.
+    const previous = original.nextElementSibling;
+    if (previous?.getAttribute(refreshedCss) === revision) {
+      continue;
+    }
+    const copy = doc.createElement("link");
+    copy.rel = "stylesheet";
+    copy.media = original.media;
+    copy.nonce = original.nonce;
+    copy.integrity = original.integrity;
+    if (original.crossOrigin !== null) {
+      copy.crossOrigin = original.crossOrigin;
+    }
+    copy.setAttribute(refreshedCss, revision);
     url.searchParams.set("__weblab_css", revision);
-    link.href = url.href;
+    copy.href = url.href;
+    if (previous?.hasAttribute(refreshedCss)) {
+      previous.remove();
+    }
+    original.after(copy);
+    const observer = new MutationObserver(() => {
+      if (
+        !(copy.isConnected && original.isConnected) ||
+        copy.previousElementSibling !== original
+      ) {
+        observer.disconnect();
+        copy.remove();
+      }
+    });
+    if (original.parentNode) {
+      observer.observe(original.parentNode, { childList: true });
+    }
+    copy.addEventListener(
+      "error",
+      () => {
+        observer.disconnect();
+        copy.remove();
+      },
+      { once: true }
+    );
   }
 }
 

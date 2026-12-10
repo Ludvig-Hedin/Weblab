@@ -26,15 +26,22 @@ describe("pageShape", () => {
     external.rel = "stylesheet";
     local.href = "/_next/static/chunks/site.css?v=1";
     external.href = "https://example.test/fonts.css";
-    document.head.append(local, external);
+    const detached = document.createElement("div");
+    detached.append(local, external);
+    const query = vi
+      .spyOn(document, "querySelectorAll")
+      .mockImplementationOnce(detached.querySelectorAll.bind(detached));
     try {
       refreshSavedStyles(document, "save-1");
-      expect(local.href).toContain("v=1&__weblab_css=save-1");
-      expect(local.nextElementSibling).toBe(external);
+      expect(local.href).toContain("site.css?v=1");
+      expect(local.href).not.toContain("__weblab_css");
+      expect(local.nextElementSibling?.getAttribute("href")).toContain(
+        "v=1&__weblab_css=save-1"
+      );
+      expect(local.nextElementSibling?.nextElementSibling).toBe(external);
       expect(external.href).toBe("https://example.test/fonts.css");
     } finally {
-      local.remove();
-      external.remove();
+      query.mockRestore();
     }
   });
   it("keeps a correctly updated frame with extra client-only siblings", () => {
