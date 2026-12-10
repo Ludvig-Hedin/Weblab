@@ -161,6 +161,7 @@ import {
 import {
   breakpointWord,
   type ClassInfo,
+  classTargetIndex,
   ownClasses,
   renderStudioHead,
   studioClassMenu,
@@ -185,6 +186,7 @@ import {
   renderOpenBlock,
   StudioInstances,
 } from "./studio/instances";
+import { savedClassColor } from "./studio/saved-class-color";
 import { ScopeStamps, splitByScope } from "./studio/scope-stamps";
 import { withStudioSource } from "./studio/source-ops";
 import {
@@ -1008,9 +1010,9 @@ export class AirshipApp {
   private componentsBody: HTMLElement | null = null;
   private studioContext?: StudioContextEngine;
   private studioSelection?: ReturnType<typeof observeStudioSelection>;
-  private studioSaveCheck?: () =>
-    | Promise<"changed" | "unchanged" | undefined>
-    | undefined;
+  private studioSaveCheck?: (
+    predicted: boolean
+  ) => Promise<"changed" | "unchanged" | undefined> | undefined;
   private selected: Selection | null = null;
   private images: ImageInput[] = [];
   /**
@@ -5682,10 +5684,29 @@ export class AirshipApp {
     const selection = this.studioSelection;
     const state = studioContextState(target.state, picked.node);
     const [change] = target.changes;
+    if (state === "base" && target.studioMode !== "only-this-one" && change) {
+      const classes = this.studioClassInfo(picked.node);
+      this.studioSaveCheck = savedClassColor(
+        picked.node,
+        classes[classTargetIndex(classes)]?.name,
+        change
+      );
+    }
     if (
-      !(selection && state && change && target.source?.studioPreview) ||
+      !(state && change && target.source?.studioPreview) ||
       target.source.studioPreview !== picked.source?.studioPreview
     ) {
+      return;
+    }
+    if (state === "base" && target.studioMode !== "only-this-one") {
+      const classes = this.studioClassInfo(picked.node);
+      this.studioSaveCheck = savedClassColor(
+        picked.node,
+        classes[classTargetIndex(classes)]?.name,
+        change
+      );
+    }
+    if (!selection) {
       return;
     }
     target.studioSnapshot = selection.current(picked.node, change, state);
@@ -5693,8 +5714,13 @@ export class AirshipApp {
       target.studioElementContext = selection.contexts.find(
         ({ key }) => key.state === state
       );
-      this.studioSaveCheck = () =>
-        selection.checkApplied(picked.node, change, state);
+      const confirmedColor = this.studioSaveCheck;
+      this.studioSaveCheck =
+        confirmedColor ??
+        ((predicted) =>
+          predicted
+            ? selection.checkApplied(picked.node, change, state)
+            : undefined);
     }
   }
 
@@ -7457,10 +7483,10 @@ export class AirshipApp {
       if (bundle.status === "done") {
         this.reconcileVisual(bundle);
         if (
-          bundle.studioEffect === "applies" &&
+          !bundle.styleWarning &&
           bundle.diffs.some(({ file }) => file.endsWith(".css"))
         ) {
-          check?.()
+          check?.(bundle.studioEffect === "applies")
             ?.then((result) => {
               if (result === "unchanged") {
                 toast(
