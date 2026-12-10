@@ -72,7 +72,10 @@ async function restore() {
   if (!saved || undone) return;
   await page.getByRole("button", { name: "Undo", exact: true }).last().click();
   await until(
-    () => readFileSync(join(root, file), "utf8") === original,
+    () =>
+      saved.diffs.every(
+        (d) => readFileSync(join(root, d.file), "utf8") === d.before
+      ),
     "byte-for-byte saved Undo"
   );
   undone = true;
@@ -203,12 +206,18 @@ try {
   }
   pos = await point();
   await page.mouse.dblclick(pos.x, pos.y, { delay: 50 });
-  await page.getByRole("radio", { name: "Only this one" }).click();
   await until(
     () => selections.at(-1)?.tagName === targetName,
     "one double-click to select " + targetName
   );
   console.error(site, "Editing selected layer");
+  const scope = page.getByRole("radio", { name: "Only this one" });
+  await scope.click();
+  await until(
+    async () => (await scope.getAttribute("aria-checked")) === "true",
+    "one-element scope"
+  );
+
   await page.locator('[data-tip="Show the code (CSS)"]').click();
   const row = page.locator('[data-field="css:__add"]');
   console.error(site, "Entering CSS");

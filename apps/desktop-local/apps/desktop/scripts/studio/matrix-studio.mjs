@@ -119,6 +119,11 @@ export async function connectEditor(editorUrl) {
     );
   });
   function exchange(messages, responseType) {
+    if (socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(
+        Error("Studio disconnected before " + responseType)
+      );
+    }
     return new Promise((resolve, reject) => {
       function finish(error, value) {
         clearTimeout(timer);

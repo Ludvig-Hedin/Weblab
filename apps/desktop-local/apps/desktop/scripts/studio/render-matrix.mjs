@@ -312,28 +312,29 @@ export async function renderMatrix(root, profile, studio) {
             try {
               await session.send("DOM.enable");
               await session.send("CSS.enable");
+              await session.send("DOM.getDocument", { depth: 0 });
               async function forceHover() {
-                const doc = await session.send("DOM.getDocument", {
-                  depth: -1,
-                  pierce: true,
+                const { result } = await session.send("Runtime.evaluate", {
+                  expression:
+                    'document.querySelector("iframe")?.contentDocument?.querySelector(' +
+                    JSON.stringify(path) +
+                    ")",
                 });
-                const iframe = await session.send("DOM.querySelector", {
-                  nodeId: doc.root.nodeId,
-                  selector: "iframe",
-                });
-                const frame = await session.send("DOM.describeNode", {
-                  nodeId: iframe.nodeId,
-                  depth: 1,
-                  pierce: true,
-                });
-                const hit = await session.send("DOM.querySelector", {
-                  nodeId: frame.node.contentDocument.nodeId,
-                  selector: path,
-                });
-                await session.send("CSS.forcePseudoState", {
-                  nodeId: hit.nodeId,
-                  forcedPseudoClasses: ["hover"],
-                });
+                if (!result.objectId) return;
+                try {
+                  const { nodeId } = await session.send("DOM.requestNode", {
+                    objectId: result.objectId,
+                  });
+                  if (nodeId)
+                    await session.send("CSS.forcePseudoState", {
+                      nodeId,
+                      forcedPseudoClasses: ["hover"],
+                    });
+                } finally {
+                  await session.send("Runtime.releaseObject", {
+                    objectId: result.objectId,
+                  });
+                }
               }
               return await observe(forceHover);
             } finally {

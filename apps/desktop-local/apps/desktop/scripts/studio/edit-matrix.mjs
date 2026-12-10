@@ -516,8 +516,26 @@ for (const path of roots) {
         }
       } finally {
         if (result?.diffs.length) {
-          if (observer?.control) await observer.control.undo(result);
-          else await undo(root, profile, result.diffs, verify, signal);
+          if (observer?.control) {
+            try {
+              await observer.control.undo(result);
+            } catch (error) {
+              // Restore only the recorded disposable edit; an offline editor still fails the test.
+              verify();
+              await undo(
+                root,
+                profile,
+                result.diffs,
+                verify,
+                AbortSignal.timeout(60000)
+              );
+              verdict =
+                "FAIL: Studio Undo failed (" +
+                diagnostic(error) +
+                "). The test copy was restored offline.";
+              process.exitCode = 1;
+            }
+          } else await undo(root, profile, result.diffs, verify, signal);
         }
         for (const change of result?.diffs ?? []) {
           assert.equal(
