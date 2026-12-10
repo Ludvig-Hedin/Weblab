@@ -109,7 +109,9 @@ describe("Studio save broadcasts", () => {
           diffs: [{ file: "hero.tsx", patch: '+<h1 className="blue" />' }],
           jobId: "theirs",
           status: "done",
-          studioClassUpdates: [{ id: "peer" }],
+          studioClassUpdates: [
+            { after: ["hero", "blue"], before: ["hero"], id: "peer" },
+          ],
         },
         jobId: "theirs",
         type: "job:done",
@@ -119,6 +121,22 @@ describe("Studio save broadcasts", () => {
         pending ? 0 : 1
       );
       expect(receiver.studioSaves).toEqual([]);
+      if (!pending) {
+        const undoReceiver = Object.assign(receiver, {
+          refreshStudioInventory: vi.fn(),
+          studioSaveFiles: new Map(),
+          wakeIfUnchanged: vi.fn(),
+        });
+        Reflect.get(AirshipApp.prototype, "reconcileSavedUndo").call(
+          undoReceiver,
+          "theirs"
+        );
+        expect(receiver.syncStudioCanvas).toHaveBeenLastCalledWith(
+          new Set(["blue"]),
+          true,
+          [{ after: ["hero"], before: ["hero", "blue"], id: "peer" }]
+        );
+      }
     }
   );
 });

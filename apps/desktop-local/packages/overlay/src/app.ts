@@ -991,6 +991,12 @@ export class AirshipApp {
       updates: { node: WeakRef<Element>; before: string[]; after: string[] }[];
     }
   >();
+  /** Last save observed in a different window, for reconciling its Undo. */
+  private observedStudioSave?: {
+    id: string;
+    classes: Set<string>;
+    reverse: JobDiffBundle["studioClassUpdates"];
+  };
   /** Studio: the second canvas check after a save, cancelled by the next one. */
   private canvasRecheck: number | undefined;
   /** Studio: the running canvas check, cancelled by the next save. */
@@ -7308,6 +7314,13 @@ export class AirshipApp {
 
   private reconcileSavedUndo(jobId: string): void {
     const saved = this.studioSaveFiles.get(jobId);
+    const observed =
+      this.observedStudioSave?.id === jobId
+        ? this.observedStudioSave
+        : undefined;
+    if (observed) {
+      this.observedStudioSave = undefined;
+    }
     for (const update of saved?.updates ?? []) {
       const node = update.node.deref();
       if (node) {
@@ -7316,7 +7329,13 @@ export class AirshipApp {
     }
     this.refreshFrameStyles(`undo-${jobId}`);
     this.wakeIfUnchanged(saved?.files ?? []);
-    this.syncStudioCanvas(saved?.classes);
+    if (!(observed && this.hasPendingEdits())) {
+      this.syncStudioCanvas(
+        saved?.classes ?? observed?.classes,
+        true,
+        observed?.reverse
+      );
+    }
     this.studioSaveFiles.delete(jobId);
     this.refreshStudioInventory();
   }
@@ -7359,11 +7378,17 @@ export class AirshipApp {
       }
       if (!local) {
         // A broadcast from another editor has no local selection or undo entry.
-        this.syncStudioCanvas(
-          changedClasses(bundle.diffs),
-          true,
-          bundle.studioClassUpdates
-        );
+        const classes = changedClasses(bundle.diffs);
+        this.observedStudioSave = {
+          classes,
+          id: bundle.jobId,
+          reverse: bundle.studioClassUpdates?.map(({ id, before, after }) => ({
+            after: before,
+            before: after,
+            id,
+          })),
+        };
+        this.syncStudioCanvas(classes, true, bundle.studioClassUpdates);
         return;
       }
       this.studioSaves.push(bundle.jobId);
