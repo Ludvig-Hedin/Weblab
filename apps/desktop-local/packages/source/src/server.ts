@@ -44,6 +44,7 @@ const WIN32 = process.platform === "win32";
  * `file://`, React's `about://React/Server/`, Turbopack/webpack schemes, a
  * `?id` suffix, or anything under `.next`.
  */
+const NEXT_BROWSER_CHUNK = /^https?:\/\/[^/]+\/_next\/static\/chunks\//;
 const NEEDS_MAPPING =
   /^(?:file:|about:|turbopack:|webpack(?:-internal)?:|\[project\])|\?|[\\/]\.next[\\/]/;
 
@@ -78,7 +79,9 @@ export function resolveServerSource(
  * first. Anything that cannot be mapped is left as reported.
  */
 function mappedSource(cwd: string, source: SourceLocation): SourceLocation {
-  if (!NEEDS_MAPPING.test(source.file)) {
+  if (
+    !(NEEDS_MAPPING.test(source.file) || NEXT_BROWSER_CHUNK.test(source.file))
+  ) {
     return source;
   }
   const mapped = mapBuildFrame(cwd, source);
