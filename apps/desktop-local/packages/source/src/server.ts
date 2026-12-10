@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { ElementContext, SourceLocation } from "@airship/protocol";
 import { mapBuildFrame } from "./components";
-import { readCapped, toPosix, walkFiles } from "./walk";
+import { MAX_FILES, readCapped, toPosix, walkFiles } from "./walk";
 
 export interface ResolveInput {
   element?: ElementContext;
@@ -47,6 +47,14 @@ const WIN32 = process.platform === "win32";
 const NEXT_BROWSER_CHUNK = /^https?:\/\/[^/]+\/_next\/static\/chunks\//;
 const NEEDS_MAPPING =
   /^(?:file:|about:|turbopack:|webpack(?:-internal)?:|\[project\])|\?|[\\/]\.next[\\/]/;
+
+const JSX_FILES = new Set([".js", ".jsx", ".tsx"]);
+export function studioJsxFiles(cwd: string): string[] {
+  const files = walkFiles(cwd, { extensions: JSX_FILES });
+  return files.length >= MAX_FILES
+    ? []
+    : files.map((file) => toPosix(relative(cwd, file)));
+}
 
 export function resolveServerSource(
   cwd: string,

@@ -17,6 +17,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   capture,
+  locateStudioElement,
   save,
   undo,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
@@ -616,5 +617,27 @@ test(
         "flex md:gap-8 md:h-6 min-w-2 [flex-direction:row-reverse] [align-items:flex-end] [gap:13px] [width:43px] [height:29px]"
       )
     );
+  })
+);
+
+test(
+  "an unmapped heading is recovered only with a unique authored parent and child",
+  fixture(({ root, write }) => {
+    const view = {
+      classes: ["heading-style-h1"],
+      selector: "main > div.scroll-hero_copy > h1.heading-style-h1",
+      tagName: "h1",
+    };
+    const heroSource =
+      'export const Hero=()=> <div className="scroll-hero_copy"><h1 className="heading-style-h1">Title</h1></div>';
+    write(page, heroSource);
+    write("app/other.tsx", heroSource.replace("scroll-hero_copy", "other"));
+    const files = [page, "app/other.tsx"];
+    assert.deepEqual(locateStudioElement(root, files, view), {
+      file: page,
+      line: 1,
+    });
+    write("app/other.tsx", heroSource);
+    assert.equal(locateStudioElement(root, files, view), null);
   })
 );

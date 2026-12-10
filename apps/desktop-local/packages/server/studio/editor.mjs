@@ -38,7 +38,11 @@ export { listClasses } from "./classes.mjs";
 export { touchSources } from "./files.mjs";
 export { videoSource } from "./jsx.mjs";
 export { planClass, planDisplay, planUtility } from "./planner.mjs";
-export { listComponents, notFoundPage } from "./source.mjs";
+export {
+  listComponents,
+  locateStudioElement,
+  notFoundPage,
+} from "./source.mjs";
 
 /** One instance's call site and property values, for the panel. */
 export function studioInstance(project, instance) {
@@ -286,7 +290,9 @@ function prepare(root, previews, targets, direction, ops = []) {
       targets.every((t) => t.changes.length && previewFor(previews, t))
     )
   ) {
-    throw new Error("Select the element again before saving.");
+    throw new Error(
+      "Studio could not verify the source for this selection. Select the element again, or open its component in Code."
+    );
   }
   const files = new Map();
   const classesBy = new Map();

@@ -72,6 +72,75 @@ function staticWords(opening) {
     : null;
 }
 
+const plainHtmlClass = /^[a-z][\w-]*$/i;
+function selectorPart(part) {
+  const [tag, ...classes] = (part ?? "").split(".");
+  return tag &&
+    classes.length &&
+    [tag, ...classes].every((name) => plainHtmlClass.test(name))
+    ? { classes, tag }
+    : null;
+}
+
+function matchesLiteral(opening, spec) {
+  if (opening?.name?.name !== spec.tag) {
+    return false;
+  }
+  const attr = opening.attributes.find((a) => a.name?.name === "className");
+  const words =
+    attr?.value?.type === "StringLiteral"
+      ? attr.value.value.split(runOfSpace)
+      : [];
+  return spec.classes.every((name) => words.includes(name));
+}
+
+// React can report a module initialization frame for every child. Require a
+// unique authored parent/child pair before recovering a target from the DOM.
+export function locateStudioElement(root, files, element) {
+  const chain = element.selector?.split(" > ") ?? [];
+  const parent = selectorPart(chain.at(-2));
+  if (!(parent && element.classes?.length)) {
+    return null;
+  }
+  const target = { classes: element.classes, tag: element.tagName };
+  let match = null;
+  for (const file of files) {
+    let source;
+    try {
+      source = readSource(root, file);
+    } catch {
+      continue;
+    }
+    if (
+      !(
+        parent.classes.every((c) => source.includes(c)) &&
+        source.includes(`<${target.tag}`)
+      )
+    ) {
+      continue;
+    }
+    try {
+      for (const [node, owner] of nodes(program(source))) {
+        if (
+          node.type !== "JSXElement" ||
+          owner?.type !== "JSXElement" ||
+          !matchesLiteral(node.openingElement, target) ||
+          !matchesLiteral(owner.openingElement, parent)
+        ) {
+          continue;
+        }
+        if (match) {
+          return null;
+        }
+        match = { file, line: node.openingElement.loc.start.line };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return match;
+}
+
 function nameOf(opening) {
   return opening.name.type === "JSXIdentifier" ? opening.name.name : null;
 }
