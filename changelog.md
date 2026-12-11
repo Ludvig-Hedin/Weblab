@@ -2,7 +2,7 @@
 
 ## Weblab Studio — 2026-12-11
 
-- Text saves now confirm each edited label against React’s committed text in every open preview. An ambiguous row or stale preview shows “Check the page”. Both source writes and Undo use the existing checkpoint path. Verified with React 19, batch-save and two-preview regression tests.
+- Studio confirms text saves from the server’s per-edit receipts. If a uniquely mapped label still differs after a preview reloads once, Studio shows “Check the page”. Each preview has a bounded check, including source lookups, and missing mappings leave the file confirmation in place.
 
 ## Weblab Studio — 2026-12-10
 

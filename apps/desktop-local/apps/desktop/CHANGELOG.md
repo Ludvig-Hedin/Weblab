@@ -2,12 +2,12 @@
 
 ## Unreleased
 
-- Studio confirms a text save or Undo only on the originally selected node while it alone maps to the edited source. Repeated labels, missing mappings, replaced nodes and reloads show “Check the page to confirm the text change.” The server fixtures check the complete file after Save and Undo.
+- Studio confirms each text edit when the server reports its source write. Each preview reloads once only if a uniquely mapped label shows different text. “Check the page” appears if that label still differs after reload. Unknown mappings settle quietly.
 - Responsive and state-specific width edits retain their original importance. Fractional px, rem and em widths must match the requested browser layout unit.
 
 - Text saves and Undo follow the edited label through hydration. Studio can replace a width at its breakpoint or hover state while preserving utilities with additional conditions.
 
-- Studio refuses width edits that would remove a utility’s hover or conditional styles and reloads the canvas once when duplicate labels make a text edit ambiguous.
+- Studio refuses width edits that would remove a utility’s hover or conditional styles.
 
 - Studio can save important display changes alongside spacing and alignment. The canvas reloads once when it cannot identify a saved class change and updates a verified literal text edit in place.
 

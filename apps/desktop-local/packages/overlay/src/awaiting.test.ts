@@ -26,7 +26,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { AirshipApp, reconcileJob } from "./app";
-import { armTextOrigins, captureTextOrigins } from "./studio/canvas-sync";
+import { captureTextOrigins } from "./studio/canvas-sync";
 import { toast } from "./toast";
 
 vi.mock("./toast", { spy: true });
@@ -185,197 +185,99 @@ function preview() {
   };
 }
 
-function statusReceiver(frames: HTMLIFrameElement[]) {
+function saveReceiver(frames: HTMLIFrameElement[]) {
+  // A reload stub lets the test choose what the page shows on load.
   return {
     root: document.createElement("div"),
     stage: { loadedFrames: () => frames },
     studioFrame: {},
-    reloadFrame: vi.fn(() => true),
+    reloadFrame: vi.fn((frame: HTMLIFrameElement) => {
+      frame.dispatchEvent(new Event("load"));
+      return true;
+    }),
+    studioSaves: [],
+    studioSaveFiles: new Map(),
+    changeSet: { entries: () => [] },
+    hasPendingEdits: () => false,
+    wakeIfUnchanged: vi.fn(),
     syncStudioCanvas: Reflect.get(AirshipApp.prototype, "syncStudioCanvas"),
   };
 }
 
+type Edit = typeof receipt & { origins: ReturnType<typeof captureTextOrigins> };
+
+function confirm(
+  receiver: ReturnType<typeof saveReceiver>,
+  edits: Edit[],
+  receipts = edits.map(({ origins, ...edit }) => edit)
+) {
+  Reflect.get(AirshipApp.prototype, "trackStudioSave").call(
+    Object.assign(receiver, { studioSentText: edits }),
+    {
+      jobId: "save",
+      status: "done",
+      checkpointId: "refs/weblab-studio/checkpoints/save",
+      diffs: [{ file: source.file, patch: "+saved" }],
+      studioTextUpdates: receipts,
+    }
+  );
+}
+
+const saved = "Saved to your site's code";
+const warning = "Check the page to confirm the text change.";
+
 describe("Studio text feedback", () => {
   it.each([
-    "unique",
-    "undo",
+    "plain DOM",
+    "React",
+    "stays stale",
+    "recovers",
+    "load stalls",
+    "mapping stalls",
+    "unmapped",
     "repeated",
-    "replaced",
-    "overwritten",
-    "new sibling",
-    "optimistic only",
-  ])("reports only what React confirmed for a %s label", async (scenario) => {
-    vi.useFakeTimers();
-    vi.mocked(toast).mockClear();
-    const page = preview();
-    try {
-      const label = (value: string, key = "a") =>
-        createElement("span", { key }, value);
-      page.render([
-        label("Same"),
-        scenario === "repeated" && label("Same", "b"),
-      ]);
-      const node = page.doc.querySelector("span")!;
-      const text = { ...receipt, origins: captureTextOrigins(node, source) };
-      const receiver = statusReceiver([page.iframe]);
-      node.textContent = "Saved";
-      receiver.syncStudioCanvas(undefined, true, undefined, [text]);
-      if (scenario !== "optimistic only") {
-        page.render([
-          label("Saved"),
-          scenario === "repeated" && label("Saved", "b"),
-        ]);
-      }
-      await vi.advanceTimersByTimeAsync(1000);
-      if (scenario === "replaced") page.render([label("Saved", "replacement")]);
-      if (scenario === "new sibling")
-        page.render([label("Saved"), label("Saved", "b")]);
-      if (scenario === "overwritten") page.render([label("Same")]);
-      await vi.runAllTimersAsync();
-      if (scenario === "undo") {
-        expect(toast).toHaveBeenLastCalledWith("Saved to your site's code", {
-          icon: "check",
-        });
-        vi.mocked(toast).mockClear();
-        receiver.syncStudioCanvas(undefined, true, undefined, [
-          { ...text, before: "Saved", after: "Same", undo: true },
-        ]);
-        page.render([label("Same")]);
-        await vi.runAllTimersAsync();
-        expect(toast).toHaveBeenCalledWith(
-          "Undone. The page is back to how it was",
-          { icon: "rotate-ccw" }
-        );
-      } else if (scenario === "unique") {
-        expect(toast).toHaveBeenCalledWith("Saved to your site's code", {
-          icon: "check",
-        });
-      } else {
-        expect(toast).toHaveBeenCalledWith(
-          "Check the page to confirm the text change."
-        );
-        expect(receiver.reloadFrame).toHaveBeenCalledOnce();
-      }
-      expect(toast).toHaveBeenCalledTimes(1);
-    } finally {
-      page.close();
-      vi.useRealTimers();
-    }
-  });
-
-  it("rejects a keyed React 19 slot reused for row B with the original JSX mapping", async () => {
-    vi.useFakeTimers();
-    vi.mocked(toast).mockClear();
-    const page = preview();
-    try {
-      let value = "Same";
-      function Slot({ row }: { row: string }) {
-        return createElement("span", { "data-row": row }, value);
-      }
-      const slot = (row: string) => createElement(Slot, { key: "slot", row });
-      page.render(slot("A"));
-      const node = page.doc.querySelector("span")!;
-      const origins = captureTextOrigins(node, source);
-      node.textContent = "Saved";
-      const receiver = statusReceiver([page.iframe]);
-      receiver.syncStudioCanvas(undefined, true, undefined, [
-        { ...receipt, origins },
-      ]);
-      value = "Saved";
-      page.render(slot("B"));
-      expect(page.doc.querySelector("span")).toBe(node);
-      await vi.runAllTimersAsync();
-      expect(toast).toHaveBeenCalledExactlyOnceWith(
-        "Check the page to confirm the text change."
-      );
-      expect(receiver.reloadFrame).toHaveBeenCalledExactlyOnceWith(
-        page.iframe,
-        true
-      );
-    } finally {
-      page.close();
-      vi.useRealTimers();
-    }
-  });
-
-  it("rejects a framework change that already landed before Save was sent", async () => {
-    vi.useFakeTimers();
-    vi.mocked(toast).mockClear();
-    const page = preview();
-    try {
-      page.render(createElement("span", null, "Same"));
-      const node = page.doc.querySelector("span")!;
-      const atEdit = captureTextOrigins(node, source);
-      page.render(createElement("span", null, "Saved"));
-      const frames = [page.iframe];
-      const origins = armTextOrigins(atEdit, frames, "Same");
-      const receiver = statusReceiver(frames);
-      receiver.syncStudioCanvas(undefined, true, undefined, [
-        { ...receipt, origins },
-      ]);
-      await vi.runAllTimersAsync();
-      expect(toast).toHaveBeenCalledExactlyOnceWith(
-        "Check the page to confirm the text change."
-      );
-    } finally {
-      page.close();
-      vi.useRealTimers();
-    }
-  });
-
-  it.each([0, 1, 2])(
-    "verifies a two-label save when %i labels have rendered",
-    async (count) => {
+    "no preview",
+  ])(
+    "confirms the write immediately and bounds the preview check: %s",
+    async (scenario) => {
       vi.useFakeTimers();
       vi.mocked(toast).mockClear();
       const page = preview();
       try {
-        const pair = (updated: number) =>
-          [0, 1].map((i) =>
-            createElement(
-              "span",
-              { key: i, "data-line": 12 + i },
-              i < updated ? "Saved" : "Same"
-            )
-          );
-        page.render(pair(0));
-        const edits = Array.from(
-          page.doc.querySelectorAll("span"),
-          (node, i) => {
-            const location = { ...source, line: 12 + i };
-            const origins = captureTextOrigins(node, location);
-            node.textContent = "Saved";
-            return { ...receipt, source: location, origins };
-          }
+        if (scenario === "React")
+          page.render(createElement("span", null, "Same"));
+        else page.doc.body.innerHTML = "<span>Same</span>";
+        const node = page.doc.querySelector("span")!;
+        if (scenario === "repeated") node.after(node.cloneNode(true));
+        const agent = Reflect.get(page.iframe.contentWindow!, "__airshipFrame");
+        if (scenario === "mapping stalls")
+          agent.elementSource = () => new Promise(() => {});
+        if (scenario === "unmapped") agent.elementSource = () => null;
+        const origins = captureTextOrigins(node, source);
+        if (scenario === "React")
+          page.render(createElement("span", null, "Saved"));
+        if (scenario === "plain DOM") node.textContent = "Saved";
+        const receiver = saveReceiver(
+          scenario === "no preview" ? [] : [page.iframe]
         );
-        const receiver = Object.assign(statusReceiver([page.iframe]), {
-          studioSentText: edits,
-          studioSaves: [],
-          studioSaveFiles: new Map(),
-          changeSet: { entries: () => [] },
-          hasPendingEdits: () => false,
-          wakeIfUnchanged: vi.fn(),
-        });
-        Reflect.get(AirshipApp.prototype, "trackStudioSave").call(receiver, {
-          jobId: "batch",
-          status: "done",
-          checkpointId: "refs/weblab-studio/checkpoints/batch",
-          diffs: [{ file: source.file, patch: "+saved" }],
-          studioTextUpdates: edits.map(({ origins, ...edit }) => edit),
-        });
-        page.render(pair(count));
-        await vi.runAllTimersAsync();
-        if (count === 2) {
-          expect(toast).toHaveBeenCalledExactlyOnceWith(
-            "Saved to your site's code",
-            { icon: "check" }
-          );
-        } else {
-          expect(toast).toHaveBeenCalledExactlyOnceWith(
-            "Check the page to confirm the text change."
-          );
-          expect(receiver.reloadFrame).toHaveBeenCalledOnce();
-        }
+        if (scenario === "recovers")
+          receiver.reloadFrame.mockImplementation((frame) => {
+            node.textContent = "Saved";
+            frame.dispatchEvent(new Event("load"));
+            return true;
+          });
+        if (scenario === "load stalls")
+          receiver.reloadFrame.mockReturnValue(true);
+        confirm(receiver, [{ ...receipt, origins }]);
+        expect(toast).toHaveBeenCalledExactlyOnceWith(saved, { icon: "check" });
+        await vi.advanceTimersByTimeAsync(4500);
+        expect(receiver.root.dataset.canvasSync).not.toBe("checking");
+        expect(receiver.reloadFrame).toHaveBeenCalledTimes(
+          ["stays stale", "recovers", "load stalls"].includes(scenario) ? 1 : 0
+        );
+        if (scenario === "stays stale")
+          expect(toast).toHaveBeenLastCalledWith(warning);
+        else expect(toast).toHaveBeenCalledTimes(1);
       } finally {
         page.close();
         vi.useRealTimers();
@@ -383,52 +285,136 @@ describe("Studio text feedback", () => {
     }
   );
 
-  it.each([true, false])(
-    "verifies Desktop and Phone independently (Phone rendered: %s)",
-    async (phoneUpdated) => {
+  it("reloads only the preview with a stale label in a batch", async () => {
+    vi.useFakeTimers();
+    vi.mocked(toast).mockClear();
+    const desktop = preview();
+    const phone = preview();
+    try {
+      const frames = [desktop.iframe, phone.iframe];
+      for (const page of [desktop, phone]) {
+        page.doc.body.innerHTML =
+          '<span data-line="12">Same</span><span data-line="13">Same</span>';
+      }
+      const edits = Array.from(
+        desktop.doc.querySelectorAll("span"),
+        (node, i) => {
+          const location = { ...source, line: 12 + i };
+          return {
+            ...receipt,
+            source: location,
+            origins: captureTextOrigins(node, location, frames),
+          };
+        }
+      );
+      for (const node of desktop.doc.querySelectorAll("span"))
+        node.textContent = "Saved";
+      phone.doc.querySelector("span")!.textContent = "Saved";
+      phone.doc.querySelectorAll("span")[1]!.textContent = "Other";
+      const receiver = saveReceiver(frames);
+      confirm(receiver, edits);
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(receiver.reloadFrame).toHaveBeenCalledExactlyOnceWith(
+        phone.iframe,
+        true
+      );
+      expect(toast).toHaveBeenCalledTimes(2);
+      expect(toast).toHaveBeenLastCalledWith(warning);
+    } finally {
+      desktop.close();
+      phone.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["Same", "Saved", "unmapped"])(
+    "checks the new document after reload when it shows %s",
+    async (value) => {
       vi.useFakeTimers();
       vi.mocked(toast).mockClear();
-      const desktop = preview(),
-        phone = preview();
+      const page = preview();
+      const reloaded = preview();
       try {
-        for (const page of [desktop, phone])
-          page.render(createElement("span", null, "Same"));
-        const frames = [desktop.iframe, phone.iframe];
-        const node = desktop.doc.querySelector("span")!;
-        const origins = armTextOrigins(
-          captureTextOrigins(node, source, frames),
-          frames,
-          "Same"
+        page.doc.body.innerHTML = "<span>Same</span>";
+        const origins = captureTextOrigins(
+          page.doc.querySelector("span")!,
+          source
         );
-        await Promise.all([origins.get(desktop.doc), origins.get(phone.doc)]);
-        node.textContent = "Saved";
-        if (phoneUpdated) phone.render(createElement("span", null, "Saved"));
-        const receiver = statusReceiver(frames);
-        receiver.syncStudioCanvas(undefined, true, undefined, [
-          { ...receipt, origins },
-        ]);
-        desktop.render(createElement("span", null, "Saved"));
-        await vi.runAllTimersAsync();
-        if (phoneUpdated) {
-          expect(receiver.reloadFrame).not.toHaveBeenCalled();
-          expect(toast).toHaveBeenCalledExactlyOnceWith(
-            "Saved to your site's code",
-            { icon: "check" }
+        const receiver = saveReceiver([page.iframe]);
+
+        receiver.reloadFrame.mockImplementation((frame) => {
+          // Model the browser replacing the document inside the same iframe.
+          const newDocument = reloaded.doc;
+          vi.spyOn(frame, "contentDocument", "get").mockReturnValue(
+            newDocument
           );
-        } else {
-          expect(receiver.reloadFrame).toHaveBeenCalledExactlyOnceWith(
-            phone.iframe,
-            true
-          );
-          expect(toast).toHaveBeenCalledExactlyOnceWith(
-            "Check the page to confirm the text change."
-          );
-        }
+          newDocument.body.innerHTML = "<span></span>";
+          newDocument.querySelector("span")!.textContent = value;
+          Object.assign(reloaded.iframe.contentWindow!, {
+            __airshipFrame: {
+              elementSource: async () => (value === "unmapped" ? null : source),
+            },
+          });
+          frame.dispatchEvent(new Event("load"));
+          return true;
+        });
+        confirm(receiver, [{ ...receipt, origins }]);
+        await vi.advanceTimersByTimeAsync(4500);
+        expect(page.iframe.contentDocument).toBe(reloaded.doc);
+        expect(receiver.reloadFrame).toHaveBeenCalledOnce();
+        expect(vi.mocked(toast).mock.calls.map(([message]) => message)).toEqual(
+          value === "Same" ? [saved, warning] : [saved]
+        );
       } finally {
-        desktop.close();
-        phone.close();
+        vi.restoreAllMocks();
+        reloaded.close();
+        page.close();
         vi.useRealTimers();
       }
     }
   );
+
+  it("a confirmed Undo supersedes a pending save check", async () => {
+    vi.useFakeTimers();
+    vi.mocked(toast).mockClear();
+    const page = preview();
+    try {
+      page.doc.body.innerHTML = "<span>Same</span>";
+      const origins = captureTextOrigins(
+        page.doc.querySelector("span")!,
+        source
+      );
+      const receiver = Object.assign(saveReceiver([page.iframe]), {
+        refreshFrameStyles: vi.fn(),
+        refreshStudioInventory: vi.fn(),
+      });
+      confirm(receiver, [{ ...receipt, origins }]);
+      Reflect.get(AirshipApp.prototype, "reconcileSavedUndo").call(
+        receiver,
+        "save"
+      );
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(receiver.reloadFrame).not.toHaveBeenCalled();
+      expect(vi.mocked(toast).mock.calls.map(([message]) => message)).toEqual([
+        saved,
+        "Undone",
+      ]);
+    } finally {
+      page.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("requires a matching receipt for each sent edit", () => {
+    vi.mocked(toast).mockClear();
+    const receiver = saveReceiver([]);
+    confirm(
+      receiver,
+      [{ ...receipt, origins: new WeakMap() }],
+      [{ ...receipt, after: "Different" }]
+    );
+    expect(toast).toHaveBeenCalledExactlyOnceWith(
+      "Couldn’t confirm every text edit was saved."
+    );
+  });
 });

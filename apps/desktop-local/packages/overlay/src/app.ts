@@ -146,7 +146,6 @@ import {
   applySavedClasses,
   type CanvasTextUpdate,
   captureTextOrigins,
-  armTextOrigins,
   changedClasses,
   noteStartingStyles,
   type PagePrint,
@@ -5674,6 +5673,8 @@ export class AirshipApp {
     // Studio: remember what this save carries, so edits made while it runs
     // survive the clear that follows it.
     this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
+    window.clearTimeout(this.canvasRecheck);
+    this.canvasSync?.abort();
     this.studioSentText = request.studioSource
       ?.filter((op) => op.op === "text")
       .map((op) => ({
@@ -5682,13 +5683,9 @@ export class AirshipApp {
         source: op.target.source,
         classes: op.target.element.classes,
         tagName: op.target.element.tagName,
-        origins: armTextOrigins(
-          this.structureSet
-            .textEntries()
-            .find((entry) => entry.source === op.target.source)?.origins,
-          this.stage.loadedFrames?.() ?? [],
-          op.from
-        ),
+        origins: this.structureSet
+          .textEntries()
+          .find((entry) => entry.source === op.target.source)?.origins,
       }));
     if (target?.source?.studioPreview) {
       const id = target.source.studioPreview;
@@ -6942,24 +6939,39 @@ export class AirshipApp {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
     window.clearTimeout(this.canvasRecheck);
     this.canvasSync?.abort();
-    const checkPage = () => toast("Check the page to confirm the text change.");
     if (!frames.length) {
-      if (text) {
-        checkPage();
-      }
+      this.root.dataset.canvasSync = "skipped";
       return;
     }
     const ctl = new AbortController();
     this.canvasSync = ctl;
     this.root.dataset.canvasSync = "checking";
+    if (text) {
+      let warned = false;
+      const check = async (frame: HTMLIFrameElement) => {
+        const result = await syncTextFrame(
+          frame,
+          ctl.signal,
+          (target) => this.reloadFrame(target, true),
+          text
+        ).catch(() => "skipped");
+        if (result === "stale" && !ctl.signal.aborted && !warned) {
+          warned = true;
+          toast("Check the page to confirm the text change.");
+        }
+        return result;
+      };
+      void Promise.all(frames.map(check)).then((results) => {
+        if (!ctl.signal.aborted)
+          this.root.dataset.canvasSync = results.join(" ");
+      });
+      return;
+    }
     const shapes = sharedShapes(tracked, updates, ctl.signal);
     const reload = (frame: HTMLIFrameElement) => {
       if (
         reloaded.has(frame) ||
-        !this.reloadFrame(
-          frame,
-          Boolean(updates?.length || tracked?.size || text)
-        )
+        !this.reloadFrame(frame, Boolean(updates?.length || tracked?.size))
       ) {
         return false;
       }
@@ -6968,20 +6980,11 @@ export class AirshipApp {
     };
     Promise.all(
       frames.map((frame) =>
-        text
-          ? syncTextFrame(frame, ctl.signal, reload, text, !followUp)
-          : syncFrame(frame, ctl.signal, reload, shapes, tracked)
+        syncFrame(frame, ctl.signal, reload, shapes, tracked)
       )
     )
       .then((results) => {
         if (ctl.signal.aborted) {
-          return;
-        }
-        if (
-          text &&
-          this.stage.loadedFrames?.().some((frame) => !frames.includes(frame))
-        ) {
-          this.syncStudioCanvas(tracked, followUp, updates, text, reloaded);
           return;
         }
         // Read by the test drive; not shown to anyone.
@@ -6989,29 +6992,24 @@ export class AirshipApp {
         // Once more after Studio may have woken the site's file watcher (see
         // `wakeIfUnchanged`): a dev server that missed the save serves the
         // old page until then, so canvas and server looked the same.
-        if (text && results.some((result) => result !== "in-sync")) {
-          checkPage();
-        } else if (followUp) {
+        if (followUp) {
           this.canvasRecheck = window.setTimeout(
             () =>
-              this.syncStudioCanvas(tracked, false, updates, text, reloaded),
+              this.syncStudioCanvas(
+                tracked,
+                false,
+                updates,
+                undefined,
+                reloaded
+              ),
             CANVAS_RECHECK_MS
           );
-        } else if (text?.every((edit) => edit.undo)) {
-          toast("Undone. The page is back to how it was", {
-            icon: "rotate-ccw",
-          });
-        } else if (text) {
-          toast("Saved to your site's code", { icon: "check" });
         }
       })
       .catch((error: unknown) => {
         // A frame went away mid-check (a page change). The next save checks again.
         if (!ctl.signal.aborted) {
           this.root.dataset.canvasSync = `check failed: ${String(error)}`;
-          if (text) {
-            checkPage();
-          }
         }
       });
   }
@@ -7453,11 +7451,7 @@ export class AirshipApp {
     this.refreshFrameStyles(`undo-${jobId}`);
     this.wakeIfUnchanged(saved?.files ?? []);
     const text = saved?.text ?? observed?.text;
-    if (observed && this.hasPendingEdits()) {
-      if (text) {
-        toast("Check the page to confirm the text change.");
-      }
-    } else {
+    if (!(observed && this.hasPendingEdits())) {
       this.syncStudioCanvas(
         saved?.classes ?? observed?.classes,
         true,
@@ -7466,13 +7460,12 @@ export class AirshipApp {
           ...edit,
           before: edit.after,
           after: edit.before,
-          undo: true,
         }))
       );
     }
-    if (!text) {
-      toast("Undone. The page is back to how it was", { icon: "rotate-ccw" });
-    }
+    toast(text ? "Undone" : "Undone. The page is back to how it was", {
+      icon: "rotate-ccw",
+    });
     this.studioSaveFiles.delete(jobId);
     this.refreshStudioInventory();
   }
@@ -7534,6 +7527,7 @@ export class AirshipApp {
             })
           ),
         };
+        if (receipts) toast("Saved to your site's code", { icon: "check" });
         this.syncStudioCanvas(
           classes,
           true,
@@ -7558,22 +7552,27 @@ export class AirshipApp {
       );
       const sent = this.studioSentText;
       const text = sent?.length
-        ? sent.map((edit, i) => {
+        ? sent.flatMap((edit, i) => {
             const receipt = receipts?.[i];
-            const matches =
-              receipts?.length === sent.length &&
+            return receipts?.length === sent.length &&
               receipt &&
               receipt.source?.file === edit.source?.file &&
               receipt.source?.line === edit.source?.line &&
               receipt.source?.column === edit.source?.column &&
               receipt.tagName === edit.tagName &&
               receipt.before === edit.before &&
-              receipt.after === edit.after;
-            return matches
-              ? { ...receipt, origins: edit.origins }
-              : { ...edit, origins: undefined };
+              receipt.after === edit.after
+              ? [{ ...receipt, origins: edit.origins ?? new WeakMap() }]
+              : [];
           })
         : receipts;
+      if (text) {
+        if (sent?.length && text.length !== sent.length) {
+          toast("Couldn’t confirm every text edit was saved.");
+        } else {
+          toast("Saved to your site's code", { icon: "check" });
+        }
+      }
       this.studioSentText = undefined;
       this.studioSaveFiles.set(bundle.jobId, {
         classes: changedClasses(bundle.diffs),
@@ -7581,7 +7580,7 @@ export class AirshipApp {
         files,
         updates,
       });
-      if (!(this.applyingVisual || this.hasPendingEdits())) {
+      if (text || !(this.applyingVisual || this.hasPendingEdits())) {
         this.syncStudioCanvas(
           this.studioSaveFiles.get(bundle.jobId)?.classes,
           true,
@@ -7752,26 +7751,24 @@ export class AirshipApp {
     // HMR now own the real DOM, so drop tracking rather than restoring.
     // Studio's added-block previews are not React's: they go as soon as the
     // page re-renders with the saved markup, so nothing shows twice.
-    const text =
-      this.studioSaveFiles.get(bundle.jobId)?.text ??
-      (this.studioSentText?.length
-        ? this.studioSentText.map((edit) => ({ ...edit, origins: undefined }))
-        : undefined);
+    const text = this.studioSaveFiles.get(bundle.jobId)?.text;
+    const unconfirmedText = Boolean(this.studioSentText?.length && !text);
+    if (unconfirmedText) toast("Couldn’t confirm every text edit was saved.");
     this.studioSentText = undefined;
     if (this.studioFrame && bundle.status === "done") {
       // Once the previews have handed over, make sure the canvas shows what
       // the file now says (see `studio/canvas-sync.ts`).
       // Read by the test drive; not shown to anyone.
-      this.root.dataset.canvasSync = "handoff";
+      if (!(text || unconfirmedText)) this.root.dataset.canvasSync = "handoff";
       dropWhenReplaced(this.structureSet.insertedNodes())
-        .then(() =>
+        .then(() => {
+          if (text || unconfirmedText) return;
           this.syncStudioCanvas(
             this.studioSaveFiles.get(bundle.jobId)?.classes,
             true,
-            bundle.studioClassUpdates,
-            text
-          )
-        )
+            bundle.studioClassUpdates
+          );
+        })
         .catch((error: unknown) => {
           this.root.dataset.canvasSync = `handoff failed: ${String(error)}`;
         });
@@ -7795,6 +7792,7 @@ export class AirshipApp {
     if (
       bundle.status === "done" &&
       !text &&
+      !unconfirmedText &&
       !bundle.studioTextUpdates?.length &&
       !bundle.studioTextUpdate &&
       !(this.studio && bundle.styleWarning)

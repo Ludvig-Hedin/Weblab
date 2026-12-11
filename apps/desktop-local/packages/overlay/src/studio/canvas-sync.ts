@@ -365,193 +365,88 @@ function awaitingSavedClasses(
   });
 }
 
-interface HostFiber {
-  tag: number;
-  alternate?: HostFiber;
-  key: string | null;
-  memoizedProps: Record<string, unknown> | null;
-  return: HostFiber | null;
-  stateNode?: unknown;
-}
-
-function committedLabel(node: Element) {
-  // React DOM publishes current host props on commit. Studio edits the DOM
-  // only. A matching textContent can never substitute for this evidence.
-  const fiberKey = Object.keys(node).find((key) =>
-    key.startsWith("__reactFiber$")
-  );
-  if (!fiberKey) return null;
-  const props = Reflect.get(
-    node,
-    fiberKey.replace("__reactFiber$", "__reactProps$")
-  );
-  const host: HostFiber | undefined = Reflect.get(node, fiberKey);
-  if (!host || host.stateNode !== node || typeof props?.children !== "string") {
-    return null;
-  }
-  const current = [host, host.alternate].find(
-    (fiber) => fiber && fiber.memoizedProps === props
-  );
-  if (!current) {
-    return null;
-  }
-  const owners = [];
-  for (let fiber: HostFiber | null = current; fiber; fiber = fiber.return) {
-    // A keyed slot can be reused with a different record in its props.
-    if (
-      !fiber.return &&
-      (fiber.tag !== 3 ||
-        (fiber.stateNode as { current?: HostFiber })?.current !== fiber)
-    )
-      return null;
-    const fields =
-      fiber.key == null || fiber.tag === 7
-        ? []
-        : Object.entries(fiber.memoizedProps ?? {}).filter(
-            ([name]) => name !== "children"
-          );
-    owners.push({ fiber: new WeakRef(fiber), key: fiber.key, fields });
-  }
-  return { text: props.children as string, owners };
-}
-
-type Render = NonNullable<ReturnType<typeof committedLabel>>;
 interface TextOrigin {
   href: string;
   node: WeakRef<Element>;
-  render: Render;
-  preview: boolean;
-  verified?: string;
 }
 export type TextOrigins = WeakMap<Document, Promise<TextOrigin | null>>;
-export type CanvasTextUpdate = StudioTextReceipt & {
-  origins?: TextOrigins;
-  undo?: boolean;
-};
+export type CanvasTextUpdate = StudioTextReceipt & { origins?: TextOrigins };
 
-function sameOwners(a: Render, b: Render): boolean {
-  return (
-    a.owners.length === b.owners.length &&
-    a.owners.every((owner, i) => {
-      const current = b.owners[i];
-      const fiber = owner.fiber.deref();
-      const next = current?.fiber.deref();
-      return (
-        !!fiber &&
-        !!next &&
-        (next === fiber || next.alternate === fiber) &&
-        current.key === owner.key &&
-        current.fields.length === owner.fields.length &&
-        owner.fields.every(([key, value]) =>
-          current.fields.some(
-            ([name, other]) => key === name && Object.is(value, other)
-          )
-        )
-      );
-    })
-  );
-}
+const TEXT_LOOKUP_MS = 650;
+const TEXT_LOAD_MS = 1500;
 
-async function onlyMappedNode(
-  doc: Document,
-  source: StudioTextReceipt["source"]
-) {
-  const resolve = (
+async function readTextMappings(doc: Document) {
+  const agent = (
     doc.defaultView as (Window & { __airshipFrame?: FrameAgent }) | null
-  )?.__airshipFrame?.elementSource;
+  )?.__airshipFrame;
+  const resolve = agent?.elementSource;
   const body = doc.body;
-  if (!resolve || !source?.file || !source.line || !body) {
-    return null;
-  }
+  if (!resolve || !body) return null;
+
+  // A stalled lookup makes uniqueness unknown for the whole snapshot.
   const elements = body.getElementsByTagName("*");
   const nodes = Array.from(elements);
-  const locations = await Promise.all(nodes.map((el) => resolve(el))).catch(
-    () => null
-  );
-  if (
-    !locations ||
-    doc.body !== body ||
-    elements.length !== nodes.length ||
-    !nodes.every((el) => body.contains(el))
-  ) {
+  let timer: number | undefined;
+  try {
+    const locations = await Promise.race([
+      Promise.all(nodes.map((el) => resolve(el))),
+      new Promise<null>((done) => {
+        timer = window.setTimeout(() => done(null), TEXT_LOOKUP_MS);
+      }),
+    ]);
+    if (!locations) return null;
+    return (source: StudioTextReceipt["source"]) => {
+      if (
+        !source?.file ||
+        !source.line ||
+        doc.body !== body ||
+        elements.length !== nodes.length ||
+        !nodes.every((el) => body.contains(el))
+      ) {
+        return null;
+      }
+      const matches = nodes.filter((_, i) => {
+        const loc = locations[i];
+        return (
+          loc?.file === source.file &&
+          loc.line === source.line &&
+          (source.column === undefined || loc.column === source.column)
+        );
+      });
+      return matches.length === 1 ? matches[0] : null;
+    };
+  } catch {
     return null;
+  } finally {
+    window.clearTimeout(timer);
   }
-  const mapped = nodes.filter((_, i) => {
-    const loc = locations[i];
-    return (
-      loc?.file === source.file &&
-      loc.line === source.line &&
-      (source.column === undefined || loc.column === source.column)
-    );
-  });
-  return mapped.length === 1 ? mapped[0] : null;
 }
 
-/** Capture identities synchronously at edit entry, before an asynchronous
- * source lookup or a React commit can repurpose a slot in any preview. */
+/** Remember the edited node in each preview so a later replacement or
+ * navigation cannot trigger a reload. No framework-specific state is needed. */
 export function captureTextOrigins(
   node: Element,
   source: StudioTextReceipt["source"],
   frames: readonly HTMLIFrameElement[] = []
 ): TextOrigins {
   const origins: TextOrigins = new WeakMap();
-  const documents = new Set([
+  for (const doc of new Set([
     node.ownerDocument,
-    ...frames.map((frame) => frame.contentDocument),
-  ]);
-  for (const doc of documents) {
-    if (!doc?.body) {
-      continue;
-    }
-    const preview = doc === node.ownerDocument;
+    ...frames.map((f) => f.contentDocument),
+  ])) {
+    if (!doc?.body) continue;
     const href = doc.location.href;
-    const candidates = preview
-      ? [node]
-      : Array.from(doc.getElementsByTagName(node.localName));
-    const renders = new Map(candidates.map((el) => [el, committedLabel(el)]));
     origins.set(
       doc,
-      onlyMappedNode(doc, source)
-        .then((mapped) => {
-          const render = mapped && renders.get(mapped);
-          return mapped && render
-            ? { href, node: new WeakRef(mapped), render, preview }
-            : null;
-        })
-        .catch(() => null)
-    );
-  }
-  return origins;
-}
-
-/** Only a transition from the old framework value during this save counts.
- * Recheck the identities captured at edit entry before dispatching the write. */
-export function armTextOrigins(
-  origins: TextOrigins | undefined,
-  frames: readonly HTMLIFrameElement[],
-  before: string
-) {
-  const armed: TextOrigins = new WeakMap();
-  for (const frame of frames) {
-    const doc = frame.contentDocument;
-    const pending = doc && origins?.get(doc);
-    if (!doc || !pending) continue;
-    armed.set(
-      doc,
-      pending.then((origin) => {
-        const node = origin?.node.deref();
-        const current = node && committedLabel(node);
-        return origin &&
-          current &&
-          current.text === before &&
-          origin.render.text === before &&
-          sameOwners(origin.render, current)
-          ? origin
+      readTextMappings(doc).then((lookup) => {
+        const match = lookup?.(source);
+        return match && (doc !== node.ownerDocument || match === node)
+          ? { href, node: new WeakRef(match) }
           : null;
       })
     );
   }
-  return armed;
+  return origins;
 }
 
 export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
@@ -631,84 +526,97 @@ export type SyncResult =
   | "refreshed"
   | "previews-cleared"
   | "reloaded"
-  | "not verified"
   | "skipped";
 
+function waitForTextReload(
+  frame: HTMLIFrameElement,
+  reload: (frame: HTMLIFrameElement) => boolean | undefined,
+  signal: AbortSignal
+): Promise<Document | null> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(cancel, TEXT_LOAD_MS);
+    function finish(doc: Document | null) {
+      window.clearTimeout(timer);
+      frame.removeEventListener("load", loaded);
+      signal.removeEventListener("abort", cancel);
+      resolve(doc);
+    }
+    function loaded() {
+      finish(frame.contentDocument);
+    }
+    function cancel() {
+      finish(null);
+    }
+    frame.addEventListener("load", loaded);
+    signal.addEventListener("abort", cancel);
+    try {
+      if (signal.aborted || reload(frame) === false) cancel();
+    } catch {
+      cancel();
+    }
+  });
+}
+
+/** Only a stable, uniquely mapped label with different text is stale.
+ * The file has already been saved. An inconclusive check needs no action. */
 export async function syncTextFrame(
-  iframe: HTMLIFrameElement,
+  frame: HTMLIFrameElement,
   signal: AbortSignal,
-  reload: (iframe: HTMLIFrameElement) => boolean | undefined,
-  texts: readonly CanvasTextUpdate[],
-  checkOnly = false
-): Promise<"in-sync" | "not verified"> {
-  const doc = iframe.contentDocument;
-  if (!doc?.body || signal.aborted) {
-    return "not verified";
-  }
+  reload: (frame: HTMLIFrameElement) => boolean | undefined,
+  texts: readonly CanvasTextUpdate[]
+): Promise<"skipped" | "stale"> {
+  const doc = frame.contentDocument;
+  if (!doc?.body || signal.aborted) return "skipped";
+  const href = doc.location.href;
+  const current = (page: Document) =>
+    !signal.aborted &&
+    frame.isConnected &&
+    frame.contentDocument === page &&
+    page.location.href === href;
+  const settle = () =>
+    new Promise<void>((done) => window.setTimeout(done, QUIET_MS));
+  // A broadcast has no edit-entry origins. Snapshot its preview at receipt.
+  const initial = texts.some((t) => !t.origins) ? readTextMappings(doc) : null;
   const origins = await Promise.all(
-    texts.map((text) => text.origins?.get(doc))
+    texts.map(async (text) => {
+      if (text.origins) return text.origins.get(doc);
+      const node = (await initial)?.(text.source);
+      return node ? { href, node: new WeakRef(node) } : null;
+    })
   );
-  // Relinquish this frame's optimistic preview if React has yet to commit.
-  // Leave newer edits, peer previews, and replaced or repurposed nodes alone.
-  if (!checkOnly && !signal.aborted && iframe.contentDocument === doc) {
-    texts.forEach((text, i) => {
-      const origin = origins[i];
-      const node = origin?.node.deref();
-      const current = node && committedLabel(node);
-      if (
-        !text.undo &&
-        origin?.preview &&
-        node &&
-        current &&
-        sameOwners(origin.render, current) &&
-        origin.render.text === text.before &&
-        current.text === text.before &&
-        node.textContent === text.after &&
-        node.childNodes.length === 1 &&
-        node.firstChild?.nodeType === Node.TEXT_NODE
-      ) {
-        node.firstChild.nodeValue = text.before;
-      }
-    });
-  }
-  await settled(doc, signal);
-  const mapped = await Promise.all(
-    texts.map((text) => onlyMappedNode(doc, text.source))
-  );
-  const verified =
-    texts.length > 0 &&
-    texts.every((text, i) => {
-      const origin = origins[i];
-      const node = origin?.node.deref();
-      const current = node && committedLabel(node);
-      return (
-        origin &&
-        node &&
-        current &&
-        sameOwners(origin.render, current) &&
-        (text.undo ? origin.verified : origin.render.text) === text.before &&
-        text.before !== text.after &&
-        current.text === text.after &&
-        mapped[i] === node &&
-        origin.href === doc.location.href &&
-        doc.body.contains(node) &&
-        node.localName === text.tagName.toLowerCase() &&
-        !node.childElementCount &&
-        node.textContent === text.after
-      );
-    });
-  if (signal.aborted || iframe.contentDocument !== doc || !iframe.isConnected) {
-    return "not verified";
-  }
-  if (verified) {
-    texts.forEach((text, i) => {
-      const origin = origins[i];
-      if (origin && !text.undo) origin.verified = text.after;
-    });
-    return "in-sync";
-  }
-  reload(iframe);
-  return "not verified";
+  await settle();
+  if (!current(doc)) return "skipped";
+  const lookup = await readTextMappings(doc);
+  if (!lookup || !current(doc)) return "skipped";
+  const differs = (node: Element, edit: CanvasTextUpdate) =>
+    node.localName === edit.tagName.toLowerCase() &&
+    !node.childElementCount &&
+    node.textContent !== edit.after;
+  const stale = texts.filter((text, i) => {
+    const node = lookup(text.source);
+    const origin = origins[i];
+    return (
+      node &&
+      origin?.href === href &&
+      origin.node.deref() === node &&
+      differs(node, text)
+    );
+  });
+  if (!stale.length) return "skipped";
+
+  const loaded = await waitForTextReload(frame, reload, signal);
+  if (!loaded?.body || !current(loaded)) return "skipped";
+  const loadedNodes = new Set(loaded.body.getElementsByTagName("*"));
+  await settle();
+  if (!current(loaded)) return "skipped";
+  const fresh = await readTextMappings(loaded);
+  if (!fresh || !current(loaded)) return "skipped";
+  return stale.some((text) => {
+    const node = fresh(text.source);
+    return node && loadedNodes.has(node) && differs(node, text);
+  })
+    ? "stale"
+    : "skipped";
 }
 
 /**
