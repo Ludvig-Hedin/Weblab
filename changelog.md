@@ -1,5 +1,9 @@
 # Changelog
 
+## Weblab Studio — 2026-12-11
+
+- Text saves now confirm each edited label against React’s committed text in every open preview. An ambiguous row or stale preview shows “Check the page”. Both source writes and Undo use the existing checkpoint path. Verified with React 19, batch-save and two-preview regression tests.
+
 ## Weblab Studio — 2026-12-10
 
 - Calmer editor frame: the top bar shows the site's name, the bottom bar drops controls that were already in the top bar, the component bar is a neutral pill, and the selection toolbar no longer covers the other bars.

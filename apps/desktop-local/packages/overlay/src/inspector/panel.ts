@@ -134,7 +134,13 @@ export interface ComponentPanelHooks {
   ) => { element: HTMLElement; exclusive: boolean } | null;
 }
 
+type TextOrigins = import("../studio/canvas-sync").TextOrigins;
+
 export interface DesignPanelDeps {
+  captureTextOrigins?: (
+    node: Element,
+    source: SourceLocation | null
+  ) => TextOrigins | undefined;
   /** Accumulates HTML attribute edits (`alt`, `loading`, `autoplay`, …). */
   attrSet: AttrSet;
   changeSet: ChangeSet;
@@ -555,7 +561,12 @@ export class DesignPanel {
    *
    * Keyed by node, so a stale snapshot is inert rather than wrong.
    */
+  private readonly fieldOrigins = new WeakMap<
+    Element,
+    TextOrigins | undefined
+  >();
   private textCtx: {
+    origins?: TextOrigins;
     element: ElementContext;
     node: Element;
     /** Set for a component property edited in place: the edit is a prop, not text. */
@@ -1013,7 +1024,12 @@ export class DesignPanel {
     if (!(sel && target && sel.node === target)) {
       return false;
     }
-    this.textCtx = { element: sel.element, node: target, source: sel.source };
+    this.textCtx = {
+      element: sel.element,
+      node: target,
+      source: sel.source,
+      origins: this.deps.captureTextOrigins?.(target, sel.source),
+    };
     // The caret arrives in screen space, because that is what a pointer event
     // reports. The editor works in the node's own document's coordinates, which
     // on the canvas is a frame's viewport at 1×.
@@ -1078,6 +1094,7 @@ export class DesignPanel {
    */
   private commitText(
     ctx: {
+      origins?: TextOrigins;
       element: ElementContext;
       node: Element;
       source: SourceLocation | null;
@@ -1093,6 +1110,7 @@ export class DesignPanel {
       ctx.node.textContent = to;
     }
     this.deps.structureSet.recordText({
+      origins: ctx.origins,
       element: ctx.element,
       from,
       node: ctx.node,
@@ -1103,6 +1121,7 @@ export class DesignPanel {
       element: ctx.element,
       from,
       kind: "text",
+      origins: ctx.origins,
       node: ctx.node,
       source: ctx.source,
       to,
@@ -1134,7 +1153,12 @@ export class DesignPanel {
       this.endTextEdit();
     }
     this.commitText(
-      { element: sel.element, node, source: sel.source },
+      {
+        element: sel.element,
+        node,
+        source: sel.source,
+        origins: this.fieldOrigins.get(node),
+      },
       node.textContent ?? "",
       value,
       true
@@ -1444,6 +1468,15 @@ export class DesignPanel {
     onAttr: (node, attribute, value) => this.recordAttr(node, attribute, value),
     onChange: (property, value) => this.onChange(property, value),
     onText: (node, value) => this.recordText(node, value),
+    onTextFocus: (node) => {
+      const selection = this.selection;
+      this.fieldOrigins.set(
+        node,
+        selection?.node === node
+          ? this.deps.captureTextOrigins?.(node, selection.source)
+          : undefined
+      );
+    },
     recordOn: (node, property, value) => this.recordOn(node, property, value),
     redrawOutline: () => this.deps.controller.drawOutline(),
     refresh: () => this.refresh(),

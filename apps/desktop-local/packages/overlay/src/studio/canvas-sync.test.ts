@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   alignServerClasses,
   applySavedClasses,
-  captureTextOrigin,
+  captureTextOrigins,
   changedClasses,
   matchesSavedShape,
   noteStartingStyles,
@@ -366,6 +366,31 @@ function frameWith(canvasHtml: string, serverHtml: string) {
   return { doc, iframe, view };
 }
 
+// A committed host for source-mapping fixtures. Real React commits, keys
+// and multiple roots are exercised through the save-status tests.
+function hostLabel(node: Element, value: string) {
+  const props = { children: value };
+  const root = { tag: 3, return: null, key: null, stateNode: {} };
+  Object.assign(root.stateNode, { current: root });
+  const fiber = Reflect.get(node, "__reactFiber$fixture") ?? {
+    tag: 5,
+    stateNode: node,
+    key: null,
+    return: root,
+  };
+  fiber.memoizedProps = props;
+  Object.assign(node, {
+    __reactFiber$fixture: fiber,
+    __reactProps$fixture: props,
+  });
+  node.textContent = value;
+}
+function captureOrigin(node: Element, source: { file: string; line: number }) {
+  const preview = node.textContent;
+  hostLabel(node, "Same");
+  node.textContent = preview;
+  return captureTextOrigins(node, source);
+}
 describe("syncFrame", () => {
   it("reloads instead of applying a sole footer image receipt to a sole header image", async () => {
     const { doc, iframe } = frameWith(
@@ -489,15 +514,13 @@ describe("syncFrame", () => {
         const reload = vi.fn();
         const text = {
           ...receipt,
-          origin: captureTextOrigin(target, source),
+          origins: captureOrigin(target, source),
         };
+        hostLabel(target, receipt.after);
         expect(
-          await syncTextFrame(
-            iframe,
-            new AbortController().signal,
-            reload,
-            text
-          )
+          await syncTextFrame(iframe, new AbortController().signal, reload, [
+            text,
+          ])
         ).toBe("in-sync");
         expect(target.textContent).toBe("Saved");
         expect(other?.outerHTML).toBe(original);
@@ -527,8 +550,8 @@ describe("syncFrame", () => {
         if (!selected) {
           throw new Error("Missing first label");
         }
-        const origin = captureTextOrigin(selected, source);
-        await origin;
+        const origins = captureOrigin(selected, source);
+        await origins.get(doc);
         // No DOM node moves: React repurposes both existing list positions.
         selected.setAttribute("data-item", "B");
         selected.textContent = "Other";
@@ -545,14 +568,11 @@ describe("syncFrame", () => {
           iframe.dispatchEvent(new Event("load"));
           return true;
         });
-        const text = { ...receipt, after, before, origin };
+        const text = { ...receipt, after, before, origins };
         expect(
-          await syncTextFrame(
-            iframe,
-            new AbortController().signal,
-            reload,
-            text
-          )
+          await syncTextFrame(iframe, new AbortController().signal, reload, [
+            text,
+          ])
         ).toBe("not verified");
         expect(reload).toHaveBeenCalledOnce();
         expect(view.fetch).not.toHaveBeenCalled();
@@ -604,17 +624,19 @@ describe("syncFrame", () => {
         if (!selected) {
           throw new Error("Missing selected span");
         }
-        const origin = captureTextOrigin(selected, source);
+        const origins = captureOrigin(selected, source);
         const reload = vi.fn(() => {
           doc.body.innerHTML = `<ul>${live}</ul>`;
           iframe.dispatchEvent(new Event("load"));
           return true;
         });
         expect(
-          await syncTextFrame(iframe, new AbortController().signal, reload, {
-            ...receipt,
-            origin,
-          })
+          await syncTextFrame(iframe, new AbortController().signal, reload, [
+            {
+              ...receipt,
+              origins,
+            },
+          ])
         ).toBe(expected);
         expect(reload).toHaveBeenCalledOnce();
       } finally {
@@ -654,8 +676,8 @@ describe("syncFrame", () => {
                 : null,
           },
         });
-        const origin = captureTextOrigin(doc.querySelector("span")!, source);
-        await origin;
+        const origins = captureOrigin(doc.querySelector("span")!, source);
+        await origins.get(doc);
         doc.querySelector("ul")!.innerHTML = wrong;
         const reload = vi.fn(() => {
           doc.querySelector("ul")!.innerHTML = wrong;
@@ -663,10 +685,12 @@ describe("syncFrame", () => {
           return true;
         });
         expect(
-          await syncTextFrame(iframe, new AbortController().signal, reload, {
-            ...receipt,
-            origin,
-          })
+          await syncTextFrame(iframe, new AbortController().signal, reload, [
+            {
+              ...receipt,
+              origins,
+            },
+          ])
         ).toBe("not verified");
         expect(reload).toHaveBeenCalledOnce();
         expect(doc.querySelectorAll("span")[1]?.textContent).toBe("Same");
@@ -692,8 +716,8 @@ describe("syncFrame", () => {
             el.localName === "span" ? source : null,
         },
       });
-      const origin = captureTextOrigin(doc.querySelector("span")!, source);
-      await origin;
+      const origins = captureOrigin(doc.querySelector("span")!, source);
+      await origins.get(doc);
       doc.body.innerHTML = wrong;
       const reload = vi.fn(() => {
         doc.body.innerHTML = wrong;
@@ -701,10 +725,12 @@ describe("syncFrame", () => {
         return true;
       });
       expect(
-        await syncTextFrame(iframe, new AbortController().signal, reload, {
-          ...receipt,
-          origin,
-        })
+        await syncTextFrame(iframe, new AbortController().signal, reload, [
+          {
+            ...receipt,
+            origins,
+          },
+        ])
       ).toBe("not verified");
       expect(reload).toHaveBeenCalledOnce();
       expect(doc.querySelector("#row-1")?.lastElementChild?.textContent).toBe(
@@ -728,17 +754,19 @@ describe("syncFrame", () => {
             el.localName === "span" ? source : null,
         },
       });
-      const origin = captureTextOrigin(doc.querySelector("span")!, source);
+      const origins = captureOrigin(doc.querySelector("span")!, source);
       const reload = () => {
         doc.body.innerHTML = after;
         iframe.dispatchEvent(new Event("load"));
         return true;
       };
       expect(
-        await syncTextFrame(iframe, new AbortController().signal, reload, {
-          ...receipt,
-          origin,
-        })
+        await syncTextFrame(iframe, new AbortController().signal, reload, [
+          {
+            ...receipt,
+            origins,
+          },
+        ])
       ).toBe("not verified");
     } finally {
       iframe.remove();
@@ -759,11 +787,15 @@ describe("syncFrame", () => {
       });
       const node = doc.querySelector("span")!;
       const reload = vi.fn();
+      const origins = captureOrigin(node, source);
+      hostLabel(node, receipt.after);
       expect(
-        await syncTextFrame(iframe, new AbortController().signal, reload, {
-          ...receipt,
-          origin: captureTextOrigin(node, source),
-        })
+        await syncTextFrame(iframe, new AbortController().signal, reload, [
+          {
+            ...receipt,
+            origins,
+          },
+        ])
       ).toBe("in-sync");
       expect(node.textContent).toBe("Saved");
       expect(reload).not.toHaveBeenCalled();
@@ -789,11 +821,15 @@ describe("syncFrame", () => {
         },
       });
       const reload = vi.fn(() => false);
+      const origins = captureOrigin(target, source);
+      hostLabel(target, receipt.after);
       expect(
-        await syncTextFrame(iframe, new AbortController().signal, reload, {
-          ...receipt,
-          origin: captureTextOrigin(target, source),
-        })
+        await syncTextFrame(iframe, new AbortController().signal, reload, [
+          {
+            ...receipt,
+            origins,
+          },
+        ])
       ).toBe("in-sync");
       expect(target.textContent).toBe("Saved");
       expect(target.nextElementSibling?.textContent).toBe("Same");
@@ -826,8 +862,8 @@ describe("syncFrame", () => {
         if (!selected) {
           throw new Error("Missing first label");
         }
-        const origin = captureTextOrigin(selected, source);
-        await origin;
+        const origins = captureOrigin(selected, source);
+        await origins.get(doc);
         const reload = vi.fn(() => {
           doc.body.innerHTML =
             failure === "wrong index"
@@ -845,10 +881,12 @@ describe("syncFrame", () => {
           return true;
         });
         expect(
-          await syncTextFrame(iframe, new AbortController().signal, reload, {
-            ...receipt,
-            origin,
-          })
+          await syncTextFrame(iframe, new AbortController().signal, reload, [
+            {
+              ...receipt,
+              origins,
+            },
+          ])
         ).toBe("not verified");
         expect(reload).toHaveBeenCalledOnce();
       } finally {
@@ -877,8 +915,8 @@ describe("syncFrame", () => {
         if (!selected) {
           throw new Error("Missing selected span");
         }
-        const origin = captureTextOrigin(selected, source);
-        await origin;
+        const origins = captureOrigin(selected, source);
+        await origins.get(doc);
         doc.body.innerHTML = label("B", "Saved");
         const reload = vi.fn(() => {
           if (reloadedText !== undefined) {
@@ -888,10 +926,12 @@ describe("syncFrame", () => {
           return true;
         });
         expect(
-          await syncTextFrame(iframe, new AbortController().signal, reload, {
-            ...receipt,
-            origin,
-          })
+          await syncTextFrame(iframe, new AbortController().signal, reload, [
+            {
+              ...receipt,
+              origins,
+            },
+          ])
         ).toBe("not verified");
         expect(reload).toHaveBeenCalledOnce();
       } finally {
@@ -908,7 +948,7 @@ describe("syncFrame", () => {
       if (!selected) {
         throw new Error("Missing selected span");
       }
-      const origin = captureTextOrigin(selected, source);
+      const origins = captureOrigin(selected, source);
       const reload = vi.fn(() => {
         expect(selected.textContent).toBe("Same");
         Object.assign(view, {
@@ -919,10 +959,12 @@ describe("syncFrame", () => {
         return true;
       });
       expect(
-        await syncTextFrame(iframe, new AbortController().signal, reload, {
-          ...receipt,
-          origin,
-        })
+        await syncTextFrame(iframe, new AbortController().signal, reload, [
+          {
+            ...receipt,
+            origins,
+          },
+        ])
       ).toBe("not verified");
       expect(reload).toHaveBeenCalledOnce();
       expect(view.fetch).not.toHaveBeenCalled();
@@ -943,7 +985,7 @@ describe("syncFrame", () => {
       if (!selected) {
         throw new Error("Missing selected span");
       }
-      const origin = captureTextOrigin(selected, source);
+      const origins = captureOrigin(selected, source);
       const reload = vi.fn(() => {
         expect(selected.textContent).toBe("Same");
         doc.body.innerHTML = saved;
@@ -951,10 +993,12 @@ describe("syncFrame", () => {
         return true;
       });
       expect(
-        await syncTextFrame(iframe, new AbortController().signal, reload, {
-          ...receipt,
-          origin,
-        })
+        await syncTextFrame(iframe, new AbortController().signal, reload, [
+          {
+            ...receipt,
+            origins,
+          },
+        ])
       ).toBe("not verified");
       expect(reload).toHaveBeenCalledOnce();
     } finally {

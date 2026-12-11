@@ -1,4 +1,4 @@
-import type { JobDiffBundle } from "@airship/protocol";
+import type { StudioTextReceipt } from "@airship/protocol";
 
 import type { FrameAgent } from "../frame-agent";
 
@@ -365,26 +365,104 @@ function awaitingSavedClasses(
   });
 }
 
-type TextReceipt = NonNullable<JobDiffBundle["studioTextUpdate"]>;
+interface HostFiber {
+  tag: number;
+  alternate?: HostFiber;
+  key: string | null;
+  memoizedProps: Record<string, unknown> | null;
+  return: HostFiber | null;
+  stateNode?: unknown;
+}
+
+function committedLabel(node: Element) {
+  // React DOM publishes current host props on commit. Studio edits the DOM
+  // only. A matching textContent can never substitute for this evidence.
+  const fiberKey = Object.keys(node).find((key) =>
+    key.startsWith("__reactFiber$")
+  );
+  if (!fiberKey) return null;
+  const props = Reflect.get(
+    node,
+    fiberKey.replace("__reactFiber$", "__reactProps$")
+  );
+  const host: HostFiber | undefined = Reflect.get(node, fiberKey);
+  if (!host || host.stateNode !== node || typeof props?.children !== "string") {
+    return null;
+  }
+  const current = [host, host.alternate].find(
+    (fiber) => fiber && fiber.memoizedProps === props
+  );
+  if (!current) {
+    return null;
+  }
+  const owners = [];
+  for (let fiber: HostFiber | null = current; fiber; fiber = fiber.return) {
+    // A keyed slot can be reused with a different record in its props.
+    if (
+      !fiber.return &&
+      (fiber.tag !== 3 ||
+        (fiber.stateNode as { current?: HostFiber })?.current !== fiber)
+    )
+      return null;
+    const fields =
+      fiber.key == null || fiber.tag === 7
+        ? []
+        : Object.entries(fiber.memoizedProps ?? {}).filter(
+            ([name]) => name !== "children"
+          );
+    owners.push({ fiber: new WeakRef(fiber), key: fiber.key, fields });
+  }
+  return { text: props.children as string, owners };
+}
+
+type Render = NonNullable<ReturnType<typeof committedLabel>>;
 interface TextOrigin {
   href: string;
   node: WeakRef<Element>;
+  render: Render;
+  preview: boolean;
+  verified?: string;
 }
-export type CanvasTextUpdate = TextReceipt & {
-  origin?: Promise<TextOrigin | null>;
+export type TextOrigins = WeakMap<Document, Promise<TextOrigin | null>>;
+export type CanvasTextUpdate = StudioTextReceipt & {
+  origins?: TextOrigins;
   undo?: boolean;
 };
 
-async function isOnlyMappedNode(node: Element, source: TextReceipt["source"]) {
-  const doc = node.ownerDocument;
+function sameOwners(a: Render, b: Render): boolean {
+  return (
+    a.owners.length === b.owners.length &&
+    a.owners.every((owner, i) => {
+      const current = b.owners[i];
+      const fiber = owner.fiber.deref();
+      const next = current?.fiber.deref();
+      return (
+        !!fiber &&
+        !!next &&
+        (next === fiber || next.alternate === fiber) &&
+        current.key === owner.key &&
+        current.fields.length === owner.fields.length &&
+        owner.fields.every(([key, value]) =>
+          current.fields.some(
+            ([name, other]) => key === name && Object.is(value, other)
+          )
+        )
+      );
+    })
+  );
+}
+
+async function onlyMappedNode(
+  doc: Document,
+  source: StudioTextReceipt["source"]
+) {
   const resolve = (
     doc.defaultView as (Window & { __airshipFrame?: FrameAgent }) | null
   )?.__airshipFrame?.elementSource;
   const body = doc.body;
-  if (!resolve || !source?.file || !source.line || !body?.contains(node)) {
-    return false;
+  if (!resolve || !source?.file || !source.line || !body) {
+    return null;
   }
-
   const elements = body.getElementsByTagName("*");
   const nodes = Array.from(elements);
   const locations = await Promise.all(nodes.map((el) => resolve(el))).catch(
@@ -396,7 +474,7 @@ async function isOnlyMappedNode(node: Element, source: TextReceipt["source"]) {
     elements.length !== nodes.length ||
     !nodes.every((el) => body.contains(el))
   ) {
-    return false;
+    return null;
   }
   const mapped = nodes.filter((_, i) => {
     const loc = locations[i];
@@ -406,31 +484,74 @@ async function isOnlyMappedNode(node: Element, source: TextReceipt["source"]) {
       (source.column === undefined || loc.column === source.column)
     );
   });
-  return mapped.length === 1 && mapped[0] === node;
+  return mapped.length === 1 ? mapped[0] : null;
 }
 
-export async function captureTextOrigin(
+/** Capture identities synchronously at edit entry, before an asynchronous
+ * source lookup or a React commit can repurpose a slot in any preview. */
+export function captureTextOrigins(
   node: Element,
-  source: TextReceipt["source"]
-): Promise<TextOrigin | null> {
-  const href = node.ownerDocument.defaultView?.location.href;
-  return href && (await isOnlyMappedNode(node, source))
-    ? { href, node: new WeakRef(node) }
-    : null;
+  source: StudioTextReceipt["source"],
+  frames: readonly HTMLIFrameElement[] = []
+): TextOrigins {
+  const origins: TextOrigins = new WeakMap();
+  const documents = new Set([
+    node.ownerDocument,
+    ...frames.map((frame) => frame.contentDocument),
+  ]);
+  for (const doc of documents) {
+    if (!doc?.body) {
+      continue;
+    }
+    const preview = doc === node.ownerDocument;
+    const href = doc.location.href;
+    const candidates = preview
+      ? [node]
+      : Array.from(doc.getElementsByTagName(node.localName));
+    const renders = new Map(candidates.map((el) => [el, committedLabel(el)]));
+    origins.set(
+      doc,
+      onlyMappedNode(doc, source)
+        .then((mapped) => {
+          const render = mapped && renders.get(mapped);
+          return mapped && render
+            ? { href, node: new WeakRef(mapped), render, preview }
+            : null;
+        })
+        .catch(() => null)
+    );
+  }
+  return origins;
 }
 
-function applyText(node: Element, value: string): void {
-  if (node.textContent === value) {
-    return;
+/** Only a transition from the old framework value during this save counts.
+ * Recheck the identities captured at edit entry before dispatching the write. */
+export function armTextOrigins(
+  origins: TextOrigins | undefined,
+  frames: readonly HTMLIFrameElement[],
+  before: string
+) {
+  const armed: TextOrigins = new WeakMap();
+  for (const frame of frames) {
+    const doc = frame.contentDocument;
+    const pending = doc && origins?.get(doc);
+    if (!doc || !pending) continue;
+    armed.set(
+      doc,
+      pending.then((origin) => {
+        const node = origin?.node.deref();
+        const current = node && committedLabel(node);
+        return origin &&
+          current &&
+          current.text === before &&
+          origin.render.text === before &&
+          sameOwners(origin.render, current)
+          ? origin
+          : null;
+      })
+    );
   }
-  if (!node.childNodes.length) {
-    node.append(node.ownerDocument.createTextNode(value));
-  } else if (
-    node.childNodes.length === 1 &&
-    node.firstChild?.nodeType === Node.TEXT_NODE
-  ) {
-    node.firstChild.nodeValue = value;
-  }
+  return armed;
 }
 
 export type ShapeReader = (view: Window) => Promise<string[] | "reload" | null>;
@@ -517,40 +638,76 @@ export async function syncTextFrame(
   iframe: HTMLIFrameElement,
   signal: AbortSignal,
   reload: (iframe: HTMLIFrameElement) => boolean | undefined,
-  text: CanvasTextUpdate,
+  texts: readonly CanvasTextUpdate[],
   checkOnly = false
 ): Promise<"in-sync" | "not verified"> {
   const doc = iframe.contentDocument;
   if (!doc?.body || signal.aborted) {
     return "not verified";
   }
+  const origins = await Promise.all(
+    texts.map((text) => text.origins?.get(doc))
+  );
+  // Relinquish this frame's optimistic preview if React has yet to commit.
+  // Leave newer edits, peer previews, and replaced or repurposed nodes alone.
+  if (!checkOnly && !signal.aborted && iframe.contentDocument === doc) {
+    texts.forEach((text, i) => {
+      const origin = origins[i];
+      const node = origin?.node.deref();
+      const current = node && committedLabel(node);
+      if (
+        !text.undo &&
+        origin?.preview &&
+        node &&
+        current &&
+        sameOwners(origin.render, current) &&
+        origin.render.text === text.before &&
+        current.text === text.before &&
+        node.textContent === text.after &&
+        node.childNodes.length === 1 &&
+        node.firstChild?.nodeType === Node.TEXT_NODE
+      ) {
+        node.firstChild.nodeValue = text.before;
+      }
+    });
+  }
   await settled(doc, signal);
-  const origin = await text.origin;
-  const node = origin?.node.deref();
-  if (
-    node &&
-    node.ownerDocument === doc &&
-    doc === iframe.contentDocument &&
-    !signal.aborted &&
-    (await isOnlyMappedNode(node, text.source)) &&
-    !signal.aborted &&
-    iframe.isConnected &&
-    doc === iframe.contentDocument &&
-    origin?.href === doc.location.href &&
-    doc.body.contains(node) &&
-    node.localName === text.tagName.toLowerCase() &&
-    !node.childElementCount
-  ) {
-    if (!checkOnly) {
-      applyText(node, text.after);
-    }
-    if (node.textContent === text.after) {
-      return "in-sync";
-    }
+  const mapped = await Promise.all(
+    texts.map((text) => onlyMappedNode(doc, text.source))
+  );
+  const verified =
+    texts.length > 0 &&
+    texts.every((text, i) => {
+      const origin = origins[i];
+      const node = origin?.node.deref();
+      const current = node && committedLabel(node);
+      return (
+        origin &&
+        node &&
+        current &&
+        sameOwners(origin.render, current) &&
+        (text.undo ? origin.verified : origin.render.text) === text.before &&
+        text.before !== text.after &&
+        current.text === text.after &&
+        mapped[i] === node &&
+        origin.href === doc.location.href &&
+        doc.body.contains(node) &&
+        node.localName === text.tagName.toLowerCase() &&
+        !node.childElementCount &&
+        node.textContent === text.after
+      );
+    });
+  if (signal.aborted || iframe.contentDocument !== doc || !iframe.isConnected) {
+    return "not verified";
   }
-  if (!signal.aborted && doc === iframe.contentDocument) {
-    reload(iframe);
+  if (verified) {
+    texts.forEach((text, i) => {
+      const origin = origins[i];
+      if (origin && !text.undo) origin.verified = text.after;
+    });
+    return "in-sync";
   }
+  reload(iframe);
   return "not verified";
 }
 

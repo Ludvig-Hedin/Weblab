@@ -21,9 +21,12 @@
  * still writing into it.
  */
 
+import { createElement, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { AirshipApp, reconcileJob } from "./app";
-import { captureTextOrigin } from "./studio/canvas-sync";
+import { armTextOrigins, captureTextOrigins } from "./studio/canvas-sync";
 import { toast } from "./toast";
 
 vi.mock("./toast", { spy: true });
@@ -146,6 +149,52 @@ describe("Studio save broadcasts", () => {
   );
 });
 
+const source = { file: "labels.tsx", line: 12, column: 8 };
+const receipt = {
+  before: "Same",
+  after: "Saved",
+  classes: [],
+  source,
+  tagName: "span",
+};
+
+function preview() {
+  const iframe = document.createElement("iframe");
+  document.body.append(iframe);
+  const doc = iframe.contentDocument!;
+  const root = createRoot(doc.body);
+  Object.assign(iframe.contentWindow!, {
+    __airshipFrame: {
+      elementSource: async (node: Element) =>
+        node.localName === "span"
+          ? {
+              ...source,
+              line: Number(node.getAttribute("data-line") ?? source.line),
+            }
+          : null,
+    },
+  });
+  return {
+    iframe,
+    doc,
+    render: (tree: ReactNode) => flushSync(() => root.render(tree)),
+    close: () => {
+      root.unmount();
+      iframe.remove();
+    },
+  };
+}
+
+function statusReceiver(frames: HTMLIFrameElement[]) {
+  return {
+    root: document.createElement("div"),
+    stage: { loadedFrames: () => frames },
+    studioFrame: {},
+    reloadFrame: vi.fn(() => true),
+    syncStudioCanvas: Reflect.get(AirshipApp.prototype, "syncStudioCanvas"),
+  };
+}
+
 describe("Studio text feedback", () => {
   it.each([
     "unique",
@@ -154,83 +203,230 @@ describe("Studio text feedback", () => {
     "replaced",
     "overwritten",
     "new sibling",
-  ])(
-    "reports only what the canvas confirmed for a %s label",
-    async (scenario) => {
+    "optimistic only",
+  ])("reports only what React confirmed for a %s label", async (scenario) => {
+    vi.useFakeTimers();
+    vi.mocked(toast).mockClear();
+    const page = preview();
+    try {
+      const label = (value: string, key = "a") =>
+        createElement("span", { key }, value);
+      page.render([
+        label("Same"),
+        scenario === "repeated" && label("Same", "b"),
+      ]);
+      const node = page.doc.querySelector("span")!;
+      const text = { ...receipt, origins: captureTextOrigins(node, source) };
+      const receiver = statusReceiver([page.iframe]);
+      node.textContent = "Saved";
+      receiver.syncStudioCanvas(undefined, true, undefined, [text]);
+      if (scenario !== "optimistic only") {
+        page.render([
+          label("Saved"),
+          scenario === "repeated" && label("Saved", "b"),
+        ]);
+      }
+      await vi.advanceTimersByTimeAsync(1000);
+      if (scenario === "replaced") page.render([label("Saved", "replacement")]);
+      if (scenario === "new sibling")
+        page.render([label("Saved"), label("Saved", "b")]);
+      if (scenario === "overwritten") page.render([label("Same")]);
+      await vi.runAllTimersAsync();
+      if (scenario === "undo") {
+        expect(toast).toHaveBeenLastCalledWith("Saved to your site's code", {
+          icon: "check",
+        });
+        vi.mocked(toast).mockClear();
+        receiver.syncStudioCanvas(undefined, true, undefined, [
+          { ...text, before: "Saved", after: "Same", undo: true },
+        ]);
+        page.render([label("Same")]);
+        await vi.runAllTimersAsync();
+        expect(toast).toHaveBeenCalledWith(
+          "Undone. The page is back to how it was",
+          { icon: "rotate-ccw" }
+        );
+      } else if (scenario === "unique") {
+        expect(toast).toHaveBeenCalledWith("Saved to your site's code", {
+          icon: "check",
+        });
+      } else {
+        expect(toast).toHaveBeenCalledWith(
+          "Check the page to confirm the text change."
+        );
+        expect(receiver.reloadFrame).toHaveBeenCalledOnce();
+      }
+      expect(toast).toHaveBeenCalledTimes(1);
+    } finally {
+      page.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects a keyed React 19 slot reused for row B with the original JSX mapping", async () => {
+    vi.useFakeTimers();
+    vi.mocked(toast).mockClear();
+    const page = preview();
+    try {
+      let value = "Same";
+      function Slot({ row }: { row: string }) {
+        return createElement("span", { "data-row": row }, value);
+      }
+      const slot = (row: string) => createElement(Slot, { key: "slot", row });
+      page.render(slot("A"));
+      const node = page.doc.querySelector("span")!;
+      const origins = captureTextOrigins(node, source);
+      node.textContent = "Saved";
+      const receiver = statusReceiver([page.iframe]);
+      receiver.syncStudioCanvas(undefined, true, undefined, [
+        { ...receipt, origins },
+      ]);
+      value = "Saved";
+      page.render(slot("B"));
+      expect(page.doc.querySelector("span")).toBe(node);
+      await vi.runAllTimersAsync();
+      expect(toast).toHaveBeenCalledExactlyOnceWith(
+        "Check the page to confirm the text change."
+      );
+      expect(receiver.reloadFrame).toHaveBeenCalledExactlyOnceWith(
+        page.iframe,
+        true
+      );
+    } finally {
+      page.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects a framework change that already landed before Save was sent", async () => {
+    vi.useFakeTimers();
+    vi.mocked(toast).mockClear();
+    const page = preview();
+    try {
+      page.render(createElement("span", null, "Same"));
+      const node = page.doc.querySelector("span")!;
+      const atEdit = captureTextOrigins(node, source);
+      page.render(createElement("span", null, "Saved"));
+      const frames = [page.iframe];
+      const origins = armTextOrigins(atEdit, frames, "Same");
+      const receiver = statusReceiver(frames);
+      receiver.syncStudioCanvas(undefined, true, undefined, [
+        { ...receipt, origins },
+      ]);
+      await vi.runAllTimersAsync();
+      expect(toast).toHaveBeenCalledExactlyOnceWith(
+        "Check the page to confirm the text change."
+      );
+    } finally {
+      page.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([0, 1, 2])(
+    "verifies a two-label save when %i labels have rendered",
+    async (count) => {
       vi.useFakeTimers();
       vi.mocked(toast).mockClear();
-      const iframe = document.createElement("iframe");
-      document.body.append(iframe);
+      const page = preview();
       try {
-        const doc = iframe.contentDocument!;
-        const node = doc.createElement("span");
-        const undo = scenario === "undo";
-        const before = undo ? "Saved" : "Same";
-        const after = undo ? "Same" : "Saved";
-        node.textContent = before;
-        doc.body.append(node);
-        if (scenario === "repeated") {
-          doc.body.append(node.cloneNode(true));
-        }
-        const source = { file: "labels.tsx", line: 12, column: 8 };
-        Object.assign(iframe.contentWindow!, {
-          __airshipFrame: { elementSource: async () => source },
-        });
-        const syncStudioCanvas = Reflect.get(
-          AirshipApp.prototype,
-          "syncStudioCanvas"
-        );
-        const receiver = {
-          root: document.createElement("div"),
-          stage: { loadedFrames: () => [iframe] },
-          studioFrame: {},
-          reloadFrame: vi.fn(() => true),
-          syncStudioCanvas,
-        };
-        syncStudioCanvas.call(receiver, undefined, true, undefined, {
-          before,
-          after,
-          undo,
-          classes: [],
-          source,
-          tagName: "span",
-          origin: captureTextOrigin(node, source),
-        });
-        await vi.advanceTimersByTimeAsync(1000);
-        if (scenario !== "repeated") {
-          expect(toast).not.toHaveBeenCalled();
-          expect(node.textContent).toBe(after);
-        }
-        if (scenario === "replaced") {
-          node.replaceWith(node.cloneNode(true));
-        }
-        if (scenario === "new sibling") {
-          doc.body.append(node.cloneNode(true));
-        }
-        if (scenario === "overwritten") {
-          node.textContent = "Same";
-        }
-        await vi.runAllTimersAsync();
-        expect(toast).toHaveBeenCalledTimes(1);
-        if (undo) {
-          expect(toast).toHaveBeenCalledWith(
-            "Undone. The page is back to how it was",
-            { icon: "rotate-ccw" }
+        const pair = (updated: number) =>
+          [0, 1].map((i) =>
+            createElement(
+              "span",
+              { key: i, "data-line": 12 + i },
+              i < updated ? "Saved" : "Same"
+            )
           );
-          expect(receiver.reloadFrame).not.toHaveBeenCalled();
-        } else if (scenario === "unique") {
-          expect(toast).toHaveBeenCalledWith("Saved to your site's code", {
-            icon: "check",
-          });
-          expect(receiver.reloadFrame).not.toHaveBeenCalled();
+        page.render(pair(0));
+        const edits = Array.from(
+          page.doc.querySelectorAll("span"),
+          (node, i) => {
+            const location = { ...source, line: 12 + i };
+            const origins = captureTextOrigins(node, location);
+            node.textContent = "Saved";
+            return { ...receipt, source: location, origins };
+          }
+        );
+        const receiver = Object.assign(statusReceiver([page.iframe]), {
+          studioSentText: edits,
+          studioSaves: [],
+          studioSaveFiles: new Map(),
+          changeSet: { entries: () => [] },
+          hasPendingEdits: () => false,
+          wakeIfUnchanged: vi.fn(),
+        });
+        Reflect.get(AirshipApp.prototype, "trackStudioSave").call(receiver, {
+          jobId: "batch",
+          status: "done",
+          checkpointId: "refs/weblab-studio/checkpoints/batch",
+          diffs: [{ file: source.file, patch: "+saved" }],
+          studioTextUpdates: edits.map(({ origins, ...edit }) => edit),
+        });
+        page.render(pair(count));
+        await vi.runAllTimersAsync();
+        if (count === 2) {
+          expect(toast).toHaveBeenCalledExactlyOnceWith(
+            "Saved to your site's code",
+            { icon: "check" }
+          );
         } else {
-          expect(toast).toHaveBeenCalledWith(
+          expect(toast).toHaveBeenCalledExactlyOnceWith(
             "Check the page to confirm the text change."
           );
           expect(receiver.reloadFrame).toHaveBeenCalledOnce();
         }
       } finally {
-        iframe.remove();
+        page.close();
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it.each([true, false])(
+    "verifies Desktop and Phone independently (Phone rendered: %s)",
+    async (phoneUpdated) => {
+      vi.useFakeTimers();
+      vi.mocked(toast).mockClear();
+      const desktop = preview(),
+        phone = preview();
+      try {
+        for (const page of [desktop, phone])
+          page.render(createElement("span", null, "Same"));
+        const frames = [desktop.iframe, phone.iframe];
+        const node = desktop.doc.querySelector("span")!;
+        const origins = armTextOrigins(
+          captureTextOrigins(node, source, frames),
+          frames,
+          "Same"
+        );
+        await Promise.all([origins.get(desktop.doc), origins.get(phone.doc)]);
+        node.textContent = "Saved";
+        if (phoneUpdated) phone.render(createElement("span", null, "Saved"));
+        const receiver = statusReceiver(frames);
+        receiver.syncStudioCanvas(undefined, true, undefined, [
+          { ...receipt, origins },
+        ]);
+        desktop.render(createElement("span", null, "Saved"));
+        await vi.runAllTimersAsync();
+        if (phoneUpdated) {
+          expect(receiver.reloadFrame).not.toHaveBeenCalled();
+          expect(toast).toHaveBeenCalledExactlyOnceWith(
+            "Saved to your site's code",
+            { icon: "check" }
+          );
+        } else {
+          expect(receiver.reloadFrame).toHaveBeenCalledExactlyOnceWith(
+            phone.iframe,
+            true
+          );
+          expect(toast).toHaveBeenCalledExactlyOnceWith(
+            "Check the page to confirm the text change."
+          );
+        }
+      } finally {
+        desktop.close();
+        phone.close();
         vi.useRealTimers();
       }
     }

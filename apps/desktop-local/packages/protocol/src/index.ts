@@ -957,6 +957,14 @@ export interface JobHistorySummary {
   target: JobTargetSummary;
 }
 
+export interface StudioTextReceipt {
+  source?: SourceLocation;
+  tagName: string;
+  classes: string[];
+  before: string;
+  after: string;
+}
+
 export interface JobDiffBundle extends JobHistorySummary {
   diffs: FileDiff[];
   followUps?: string[];
@@ -968,14 +976,9 @@ export interface JobDiffBundle extends JobHistorySummary {
     after: string[];
     imageSrc?: string;
   }[];
-  /** A verified single literal-text write can reconcile just that leaf. */
-  studioTextUpdate?: {
-    source?: SourceLocation;
-    tagName: string;
-    classes: string[];
-    before: string;
-    after: string;
-  };
+  /** Single-text receipt in previously recorded jobs. */
+  studioTextUpdate?: StudioTextReceipt;
+  studioTextUpdates?: StudioTextReceipt[];
   studioEffect?: StudioEffect;
   studioUnsafe?: StudioUnsafeSite[];
   styleWarning?: string;

@@ -79,6 +79,7 @@ export type Op =
     }
   | {
       kind: "text";
+      origins?: import("./studio/canvas-sync").TextOrigins;
       node: Element;
       element: ElementContext;
       source: SourceLocation | null;

@@ -462,11 +462,7 @@ function requireDirectMode(profile) {
   }
 }
 
-function singleTextUpdate(targets, ops) {
-  const [op] = ops;
-  if (targets.length || ops.length !== 1 || op.op !== "text") {
-    return;
-  }
+function textReceipt(op) {
   const { file, line, column } = op.target.source;
   return {
     after: op.to,
@@ -538,7 +534,7 @@ export async function save(
     }
     return {
       ...savedResult(ref, changes, effect, primaryFile, notes),
-      studioTextUpdate: singleTextUpdate(targets, ops),
+      studioTextUpdates: ops.filter((op) => op.op === "text").map(textReceipt),
       studioClassUpdates: ops.length ? undefined : classUpdates,
     };
   }

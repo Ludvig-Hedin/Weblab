@@ -145,7 +145,8 @@ import type { StudioCanvas } from "./studio/canvas-api";
 import {
   applySavedClasses,
   type CanvasTextUpdate,
-  captureTextOrigin,
+  captureTextOrigins,
+  armTextOrigins,
   changedClasses,
   noteStartingStyles,
   type PagePrint,
@@ -955,7 +956,7 @@ export class AirshipApp {
   }
   /** Studio: what the running save carries; see `studio/carry.ts`. */
   private studioSent: SentSnapshot | null = null;
-  private studioSentText?: CanvasTextUpdate["origin"];
+  private studioSentText?: CanvasTextUpdate[];
   /** Studio: class usage across the project, from `studio:classes`. */
   private studioClasses = new Map<string, number>();
   /** Studio: which way the project's breakpoints cascade. */
@@ -993,7 +994,7 @@ export class AirshipApp {
     string,
     {
       files: string[];
-      text?: CanvasTextUpdate;
+      text?: CanvasTextUpdate[];
       classes: Set<string>;
       updates: { node: WeakRef<Element>; before: string[]; after: string[] }[];
     }
@@ -1003,7 +1004,7 @@ export class AirshipApp {
     id: string;
     classes: Set<string>;
     reverse: JobDiffBundle["studioClassUpdates"];
-    text?: CanvasTextUpdate;
+    text?: CanvasTextUpdate[];
   };
   /** Studio: the second canvas check after a save, cancelled by the next one. */
   private canvasRecheck: number | undefined;
@@ -1229,6 +1230,13 @@ export class AirshipApp {
       },
     });
     this.panel = new DesignPanel({
+      captureTextOrigins: (node, source) =>
+        this.studioFrame && source
+          ? (this.structureSet
+              .textEntries()
+              .find((entry) => entry.node === node)?.origins ??
+            captureTextOrigins(node, source, this.stage.loadedFrames?.()))
+          : undefined,
       attrSet: this.attrSet,
       changeSet: this.changeSet,
       components: this.studioPanelHooks(this.components.panelHooks()),
@@ -5666,19 +5674,22 @@ export class AirshipApp {
     // Studio: remember what this save carries, so edits made while it runs
     // survive the clear that follows it.
     this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
-    const textOp = request.studioSource?.find((op) => op.op === "text");
-    const textEntry =
-      textOp &&
-      this.structureSet
-        .textEntries()
-        .find(
-          (entry) =>
-            entry.source === textOp.target.source ||
-            (entry.source?.studioPreview &&
-              entry.source.studioPreview === textOp.target.source.studioPreview)
-        );
-    this.studioSentText =
-      textEntry && captureTextOrigin(textEntry.node, textOp?.target.source);
+    this.studioSentText = request.studioSource
+      ?.filter((op) => op.op === "text")
+      .map((op) => ({
+        before: op.from,
+        after: op.to,
+        source: op.target.source,
+        classes: op.target.element.classes,
+        tagName: op.target.element.tagName,
+        origins: armTextOrigins(
+          this.structureSet
+            .textEntries()
+            .find((entry) => entry.source === op.target.source)?.origins,
+          this.stage.loadedFrames?.() ?? [],
+          op.from
+        ),
+      }));
     if (target?.source?.studioPreview) {
       const id = target.source.studioPreview;
       const entry = this.changeSet
@@ -6925,7 +6936,7 @@ export class AirshipApp {
     tracked?: ReadonlySet<string>,
     followUp = true,
     updates?: JobDiffBundle["studioClassUpdates"],
-    text?: CanvasTextUpdate,
+    text?: CanvasTextUpdate[],
     reloaded = new WeakSet<HTMLIFrameElement>()
   ): void {
     const frames = this.studioFrame ? (this.stage.loadedFrames?.() ?? []) : [];
@@ -6966,6 +6977,13 @@ export class AirshipApp {
         if (ctl.signal.aborted) {
           return;
         }
+        if (
+          text &&
+          this.stage.loadedFrames?.().some((frame) => !frames.includes(frame))
+        ) {
+          this.syncStudioCanvas(tracked, followUp, updates, text, reloaded);
+          return;
+        }
         // Read by the test drive; not shown to anyone.
         this.root.dataset.canvasSync = results.join(" ");
         // Once more after Studio may have woken the site's file watcher (see
@@ -6979,7 +6997,7 @@ export class AirshipApp {
               this.syncStudioCanvas(tracked, false, updates, text, reloaded),
             CANVAS_RECHECK_MS
           );
-        } else if (text?.undo) {
+        } else if (text?.every((edit) => edit.undo)) {
           toast("Undone. The page is back to how it was", {
             icon: "rotate-ccw",
           });
@@ -7444,7 +7462,12 @@ export class AirshipApp {
         saved?.classes ?? observed?.classes,
         true,
         observed?.reverse,
-        text && { ...text, before: text.after, after: text.before, undo: true }
+        text?.map((edit) => ({
+          ...edit,
+          before: edit.after,
+          after: edit.before,
+          undo: true,
+        }))
       );
     }
     if (!text) {
@@ -7491,12 +7514,17 @@ export class AirshipApp {
       ) {
         this.refreshFrameStyles(bundle.jobId, bundle.studioClassUpdates);
       }
+      const receipts = bundle.studioTextUpdates?.length
+        ? bundle.studioTextUpdates
+        : bundle.studioTextUpdate
+          ? [bundle.studioTextUpdate]
+          : undefined;
       if (!local) {
         // A broadcast from another editor has no local selection or undo entry.
         const classes = changedClasses(bundle.diffs);
         this.observedStudioSave = {
           classes,
-          text: bundle.studioTextUpdate,
+          text: receipts,
           id: bundle.jobId,
           reverse: bundle.studioClassUpdates?.map(
             ({ before, after, ...identity }) => ({
@@ -7510,7 +7538,7 @@ export class AirshipApp {
           classes,
           true,
           bundle.studioClassUpdates,
-          bundle.studioTextUpdate
+          receipts
         );
         return;
       }
@@ -7528,10 +7556,24 @@ export class AirshipApp {
           return [{ after, before, node: new WeakRef(entry.node) }];
         }
       );
-      const text = bundle.studioTextUpdate && {
-        ...bundle.studioTextUpdate,
-        origin: this.studioSentText,
-      };
+      const sent = this.studioSentText;
+      const text = sent?.length
+        ? sent.map((edit, i) => {
+            const receipt = receipts?.[i];
+            const matches =
+              receipts?.length === sent.length &&
+              receipt &&
+              receipt.source?.file === edit.source?.file &&
+              receipt.source?.line === edit.source?.line &&
+              receipt.source?.column === edit.source?.column &&
+              receipt.tagName === edit.tagName &&
+              receipt.before === edit.before &&
+              receipt.after === edit.after;
+            return matches
+              ? { ...receipt, origins: edit.origins }
+              : { ...edit, origins: undefined };
+          })
+        : receipts;
       this.studioSentText = undefined;
       this.studioSaveFiles.set(bundle.jobId, {
         classes: changedClasses(bundle.diffs),
@@ -7710,6 +7752,12 @@ export class AirshipApp {
     // HMR now own the real DOM, so drop tracking rather than restoring.
     // Studio's added-block previews are not React's: they go as soon as the
     // page re-renders with the saved markup, so nothing shows twice.
+    const text =
+      this.studioSaveFiles.get(bundle.jobId)?.text ??
+      (this.studioSentText?.length
+        ? this.studioSentText.map((edit) => ({ ...edit, origins: undefined }))
+        : undefined);
+    this.studioSentText = undefined;
     if (this.studioFrame && bundle.status === "done") {
       // Once the previews have handed over, make sure the canvas shows what
       // the file now says (see `studio/canvas-sync.ts`).
@@ -7721,7 +7769,7 @@ export class AirshipApp {
             this.studioSaveFiles.get(bundle.jobId)?.classes,
             true,
             bundle.studioClassUpdates,
-            this.studioSaveFiles.get(bundle.jobId)?.text
+            text
           )
         )
         .catch((error: unknown) => {
@@ -7746,6 +7794,8 @@ export class AirshipApp {
     this.stage.afterApply?.();
     if (
       bundle.status === "done" &&
+      !text &&
+      !bundle.studioTextUpdates?.length &&
       !bundle.studioTextUpdate &&
       !(this.studio && bundle.styleWarning)
     ) {
