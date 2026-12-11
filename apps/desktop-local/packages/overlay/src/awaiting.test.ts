@@ -327,6 +327,44 @@ describe("Studio text feedback", () => {
     }
   });
 
+  it("warns when the reload brings back old text for a label that was right", async () => {
+    vi.useFakeTimers();
+    vi.mocked(toast).mockClear();
+    const page = preview();
+    try {
+      page.doc.body.innerHTML =
+        '<span data-line="12">Same</span><span data-line="13">Same</span>';
+      const [first, second] = Array.from(page.doc.querySelectorAll("span"));
+      const edits = [first!, second!].map((node, i) => {
+        const location = { ...source, line: 12 + i };
+        return {
+          ...receipt,
+          source: location,
+          origins: captureTextOrigins(node, location),
+        };
+      });
+      // Only the second label is right before the reload.
+      second!.textContent = "Saved";
+      const receiver = saveReceiver([page.iframe]);
+      receiver.reloadFrame.mockImplementation((frame) => {
+        first!.textContent = "Saved";
+        second!.textContent = "Same";
+        frame.dispatchEvent(new Event("load"));
+        return true;
+      });
+      confirm(receiver, edits);
+      await vi.advanceTimersByTimeAsync(4500);
+      expect(receiver.reloadFrame).toHaveBeenCalledOnce();
+      expect(vi.mocked(toast).mock.calls.map(([message]) => message)).toEqual([
+        saved,
+        warning,
+      ]);
+    } finally {
+      page.close();
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["Same", "Saved", "unmapped"])(
     "checks the new document after reload when it shows %s",
     async (value) => {

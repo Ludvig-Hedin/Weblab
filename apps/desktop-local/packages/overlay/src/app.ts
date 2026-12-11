@@ -5675,6 +5675,11 @@ export class AirshipApp {
     this.studioSent = this.studioFrame ? snapshotSent(this.changeSet) : null;
     window.clearTimeout(this.canvasRecheck);
     this.canvasSync?.abort();
+    // The aborted check never settles itself. If this save fails, nothing
+    // starts a new one, so close the old one here.
+    if (this.root.dataset.canvasSync === "checking") {
+      this.root.dataset.canvasSync = "skipped";
+    }
     this.studioSentText = request.studioSource
       ?.filter((op) => op.op === "text")
       .map((op) => ({

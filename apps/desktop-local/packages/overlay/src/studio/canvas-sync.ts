@@ -606,14 +606,15 @@ export async function syncTextFrame(
 
   const loaded = await waitForTextReload(frame, reload, signal);
   if (!loaded?.body || !current(loaded)) return "skipped";
-  const loadedNodes = new Set(loaded.body.getElementsByTagName("*"));
   await settle();
   if (!current(loaded)) return "skipped";
   const fresh = await readTextMappings(loaded);
   if (!fresh || !current(loaded)) return "skipped";
-  return stale.some((text) => {
+  // Every edit, not only the stale ones: the reload can bring back old text
+  // for a label that looked right before it, including labels mounted late.
+  return texts.some((text) => {
     const node = fresh(text.source);
-    return node && loadedNodes.has(node) && differs(node, text);
+    return node && differs(node, text);
   })
     ? "stale"
     : "skipped";
