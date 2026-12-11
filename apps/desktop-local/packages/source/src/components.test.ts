@@ -13,6 +13,8 @@ import {
   mapBuildFrame,
   resolveComponentDetail,
   resolveComponents,
+  studioRouteEntries,
+  studioRouteOwnsFile,
 } from "./components";
 import { resolveServerSource } from "./server";
 
@@ -309,6 +311,30 @@ describe("mapBuildFrame", () => {
   /** One segment: generated 1:0 → source line 9 (0-based 8), column 6. */
   const MAPPING = "AAQM";
 
+  it("maps a Next dev browser chunk without a query string to its JSX line", () => {
+    const chunk = abs(".next/dev/static/chunks/hero.js");
+    mkdirSync(dirname(chunk), { recursive: true });
+    writeFileSync(chunk, "export {};\n");
+    writeFileSync(
+      `${chunk}.map`,
+      JSON.stringify({
+        mappings: MAPPING,
+        names: [],
+        sources: [fileUrl("src/app/about/page.tsx")],
+        version: 3,
+      })
+    );
+    const loc = resolveServerSource(cwd, {
+      source: {
+        column: 3,
+        file: "http://localhost:4501/_next/static/chunks/hero.js",
+        line: 1,
+      },
+    });
+    expect(loc?.file).toBe("src/app/about/page.tsx");
+    expect(loc?.line).toBe(9);
+  });
+
   it("maps a .next chunk through its sectioned source map", () => {
     const chunk = abs(".next/server/chunks/ssr/[root-of-the-server]__abc._.js");
     mkdirSync(dirname(chunk), { recursive: true });
@@ -370,4 +396,27 @@ describe("mapBuildFrame", () => {
     ).toBe("src/app/page.tsx");
     expect(mapBuildFrame(cwd, { file: "/src/nope.tsx", line: 1 })).toBeNull();
   });
+});
+
+it("limits fallback source matches to modules owned by the selected route", () => {
+  expect(studioRouteOwnsFile(cwd, "src/app/about/page.tsx", "/")).toBe(false);
+  expect(
+    studioRouteOwnsFile(cwd, "src/components/sections/hero.tsx", "/team")
+  ).toBe(true);
+});
+
+it("collects the actual route entries and refuses unresolved alternate trees", () => {
+  const page = "app/(site)/home/page.tsx";
+  const layout = "app/layout.tsx";
+  const files = [page, "app/(other)/layout.tsx", "app/about/page.tsx", layout];
+  expect(studioRouteEntries(files, "/home/")).toEqual([layout, page]);
+  expect(
+    studioRouteEntries([...files, "app/(site)/home/loading.tsx"], "/home")
+  ).toEqual([]);
+  expect(
+    studioRouteEntries([...files, "app/@sidebar/default.tsx"], "/home")
+  ).toEqual([]);
+  expect(studioRouteEntries([...files, "app/home/page.mdx"], "/home")).toEqual(
+    []
+  );
 });

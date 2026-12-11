@@ -23,7 +23,7 @@ import {
   svelteResolver,
   vueResolver,
 } from "element-source";
-import { callSiteFrames } from "./component-chain";
+import { callSiteFrames, isNextRuntimeChunk } from "./component-chain";
 
 type Resolver = ReturnType<typeof createSourceResolver>;
 
@@ -147,7 +147,9 @@ export async function resolveFrames(
  * HMR preamble and rewrites JSX, so raw frame lines are off by tens of lines
  * and name a URL rather than a file the agent can edit.
  */
-async function elementSource(el: Element): Promise<SourceLocation | null> {
+export async function elementSource(
+  el: Element
+): Promise<SourceLocation | null> {
   const stack = ownerStackOf(el);
   if (!stack) {
     return null;
@@ -155,7 +157,11 @@ async function elementSource(el: Element): Promise<SourceLocation | null> {
   // Pick the frame first, then map it. The loop only ever resolved one frame —
   // it returned on the first match — so the await belongs outside it.
   const frame = parseStack(formatOwnerStack(stack)).find(
-    (f) => f.fileName && isSourceFile(f.fileName) && f.lineNumber !== null
+    (f) =>
+      f.fileName &&
+      !isNextRuntimeChunk(f.fileName) &&
+      isSourceFile(f.fileName) &&
+      f.lineNumber !== null
   );
   if (!frame?.fileName || frame.lineNumber === null) {
     return serverFrameSource(stack);

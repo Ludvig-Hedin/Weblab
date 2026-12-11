@@ -47,6 +47,17 @@ const hero = {
 };
 
 describe("callSiteFrames", () => {
+  it("skips the Turbopack module loader and keeps the project's frame", () => {
+    const stack = [
+      "Error",
+      "    at moduleFactory (http://localhost:4789/_next/static/chunks/turbopack-_08bm286._.js:1499:12)",
+      "    at ScrollHero (http://localhost:4789/_next/static/chunks/src_scroll-hero.js:239:12)",
+    ].join("\n");
+    expect(callSiteFrames(stack)).toEqual([
+      "http://localhost:4789/_next/static/chunks/src_scroll-hero.js:239:12",
+    ]);
+  });
+
   it("drops React's runtime frames and keeps the user's call site", () => {
     expect(callSiteFrames(PAGE_STACK)).toEqual([
       "about://React/Server/file:///app/.next/dev/server/chunks/ssr/%5Broot%5D__1._.js?11:49:264",

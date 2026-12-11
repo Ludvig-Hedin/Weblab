@@ -31,6 +31,7 @@ import { compile } from "../../../node_modules/.bun/node_modules/tailwindcss/dis
 const gridDeclaration = /display:\s*grid/;
 const unchangedSelector = /querySelector\("\.card"\)/;
 const changed = /changed/;
+const useCode = /Change it in Code/;
 const noRootChange = () => undefined;
 const states = {
   active: ["active:", ":active"],
@@ -135,7 +136,9 @@ test("Studio emits independent utility and declaration targets for each state an
         });
         assert.ok(
           oneOff.after.includes(
-            width || variant ? `card flex ${name}` : "card grid"
+            width || variant
+              ? `card flex ${name}`
+              : "card flex supports-[display]:grid"
           )
         );
         const classPlan = planClass(
@@ -449,3 +452,323 @@ test(
     assert.ok(read(file).includes('className="card flex"'));
   })
 );
+
+for (const token of ["w-17", "w-17!"]) {
+  test(
+    `a saved width with ${token} preserves ratio and yields to md:w-full`,
+    fixture(async ({ root, profile, read, write }) => {
+      const classes = [token, "md:w-full"];
+      const element = { classes, tagName: "main" };
+      const file = "app/page.tsx";
+      const source = markup.replace("card flex", classes.join(" "));
+      write(file, source);
+      const theme =
+        "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @utility w-17 { width:68px; aspect-ratio:2; } @layer utilities { @tailwind utilities; }";
+      const original = await compile(theme);
+      const sheets = [
+        { path: "/_next/static/css/app.css", css: original.build(classes) },
+      ];
+      const result = await save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              element,
+              studioMode: "only-this-one",
+              changes: [{ property: "width", from: "", to: "42px" }],
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      );
+      const after = read(file);
+      const compiler = await compile(theme);
+      const css = postcss.parse(compiler.build(after.split('"')[1].split(" ")));
+      for (const [width, expected] of [
+        [390, "42px"],
+        [1024, "100%"],
+      ]) {
+        const declarations = new Map();
+        css.walkDecls((decl) => {
+          for (let rule = decl.parent; rule; rule = rule.parent) {
+            if (
+              rule.type === "atrule" &&
+              rule.name === "media" &&
+              !matchesWidth(rule.params, width)
+            ) {
+              return;
+            }
+          }
+          if (!declarations.get(decl.prop)?.important || decl.important) {
+            declarations.set(decl.prop, decl);
+          }
+        });
+        assert.equal(declarations.get("width")?.value, expected, String(width));
+        assert.equal(declarations.get("aspect-ratio")?.value, "2");
+        assert.equal(
+          Boolean(declarations.get("aspect-ratio")?.important),
+          token.endsWith("!")
+        );
+      }
+      await undo(
+        root,
+        profile,
+        result.diffs,
+        noRootChange,
+        new AbortController().signal
+      );
+      assert.equal(read(file), source);
+    })
+  );
+}
+
+const mediaFiles = /\.(mp4|webm|mov|m4a|mp3|wav)(\?|$)/i;
+async function measureImportantWidth(classes, css) {
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const context = await browser.newContext({
+      viewport: { height: 600, width: 767 },
+    });
+    await context.route(mediaFiles, (route) => route.abort());
+    const page = await context.newPage();
+    await page.setContent(
+      `<style>${css}</style><main class="${classes}"></main>`
+    );
+    const width = () =>
+      page.locator("main").evaluate((el) => getComputedStyle(el).width);
+    const narrow = await width();
+    await page.setViewportSize({ height: 600, width: 768 });
+    return [narrow, await width()];
+  } finally {
+    await browser.close();
+  }
+}
+
+for (const [token, context] of [
+  ["md:w-17", { breakpoint: { direction: "min", id: "md", width: 768 } }],
+  ["md:w-17!", { breakpoint: { direction: "min", id: "md", width: 768 } }],
+  ["hover:w-17", { state: "hover" }],
+]) {
+  test(
+    `replaces ${token} inside its compiled variant and undoes exactly`,
+    fixture(async ({ root, profile, read, write }) => {
+      const file = "app/page.tsx";
+      const classes = token.endsWith("!") ? ["card", token] : [token];
+      const source = markup.replace("card flex", classes.join(" "));
+      write(file, source);
+      const element = { classes, tagName: "main" };
+      const theme =
+        "@theme { --spacing: 4px; --breakpoint-md: 48rem; } @layer utilities { @tailwind utilities; } .card { width: 90px; }";
+      const compiler = await compile(theme);
+      const sheets = [
+        { css: compiler.build([token]), path: "/_next/static/css/app.css" },
+      ];
+      const result = await save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              ...context,
+              changes: [{ from: "68px", property: "width", to: "42px" }],
+              element,
+              studioMode: "only-this-one",
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      );
+      const saved = read(file);
+      assert.equal(saved, source.replace("w-17", "[width:42px]"));
+      if (token.endsWith("!")) {
+        const compiled = await compile(theme);
+        const [, savedClasses] = saved.split('"');
+        assert.deepEqual(
+          await measureImportantWidth(
+            savedClasses,
+            compiled.build(savedClasses.split(" "))
+          ),
+          ["90px", "42px"]
+        );
+      }
+      await undo(
+        root,
+        profile,
+        result.diffs,
+        noRootChange,
+        new AbortController().signal
+      );
+      assert.equal(read(file), source);
+    })
+  );
+}
+
+test(
+  "a base width save refuses tile! with a nested hover width",
+  fixture(async ({ root, profile, read, write }) => {
+    const file = "app/page.tsx";
+    const source = markup.replace("card flex", "tile!");
+    const element = { classes: ["tile!"], tagName: "main" };
+    write(file, source);
+    const compiler = await compile(
+      "@utility tile { width: 68px; &:hover { width: 96px; } } @layer utilities { @tailwind utilities; }"
+    );
+    const css = compiler.build(element.classes);
+    assert.ok(css.includes("&:hover"));
+    const sheets = [{ css, path: "/_next/static/css/app.css" }];
+    await assert.rejects(
+      save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              changes: [{ from: "68px", property: "width", to: "42px" }],
+              element,
+              studioMode: "only-this-one",
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      ),
+      {
+        message:
+          "Studio cannot safely replace tile! at this breakpoint. Change it in Code.",
+      }
+    );
+    assert.equal(read(file), source);
+  })
+);
+
+test("an important width needs evidence before splitting and must yield to other breakpoints", () => {
+  for (const [classes, priority] of [
+    [["w-17!", "md:w-full"], false],
+    [["[width:68px]!", "md:w-full"], true],
+  ]) {
+    assert.throws(
+      () =>
+        planUtility(markup.replace("card flex", classes.join(" ")), {
+          classes,
+          line: 1,
+          property: "width",
+          tagName: "main",
+          to: "42px",
+          studioUtilityPriority: priority,
+        }),
+      useCode
+    );
+  }
+});
+
+test(
+  "an important display edit can be followed by another property in the same save",
+  fixture(async ({ root, profile, read, write }) => {
+    const file = "app/page.tsx";
+    write(file, markup.replace("card flex", "card"));
+    const element = { classes: ["card"], tagName: "main" };
+    await save(
+      root,
+      profile,
+      capture(root, file, 1, { element }),
+      {
+        prompt: "",
+        visualChanges: [
+          {
+            element,
+            studioMode: "only-this-one",
+            changes: [
+              {
+                property: "display",
+                from: "",
+                to: "flex",
+                studioUtilityPriority: true,
+              },
+              { property: "gap", from: "", to: "16px" },
+            ],
+          },
+        ],
+      },
+      noRootChange,
+      new AbortController().signal,
+      randomUUID()
+    );
+    const words = read(file).split('"')[1].split(" ");
+    const compiler = await compile("@tailwind utilities;");
+    const css = postcss.parse(compiler.build(words));
+    const declarations = [];
+    css.walkDecls((decl) =>
+      declarations.push([decl.prop, decl.value, !!decl.important])
+    );
+    assert.ok(
+      declarations.some(
+        ([prop, value, important]) =>
+          prop === "display" && value === "flex" && important
+      )
+    );
+    assert.ok(
+      declarations.some(([prop, value]) => prop === "gap" && value === "16px")
+    );
+  })
+);
+
+for (const token of ["flex!", "!flex"]) {
+  test(
+    `compiled ${token} is replaced at the same priority`,
+    fixture(async ({ root, profile, read, write }) => {
+      const file = "app/page.tsx";
+      const element = { classes: ["card", token], tagName: "main" };
+      const source = markup.replace("card flex", element.classes.join(" "));
+      write(file, source);
+      const compiler = await compile(
+        "@layer utilities { @tailwind utilities; }"
+      );
+      const sheets = [
+        { path: "/_next/static/css/app.css", css: compiler.build([token]) },
+      ];
+      const result = await save(
+        root,
+        profile,
+        capture(root, file, 1, { element, sheets }),
+        {
+          prompt: "",
+          visualChanges: [
+            {
+              element,
+              studioMode: "only-this-one",
+              changes: [{ property: "display", from: "flex", to: "grid" }],
+            },
+          ],
+        },
+        noRootChange,
+        new AbortController().signal,
+        randomUUID()
+      );
+      assert.equal(
+        read(file),
+        markup.replace("card flex", "card [display:grid]!")
+      );
+      await undo(
+        root,
+        profile,
+        result.diffs,
+        noRootChange,
+        new AbortController().signal
+      );
+      assert.equal(read(file), source);
+    })
+  );
+}

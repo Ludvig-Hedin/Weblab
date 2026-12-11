@@ -144,6 +144,7 @@ function applyText(
   const value = direction === "undo" ? op.from : op.to;
   op.node.textContent = value;
   deps.structureSet.recordText({
+    origins: op.origins,
     element: op.element,
     from: op.from,
     node: op.node,

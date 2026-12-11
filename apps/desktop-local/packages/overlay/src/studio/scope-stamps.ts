@@ -9,6 +9,8 @@
 import type { CreateJobRequest } from "@airship/protocol";
 import type { Change, ChangeSet } from "../change-set";
 
+import { unlayeredProperties } from "./utility-priority";
+
 export type StudioScope = "class" | "only";
 
 const keyOf = (c: Pick<Change, "property" | "state">): string =>
@@ -65,7 +67,21 @@ export function splitByScope(
         groups.set(scope, [...(groups.get(scope) ?? []), change]);
       }
       return [...groups].map(([scope, changes]) => {
-        const next = { ...target, changes };
+        const priority =
+          node && (scope === "only" || !hasClass)
+            ? unlayeredProperties(
+                node,
+                changes.map((c) => c.property)
+              )
+            : [];
+        const next = {
+          ...target,
+          changes: changes.map((c) =>
+            priority.includes(c.property)
+              ? { ...c, studioUtilityPriority: true }
+              : c
+          ),
+        };
         if (hasClass && scope === "only") {
           next.studioMode = "only-this-one";
         } else {

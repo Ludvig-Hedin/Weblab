@@ -1,5 +1,15 @@
 # Changelog
 
+## Weblab Studio — 2026-12-11
+
+- Studio confirms text saves from the server’s per-edit receipts. If a uniquely mapped label still differs after a preview reloads once, Studio shows “Check the page”. Each preview has a bounded check, including source lookups, and missing mappings leave the file confirmation in place.
+
+## Weblab Studio — 2026-12-10
+
+- Calmer editor frame: the top bar shows the site's name, the bottom bar drops controls that were already in the top bar, the component bar is a neutral pill, and the selection toolbar no longer covers the other bars.
+- Lighter top bar: 48 px tall with one 28 px control size and 13 px text. No logo or separator lines. "All sites" and "Side by side" are quiet grey, the device switch is centred on the window, unsaved work shows as a small amber dot with grey text, and Publish is the only blue button. It still fits at the 820 px minimum window width.
+- Saving a style now shows the new look on the canvas without a reload, without a false "May be overridden here" warning, and writes the site's own breakpoint and colour tokens (for example `lg:` and `--ochre`). Checked on Prosper, Agera and Cardinal; the remaining limits are listed in `apps/desktop-local/apps/desktop/scripts/studio/edit-matrix-results.md`.
+
 ## Local desktop 0.2.2 — 2026-10-22
 
 - Integration checks now include the folder dashboard in the optional-AI startup test setup.

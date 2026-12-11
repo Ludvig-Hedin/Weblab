@@ -1,7 +1,7 @@
 import type { ElementContext, SourceLocation } from "@airship/protocol";
 import { AIRSHIP_FRAME_NAME } from "@airship/protocol";
 import type { TokenScanResult } from "@airship/protocol/tokens";
-import { extractElementInfo } from "@airship/source/browser";
+import { elementSource, extractElementInfo } from "@airship/source/browser";
 import { type PageFit, startPageFit } from "./canvas/page-fit";
 import { MAX_NEST_DEPTH } from "./canvas/space";
 import { PREFIX } from "./dom";
@@ -36,6 +36,8 @@ import { scanRuntimeTokens } from "./tokens/scan";
 
 /** The API a frame publishes to the shell. */
 export interface FrameAgent {
+  /** JSX location for this exact host node, when supplied by the framework. */
+  elementSource?: typeof elementSource;
   /** Hit-test a point in *this frame's* viewport coordinates. */
   elementAt: (x: number, y: number) => Element | null;
   extract: (
@@ -335,6 +337,7 @@ function createAgent(): FrameAgent {
 
   return {
     elementAt: (x, y) => document.elementFromPoint(x, y),
+    elementSource,
     extract: (node) => extractElementInfo(node),
     fitPage(viewportHeight, onHeight) {
       onPageHeight = onHeight;

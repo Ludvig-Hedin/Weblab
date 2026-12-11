@@ -1,7 +1,9 @@
-import type http from "node:http";
+import { once } from "node:events";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { AIRSHIP_SURFACE_COOKIE } from "@airship/protocol";
 import { describe, expect, it } from "vitest";
-import { filterProxyHeaders, resolveMode } from "./proxy";
+import { createProxyServer, filterProxyHeaders, resolveMode } from "./proxy";
 
 /** Just enough of an IncomingMessage for `resolveMode`. */
 function req(opts: {
@@ -205,4 +207,52 @@ describe("filterProxyHeaders", () => {
     );
     expect(out["set-cookie"]).toEqual(["a=1", "b=2"]);
   });
+});
+
+describe("canvas document connection", () => {
+  it.each([
+    ["GET", 2, 200],
+    ["POST", 1, 502],
+  ] as const)(
+    "%s after a reset reaches the site %s times",
+    async (method, count, status) => {
+      let attempts = 0;
+      const upstream = http.createServer((request, response) => {
+        attempts += 1;
+        if (attempts === 1) {
+          request.socket.destroy();
+        } else {
+          response.end("frame recovered");
+        }
+      });
+      upstream.listen(0, "127.0.0.1");
+      await once(upstream, "listening");
+      const proxy = createProxyServer({
+        allowedHosts: new Set(),
+        defaultMode: "shell",
+        onAirshipUpgrade: () => undefined,
+        targetHost: "127.0.0.1",
+        targetPort: (upstream.address() as AddressInfo).port,
+        wsPath: "/__airship/ws",
+      });
+      try {
+        proxy.listen(0, "127.0.0.1");
+        await once(proxy, "listening");
+        const response = await fetch(
+          "http://127.0.0.1:" +
+            (proxy.address() as AddressInfo).port +
+            "/?__airship=frame",
+          { method }
+        );
+        await response.text();
+        expect(response.status).toBe(status);
+        expect(attempts).toBe(count);
+      } finally {
+        proxy.closeAllConnections();
+        upstream.closeAllConnections();
+        proxy.close();
+        upstream.close();
+      }
+    }
+  );
 });

@@ -488,6 +488,7 @@ function contentField(ctx: SectionContext, node: Element): HTMLElement {
     field.input.value = node.textContent ?? "";
   };
   reflect();
+  field.input.addEventListener("focus", () => ctx.onTextFocus?.(node));
   let skipBlur = false;
   field.input.addEventListener("blur", () => {
     if (skipBlur) {
@@ -728,6 +729,7 @@ function freeformType(
     field.input.value = normal(readValue(node, property));
   };
   reflect();
+  field.input.addEventListener("focus", () => ctx.onTextFocus?.(node));
   let skipBlur = false;
   const commit = (): void => {
     if (skipBlur) {

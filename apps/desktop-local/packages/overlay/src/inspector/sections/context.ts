@@ -144,6 +144,7 @@ export interface SectionContext {
    * pre-writes it.
    */
   onText: (node: Element, value: string) => void;
+  onTextFocus?: (node: Element) => void;
   /**
    * Preview + record on an arbitrary node — the alignment row writes to the parent.
    *

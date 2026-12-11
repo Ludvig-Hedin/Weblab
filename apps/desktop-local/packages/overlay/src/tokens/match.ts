@@ -28,6 +28,7 @@ import { tokens, tokenValue } from "./registry";
 
 /** Absolute tolerance for a near miss, and the relative one past ~20px. */
 /** Does the authored value carry a unit at all? */
+const TOKEN_REFERENCE = /^var\(\s*(--[\w-]+)(?:\s*[,)]|$)/;
 const LENGTH_UNIT = /[a-z%]$/i;
 
 const NEAR_ABSOLUTE_PX = 2;
@@ -136,6 +137,13 @@ export function findToken(
   node?: Element
 ): TokenRef | undefined {
   const registry = tokens();
+  const reference = TOKEN_REFERENCE.exec(value)?.[1];
+  if (reference) {
+    const chosen = registry.byName[reference];
+    if (chosen) {
+      return toRef(chosen, property, true, "reference");
+    }
+  }
   const exact = registry.byValue[`${property}:${normalizeTokenValue(value)}`];
   if (exact?.length) {
     return toRef(exact[0], property, true);

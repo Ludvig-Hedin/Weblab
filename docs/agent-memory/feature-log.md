@@ -16,6 +16,13 @@ Links: changelog / blog / migration / docs
 
 ---
 
+## 2026-12-10 — Weblab Studio calmer frame, lighter top bar and reliable style saves
+Author: Claude (claude-opus-5-5) for design; Codex GPT-6.2 Astra for the save engine
+Area: `apps/desktop-local` (overlay `studio/frame.ts`, `styles/studio-frame.css.ts`, save engine `packages/server/studio`, Electron shell)
+Summary: Owner asked that Studio can edit any of his sites without issues and that the app look cleaner ("cluttered", then the top bar "messy and bulky"). The frame and top bar were simplified (48 px bar, no logo or separators, centred device switch, quiet labels) and the save path was fixed so canvas, breakpoint and token output match the site. Verified with a real-site edit matrix on Prosper, Agera and Cardinal plus an independent designer review.
+Files: `apps/desktop-local/packages/overlay/src/{studio/frame.ts,styles/studio-frame.css.ts,styles/components.css.ts}`, `apps/desktop-local/apps/desktop/{src/main.js,renderer/publish.css,scripts/studio/}`
+Links: `apps/desktop-local/apps/desktop/scripts/studio/edit-matrix-results.md`
+
 ## 2026-11-30 — Weblab Studio Go live (slice 7) and forms-only prod release
 Author: Claude (claude-opus-5-5)
 Area: `apps/desktop-local` (Studio Publish panel), `apps/web/client/convex` (Weblab Forms), Convex production

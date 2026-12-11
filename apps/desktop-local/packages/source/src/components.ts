@@ -113,7 +113,11 @@ function frameToAbsolute(cwd: string, raw: string): string | null {
   if (HTTP_ORIGIN.test(file)) {
     const path = file.replace(HTTP_ORIGIN, "");
     if (NEXT_STATIC_URL.test(path)) {
-      return existing(join(cwd, ".next", path.replace(NEXT_STATIC_URL, "")));
+      const asset = path.replace(NEXT_STATIC_URL, "");
+      return (
+        existing(join(cwd, ".next", "dev", asset)) ??
+        existing(join(cwd, ".next", asset))
+      );
     }
     return existingSource(cwd, path);
   }
@@ -1403,6 +1407,83 @@ function pagesFor(index: ProjectIndex, file: string): string[] {
   const out = [...routes].sort();
   index.derived.reachCache.set(file, out);
   return out;
+}
+
+const layoutFile = /\/layout\.[jt]sx?$/;
+const trailingSlashes = /\/+$/;
+const optionalCatchAll = /\/\[\[\.\.\.[^/]+\]\]$/;
+
+/** Ordered App Router render entries for the last-resort static JSX reader.
+ * Parallel slots, interception and alternate layout states need a source frame. */
+export function studioRouteEntries(
+  files: string[],
+  pathname: string
+): string[] {
+  const path = pathname.replace(trailingSlashes, "") || "/";
+  const entries = files.flatMap((file) => {
+    const entry = classifyRoute(file);
+    return entry?.router === "app" ? [{ ...entry, file }] : [];
+  });
+  const pages = entries.filter(
+    (entry) => entry.kind === "page" && entry.route === path
+  );
+  if (pages.length !== 1 || path.includes("[")) {
+    return [];
+  }
+  const [page] = pages;
+  if (!page) {
+    return [];
+  }
+  const onRoute = (dir: string) =>
+    !dir || dir === page.dir || page.dir.startsWith(`${dir}/`);
+  const layouts = entries.filter(
+    (entry) => entry.kind === "layout" && onRoute(entry.dir)
+  );
+  const hasSlot = entries.some(({ dir }) =>
+    dir
+      .split("/")
+      .some(
+        (part, i, parts) =>
+          (part.startsWith("@") || part.startsWith("(.")) &&
+          onRoute(parts.slice(0, i).join("/"))
+      )
+  );
+  if (
+    hasSlot ||
+    layouts.some(({ file }) => !layoutFile.test(file)) ||
+    new Set(layouts.map(({ dir }) => dir)).size !== layouts.length
+  ) {
+    return [];
+  }
+  layouts.sort((a, b) => a.dir.length - b.dir.length);
+  return [...layouts.map(({ file }) => file), page.file];
+}
+
+/** Can a uniquely identified source element belong to the selected page? */
+export function studioRouteOwnsFile(
+  cwd: string,
+  file: string,
+  pathname: string
+): boolean {
+  const index = refreshIndex(cwd);
+  const routes = ensurePageRoutes(index);
+  const path = pathname.replace(trailingSlashes, "") || "/";
+  // An optional catch-all also serves its bare parent when there is no
+  // literal page there. Other dynamic routes require a mapped source frame.
+  const literal = routes.filter(
+    ({ route }) => route === path && !route.includes("[")
+  );
+  const candidates = literal.length
+    ? literal
+    : routes.filter(
+        ({ route }) =>
+          optionalCatchAll.test(route) &&
+          (route.slice(0, route.lastIndexOf("/")) || "/") === path
+      );
+  return (
+    candidates.length === 1 &&
+    pagesFor(index, resolve(cwd, file)).includes(candidates[0]?.route ?? "")
+  );
 }
 
 function addRoutesOf(

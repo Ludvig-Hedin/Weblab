@@ -809,8 +809,18 @@ test(
       ],
       [title]
     );
-    assert.ok(
-      read(page).includes('<h1 className="title">{"Hello {world}"}</h1>')
+    assert.deepEqual(result.studioTextUpdates, [
+      {
+        after: "Hello {world}",
+        before: "Hello",
+        classes: ["title"],
+        source: { file: page, line: title.target.source.line },
+        tagName: "h1",
+      },
+    ]);
+    assert.equal(
+      read(page),
+      basePage.replace(">Hello<", '>{"Hello {world}"}<')
     );
     await undoResult(result);
     assert.equal(read(page), basePage);
@@ -830,6 +840,39 @@ test(
       ),
       textChanged
     );
+  })
+);
+
+test(
+  "two literal edits return both receipts and Undo restores the original bytes",
+  fixture(async ({ read, write, saveOps, select, undoResult }) => {
+    const original = basePage.replace(
+      '<div className="card" />',
+      '<p className="card">Body</p>'
+    );
+    write(page, original);
+    const title = select(page, "h1", ["title"], '<h1 className="title"');
+    const body = select(page, "p", ["card"], '<p className="card"');
+    const edits = [
+      { op: "text", from: "Hello", to: "Heading", target: title.target },
+      { op: "text", from: "Body", to: "Paragraph", target: body.target },
+    ];
+    const result = await saveOps(edits, [title, body]);
+    assert.deepEqual(
+      result.studioTextUpdates,
+      edits.map(({ from, to, target }) => ({
+        before: from,
+        after: to,
+        ...target.element,
+        source: { file: page, line: target.source.line },
+      }))
+    );
+    assert.equal(
+      read(page),
+      original.replace(">Hello<", ">Heading<").replace(">Body<", ">Paragraph<")
+    );
+    await undoResult(result);
+    assert.equal(read(page), original);
   })
 );
 

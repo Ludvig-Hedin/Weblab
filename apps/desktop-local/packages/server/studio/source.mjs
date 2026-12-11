@@ -72,6 +72,229 @@ function staticWords(opening) {
     : null;
 }
 
+const plainHtmlClass = /^[a-z][\w-]*$/i;
+function selectorPart(part) {
+  const [tag, ...classes] = (part ?? "").split(".");
+  return tag &&
+    classes.length &&
+    [tag, ...classes].every((name) => plainHtmlClass.test(name))
+    ? { classes, tag }
+    : null;
+}
+
+const nextModuleClass = /^([\w-]+)-module__[\w-]+__([\w-]+)$/;
+const moduleStylesheet = /\.module\.css$/;
+
+function matchesLiteral(opening, spec, imports) {
+  if (opening?.name?.name !== spec.tag) {
+    return false;
+  }
+  const attr = opening.attributes.find((a) => a.name?.name === "className");
+  if (attr?.value?.type === "StringLiteral") {
+    const words = attr.value.value.split(runOfSpace);
+    return spec.classes.every((name) => words.includes(name));
+  }
+  const member = attr?.value?.expression;
+  if (
+    member?.type !== "MemberExpression" ||
+    member.computed ||
+    spec.classes.length !== 1
+  ) {
+    return false;
+  }
+  const symbol = nextModuleClass.exec(spec.classes[0]);
+  const sheet = symbol && imports.get(member.object?.name);
+  return Boolean(
+    sheet &&
+      posix.basename(sheet, ".module.css") === symbol[1] &&
+      member.property?.name === symbol[2]
+  );
+}
+
+// Recovery has no React source frame. Accept only the markup directly
+// returned by one static component in each route entry. All other JavaScript
+// could render another instance or prevent the apparent match from rendering.
+function simpleRender(declaration) {
+  const fn =
+    declaration?.type === "VariableDeclaration" &&
+    declaration.declarations.length === 1
+      ? declaration.declarations[0].init
+      : declaration;
+  if (!["FunctionDeclaration", "ArrowFunctionExpression"].includes(fn?.type)) {
+    return null;
+  }
+  let { body } = fn;
+  if (body.type === "BlockStatement") {
+    const [statement] = body.body;
+    if (body.body.length !== 1 || statement.type !== "ReturnStatement") {
+      return null;
+    }
+    body = statement.argument;
+  }
+  const [props] = fn.params;
+  const takesChildren =
+    props?.type === "ObjectPattern" &&
+    props.properties.some(
+      (prop) =>
+        prop.type === "ObjectProperty" &&
+        !prop.computed &&
+        prop.key.name === "children" &&
+        prop.value.type === "Identifier" &&
+        prop.value.name === "children"
+    );
+  return { body, takesChildren };
+}
+
+function staticRender(source) {
+  const imports = new Map();
+  const statements = program(source).program.body;
+  const exports = statements.filter((s) => s.type !== "ImportDeclaration");
+  const [entry] = exports;
+  if (
+    exports.length !== 1 ||
+    !["ExportDefaultDeclaration", "ExportNamedDeclaration"].includes(entry.type)
+  ) {
+    return null;
+  }
+  for (const statement of statements) {
+    if (statement === entry || statement.importKind === "type") {
+      continue;
+    }
+    if (!statement.source.value.endsWith(".css")) {
+      return null;
+    }
+    for (const spec of statement.specifiers) {
+      if (
+        !moduleStylesheet.test(statement.source.value) ||
+        spec.type !== "ImportDefaultSpecifier"
+      ) {
+        return null;
+      }
+      imports.set(spec.local.name, statement.source.value);
+    }
+  }
+  const render = simpleRender(entry.declaration);
+  return render && { ...render, imports };
+}
+
+const htmlTag = /^[a-z][a-z0-9]*$/;
+function staticOpening(opening, imports) {
+  if (!htmlTag.test(nameOf(opening) ?? "") || opening.name.name === "script") {
+    return false;
+  }
+  return (
+    opening.attributes.every((attr) => {
+      if (
+        attr.type !== "JSXAttribute" ||
+        attr.name.name === "dangerouslySetInnerHTML"
+      ) {
+        return false;
+      }
+      if (attr.value === null || attr.value.type === "StringLiteral") {
+        return true;
+      }
+      const expr = attr.value.expression;
+      return (
+        attr.name.name === "className" &&
+        expr?.type === "MemberExpression" &&
+        !expr.computed &&
+        imports.has(expr.object.name) &&
+        expr.property.type === "Identifier"
+      );
+    }) &&
+    opening.attributes.filter((attr) => attr.name.name === "className")
+      .length <= 1
+  );
+}
+
+// Walk layouts and the page as one tree, substituting only a layout's plain
+// children slot. An opaque expression anywhere invalidates the whole proof.
+function visitStaticTree(node, parentMatches, inspect, children) {
+  switch (node?.type) {
+    case "JSXFragment":
+      return node.children.every((child) =>
+        visitStaticTree(child, parentMatches, inspect, children)
+      );
+    case "JSXText":
+      return true;
+    case "JSXExpressionContainer": {
+      const expr = node.expression;
+      if (expr.type === "StringLiteral" || expr.type === "JSXEmptyExpression") {
+        return true;
+      }
+      return (
+        expr.type === "Identifier" &&
+        expr.name === "children" &&
+        children(parentMatches)
+      );
+    }
+    case "JSXElement": {
+      const match = inspect(node, parentMatches);
+      return (
+        match !== null &&
+        node.children.every((child) =>
+          visitStaticTree(child, match, inspect, children)
+        )
+      );
+    }
+    default:
+      return false;
+  }
+}
+
+export function locateStudioElement(root, files, element) {
+  const parent = selectorPart(element.selector?.split(" > ").at(-2));
+  if (!(parent && element.classes?.length && files.length)) {
+    return null;
+  }
+  const target = { classes: element.classes, tag: element.tagName };
+  const matches = [];
+  function visitFile(index, parentMatches) {
+    const file = files[index];
+    const render = staticRender(readSource(root, file));
+    if (!render) {
+      return false;
+    }
+    let usedSlot = false;
+    function children(underParent) {
+      if (!render.takesChildren || usedSlot || index + 1 >= files.length) {
+        return false;
+      }
+      usedSlot = true;
+      return visitFile(index + 1, underParent);
+    }
+    function inspect(node, underParent) {
+      const opening = node.openingElement;
+      if (!staticOpening(opening, render.imports)) {
+        return null;
+      }
+      if (underParent && matchesLiteral(opening, target, render.imports)) {
+        matches.push({
+          file,
+          line: opening.loc.start.line,
+          text: textOf(node),
+        });
+      }
+      return matchesLiteral(opening, parent, render.imports);
+    }
+    return (
+      visitStaticTree(render.body, parentMatches, inspect, children) &&
+      (index === files.length - 1 || usedSlot)
+    );
+  }
+  try {
+    if (!visitFile(0, false) || matches.length !== 1) {
+      return null;
+    }
+    const [{ file, line, text }] = matches;
+    return !element.textPreview || text.startsWith(element.textPreview)
+      ? { file, line }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function nameOf(opening) {
   return opening.name.type === "JSXIdentifier" ? opening.name.name : null;
 }

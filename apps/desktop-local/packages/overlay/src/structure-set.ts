@@ -62,6 +62,7 @@ export interface StructureRecord {
 }
 
 export interface TextRecord {
+  origins?: import("./studio/canvas-sync").TextOrigins;
   element: ElementContext;
   /** The text before the *first* edit, so repeated edits still revert fully. */
   from: string;
@@ -102,7 +103,11 @@ export class StructureSet {
       this.text.delete(rec.node);
       return;
     }
-    this.text.set(rec.node, { ...rec, from });
+    this.text.set(rec.node, {
+      ...rec,
+      from,
+      origins: existing ? existing.origins : rec.origins,
+    });
   }
 
   count(): number {

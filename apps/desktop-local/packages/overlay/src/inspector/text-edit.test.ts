@@ -4,6 +4,7 @@ import { TEXT_EDIT_MARK } from "../styles/portable.css";
 import {
   isEditableText,
   isSplitTextGroup,
+  studioTextLayer,
   type TextEdit,
   TextEditor,
   textEditTarget,
@@ -212,6 +213,13 @@ describe("split text", () => {
     expect(isEditableText(heading)).toBe(true);
   });
 
+  it("reaches the authored heading through a generated motion span but preserves styled JSX", () => {
+    const heading = mount(
+      '<h1><span class="gsap_split_word gsap_split_word1">Hello</span> <span class="accent">World</span></h1>'
+    );
+    expect(studioTextLayer(heading.children[0])).toBe(heading);
+    expect(studioTextLayer(heading.children[1])).toBe(heading.children[1]);
+  });
   it("resolves one word up to the whole heading", () => {
     const heading = mount(SPLIT);
     const word = heading.querySelector("span") as Element;

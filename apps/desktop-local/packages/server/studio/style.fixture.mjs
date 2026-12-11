@@ -17,12 +17,15 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   capture,
+  locateStudioElement,
+  planUtility,
   save,
   undo,
 } from "../../../apps/desktop/.runtime/studio/planner.mjs";
 
 const noRootChange = () => undefined;
 const tokenReason = /Studio binds CSS variables/;
+const alteredClass = /className="card [^"]+"/;
 const dynamicReason = /dynamic classes/;
 const staticReason = /static Tailwind utility/;
 const css = "app/globals.css";
@@ -445,3 +448,405 @@ test(
     assert.ok(read(css).includes("overflow: hidden"));
   })
 );
+
+test(
+  "a large generated script does not hide a project's named rem breakpoint or matched colour",
+  fixture(async ({ read, saveEdits, undoResult, write }) => {
+    write("generated.js", " ".repeat(300_000));
+    write(
+      css,
+      '@import "tailwindcss";\n@theme { --breakpoint-wide: 64rem; --breakpoint-lg: initial; }'
+    );
+    const result = await saveEdits(
+      ["card", "flex"],
+      [
+        {
+          breakpoint: { direction: "min", id: "desktop", width: 1024 },
+          changes: [
+            {
+              ...change("color", "#db3514"),
+              token: {
+                exact: true,
+                kind: "css-var",
+                name: "--brand",
+                via: "value",
+              },
+            },
+          ],
+          studioMode: "only-this-one",
+        },
+      ]
+    );
+    assert.equal(read(page), markup("card flex wide:[color:var(--brand)]"));
+    assert.equal(result.styleWarning, undefined);
+    await undoResult(result);
+    assert.equal(read(page), markup("card flex"));
+  })
+);
+
+test(
+  "one-off edits preserve typed inline variables and unrelated conditional attributes",
+  fixture(async ({ read, saveEdits, write }) => {
+    const opening =
+      '<main style={{"--delay": "20ms"} as CSSProperties} {...(external ? {rel: "noreferrer"} : {})} className="card" />';
+    const before = `export default function Page(){return ${opening};}\n`;
+    write(page, before);
+    await saveEdits(
+      ["card"],
+      [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
+    );
+    assert.equal(read(page).replace(alteredClass, 'className="card"'), before);
+    for (const dynamic of [
+      "style={{opacity: .3}}",
+      "{...props}",
+      '{...(flag ? {className:"other"} : {})}',
+    ]) {
+      write(
+        page,
+        "export default function Page(){return <main " +
+          dynamic +
+          ' className="card"/>;}'
+      );
+      // biome-ignore lint/performance/noAwaitInLoops: Each assertion follows a different write to the same file.
+      await assert.rejects(
+        saveEdits(
+          ["card"],
+          [{ changes: [change("opacity", "0.5")], studioMode: "only-this-one" }]
+        ),
+        dynamicReason
+      );
+    }
+  })
+);
+
+test(
+  "repeat selections reuse the parsed import graph until any source changes",
+  fixture(({ root, write }) => {
+    const snapshot = () =>
+      capture(root, page, 1, {
+        element: { classes: ["card", "flex"], tagName: "main" },
+      }).inventory;
+    const first = snapshot();
+    assert(first);
+    assert.equal(snapshot(), first);
+    write(css, baseCss.replace("display: flex", "display: grid"));
+    const changed = snapshot();
+    assert.notEqual(changed, first);
+    assert(changed.files[css].includes("display: grid"));
+  })
+);
+
+test(
+  "image class receipts include the literal saved asset",
+  fixture(async ({ write, saveEdits }) => {
+    write(
+      page,
+      'export default () => <img src="/wordmark.svg" className="h-4" />;'
+    );
+    const id = randomUUID();
+    const result = await saveEdits(
+      ["h-4"],
+      [
+        {
+          changes: [change("height", "29px")],
+          source: { file: page, line: 1, studioPreview: id },
+          studioMode: "only-this-one",
+        },
+      ],
+      "min",
+      "img"
+    );
+    assert.deepEqual(result.studioClassUpdates, [
+      {
+        after: ["h-4", "supports-[height]:[height:29px]"],
+        before: ["h-4"],
+        id,
+        imageSrc: "/wordmark.svg",
+      },
+    ]);
+  })
+);
+
+test(
+  "CSS Module one-offs preserve the imported class and replace earlier literal utilities",
+  fixture(async ({ read, write, saveEdits, undoResult }) => {
+    const before =
+      'import styles from "./hero.module.css"; export default () => <main className={styles.ask} />;\n';
+    write(page, before);
+    write("app/hero.module.css", ".ask { color: red }");
+    const runtime = "hero-module__test__ask";
+    const id = randomUUID();
+    const first = await saveEdits(
+      [runtime],
+      [
+        {
+          changes: [
+            { ...change("color", "blue"), studioUtilityPriority: true },
+            change("opacity", "0.5"),
+          ],
+          source: { file: page, line: 1, studioPreview: id },
+          studioMode: "only-this-one",
+        },
+      ]
+    );
+    assert.deepEqual(first.studioClassUpdates, [
+      {
+        after: [runtime, "[color:blue]!", "[opacity:0.5]"],
+        before: [runtime],
+        id,
+      },
+    ]);
+    assert(
+      read(page).includes(
+        '[styles.ask, "[color:blue]! [opacity:0.5]"].join(" ")'
+      )
+    );
+    const second = await saveEdits(
+      [runtime, "[color:blue]!", "[opacity:0.5]"],
+      [{ changes: [change("opacity", "0.8")], studioMode: "only-this-one" }]
+    );
+    assert(
+      read(page).includes(
+        '[styles.ask, "[color:blue]! [opacity:0.8]"].join(" ")'
+      )
+    );
+    await undoResult(second);
+    await undoResult(first);
+    assert.equal(read(page), before);
+  })
+);
+
+test(
+  "a one-off preserves standard-looking layout utilities with no compiled sheet",
+  fixture(async ({ saveEdits, read, write }) => {
+    const classes = [
+      "flex",
+      "flex-col",
+      "items-center",
+      "gap-10",
+      "md:gap-8",
+      "w-[62.92px]",
+      "h-4",
+      "md:h-6",
+      "min-w-2",
+    ];
+    write(page, markup(classes.join(" ")));
+    await saveEdits(classes, [
+      {
+        changes: [
+          change("flex-direction", "row-reverse"),
+          change("align-items", "flex-end"),
+          change("gap", "13px"),
+          change("width", "43px"),
+          change("height", "29px"),
+        ],
+        studioMode: "only-this-one",
+      },
+    ]);
+    assert.equal(
+      read(page).replaceAll(/ +/g, " "),
+      markup(
+        "flex flex-col items-center gap-10 md:gap-8 w-[62.92px] h-4 md:h-6 min-w-2 supports-[flex-direction]:[flex-direction:row-reverse] supports-[align-items]:[align-items:flex-end] supports-[gap]:[gap:13px] supports-[width]:[width:43px] supports-[height]:[height:29px]"
+      )
+    );
+  })
+);
+
+test(
+  "an unmapped heading is recovered only with a unique authored parent and child",
+  fixture(({ root, write }) => {
+    const view = {
+      classes: ["heading-style-h1"],
+      selector: "main > div.scroll-hero_copy > h1.heading-style-h1",
+      tagName: "h1",
+    };
+    const heroSource =
+      'export const Hero=()=> <div className="scroll-hero_copy"><h1 className="heading-style-h1">Title</h1></div>';
+    write(page, heroSource);
+    assert.deepEqual(locateStudioElement(root, [page], view), {
+      file: page,
+      line: 1,
+    });
+    write(
+      page,
+      heroSource.replace(
+        "Title</h1>",
+        'Title</h1><h1 className="heading-style-h1">Other'
+      )
+    );
+    assert.equal(locateStudioElement(root, [page], view), null);
+  })
+);
+
+test(
+  "a static CSS Module pair is recoverable but a conditional child needs a source frame",
+  fixture(({ root, write }) => {
+    const view = {
+      classes: ["btn", "btn--solid"],
+      selector: "header > div.site-header-module__hM9mMW__right > button.btn",
+      tagName: "button",
+    };
+    const source =
+      'import styles from "./site-header.module.css";\nexport function Header({href}) { return <div className={styles.right}><button className="btn btn--solid" /></div>; }';
+    write(page, source);
+    assert.deepEqual(locateStudioElement(root, [page], view), {
+      file: page,
+      line: 2,
+    });
+    write(
+      page,
+      source.replace(
+        '<button className="btn btn--solid" />',
+        '{href ? <a className="btn btn--solid" /> : <button className="btn btn--solid" />}'
+      )
+    );
+    assert.equal(locateStudioElement(root, [page], view), null);
+  })
+);
+
+test(
+  "an unmapped heading cannot borrow another route's authored parent",
+  fixture(({ root, write }) => {
+    const view = {
+      tagName: "h1",
+      classes: ["title"],
+      selector: "div.banner > h1.title",
+      textPreview: "Here",
+    };
+    write(
+      page,
+      'export const Here=({classes}) => <div className={classes}><h1 className="title">Here</h1></div>'
+    );
+    write(
+      "app/other.tsx",
+      'export const Other=() => <div className="banner"><h1 className="title">Elsewhere</h1></div>'
+    );
+    for (const textPreview of ["Here", "Elsewhere"]) {
+      assert.equal(
+        locateStudioElement(root, [page], { ...view, textPreview }),
+        null
+      );
+    }
+  })
+);
+
+test(
+  "the parent and child can meet across a static layout slot",
+  fixture(({ root, write }) => {
+    write(
+      "app/layout.tsx",
+      'export default function Layout({children}) { return <div className="banner">{children}</div>; }'
+    );
+    write(page, 'export default () => <h1 className="title">Here</h1>');
+    const entries = ["app/layout.tsx", page];
+    const view = {
+      selector: "div.banner > h1.title",
+      classes: ["title"],
+      tagName: "h1",
+    };
+    assert.deepEqual(locateStudioElement(root, entries, view), {
+      file: page,
+      line: 1,
+    });
+    write("app/layout.tsx", 'export default () => <div className="banner" />');
+    assert.equal(locateStudioElement(root, entries, view), null);
+  })
+);
+
+test("a width edit preserves a multi-property utility, even without compiled evidence", () => {
+  const target = {
+    tagName: "main",
+    line: 1,
+    classes: ["w-17"],
+    property: "width",
+    to: "42px",
+  };
+  const declaration = (property, value) => ({
+    property,
+    value,
+    bare: true,
+    scoped: false,
+    important: false,
+  });
+  for (const rules of [
+    undefined,
+    new Map([
+      [
+        "w-17",
+        [declaration("width", "68px"), declaration("aspect-ratio", "2")],
+      ],
+    ]),
+  ]) {
+    const result = planUtility(markup("w-17"), target, rules);
+    assert.ok(result.after.includes('className="w-17 '));
+    assert.ok(result.after.includes("[width:42px]"));
+  }
+  const unknownScope = new Map([
+    ["w-17", [{ property: "width" }, { property: "aspect-ratio" }]],
+  ]);
+  assert.throws(
+    () => planUtility(markup("w-17"), target, unknownScope),
+    /cannot safely replace w-17/
+  );
+});
+
+test(
+  "fallback refuses a route's dynamic heading beside an imported static lookalike",
+  fixture(({ root, write }) => {
+    const shared = "app/shared.tsx";
+    write(
+      page,
+      'import Shared from "./shared"; export default ({classes}) => <><div className="banner"><h1 className={classes}>Here</h1></div><Shared /></>'
+    );
+    write(
+      shared,
+      'export default () => <div className="banner"><h1 className="title">Here</h1></div>'
+    );
+    assert.equal(
+      locateStudioElement(root, [page, shared], {
+        selector: "div.banner > h1.title",
+        classes: ["title"],
+        tagName: "h1",
+        textPreview: "Here",
+      }),
+      null
+    );
+  })
+);
+
+const banner = '<div className="banner"><h1 className="title">Here</h1></div>';
+const headingSelection = {
+  selector: "div.banner > h1.title",
+  classes: ["title"],
+  tagName: "h1",
+  textPreview: "Here",
+};
+for (const [label, source] of [
+  [
+    "component-wrapped dynamic heading beside an imported lookalike",
+    'import Shared from "./shared"; const Heading = ({c}) => <h1 className={c}>Here</h1>; export default ({c}) => <><div className="banner"><Heading c={c}/></div><Shared /></>',
+  ],
+  [
+    "dead logical branch",
+    'export default () => <div className="banner">{false && <h1 className="title">Here</h1>}</div>',
+  ],
+  [
+    "opaque import",
+    `import Unknown from "opaque"; export default () => <><Unknown/>${banner}</>`,
+  ],
+  [
+    "unrendered function",
+    `const Unused = () => ${banner}; export default () => null`,
+  ],
+]) {
+  test(
+    `unmapped recovery refuses ${label}`,
+    fixture(({ root, write }) => {
+      const shared = "app/shared.tsx";
+      write(shared, `export default () => ${banner}`);
+      write(page, source);
+      const files = source.includes("./shared") ? [page, shared] : [page];
+      assert.equal(locateStudioElement(root, files, headingSelection), null);
+    })
+  );
+}

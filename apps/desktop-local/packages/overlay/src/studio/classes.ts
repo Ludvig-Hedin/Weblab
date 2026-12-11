@@ -8,6 +8,7 @@ import type {
 } from "@airship/protocol";
 import { cls, el } from "../dom";
 import { icon } from "../icons";
+import { tip } from "../keys/registry";
 import type { MenuEntry } from "../popover-host";
 import { STUDIO_STATES, stateLabel } from "./frame";
 import { breakpointOfWidth } from "./layout";
@@ -166,9 +167,10 @@ export function renderStudioHead(deps: StudioHeadDeps): HTMLElement {
   const legend = markLegend(deps);
   if (legend) {
     rows.push(
-      el("div", { class: cls("sh-legend") }, [
+      // One short line; the full rule waits in the tooltip.
+      el("div", { class: cls("sh-legend"), ...tip(legend) }, [
         el("span", { class: cls("sh-dot-mark") }),
-        el("span", { text: legend }),
+        el("span", { text: `Orange: set for ${markHere(deps)}` }),
       ])
     );
   }
@@ -200,6 +202,18 @@ export function markLegend(
     from = state ? `Default or ${screens}` : screens;
   }
   return `Orange fields are set for ${here}. The rest come from ${from}.`;
+}
+
+/** Where the orange fields are set: "Desktop", "Hover", "Desktop · Hover". */
+function markHere(
+  deps: Pick<StudioHeadDeps, "breakpointLabel" | "breakpointScoped" | "state">
+): string {
+  return [
+    deps.breakpointScoped ? deps.breakpointLabel : null,
+    deps.state ? stateLabel(deps.state) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** Index of the last class with a known usage, else the last class. */

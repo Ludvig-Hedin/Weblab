@@ -25,7 +25,7 @@ import { checkpointBatch, discard, markComplete } from "./checkpoints.mjs";
 
 const blocked = new Set(["node_modules", "dist", "build", "coverage"]);
 const extensions = /\.(?:[cm]?[jt]sx?|css)$/i;
-const limit = 256 * 1024;
+export const sourceByteLimit = 256 * 1024;
 export const revision = (text) =>
   createHash("sha256").update(text).digest("hex");
 
@@ -84,7 +84,7 @@ function location(root, file, inventory = false) {
     throw new Error("Linked source folders require an agent.");
   }
   const stat = lstatSync(abs);
-  if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit) {
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size > sourceByteLimit) {
     throw new Error("Unsupported source file.");
   }
   return abs;
@@ -94,7 +94,7 @@ export function readSource(root, file, inventory = false) {
   const bytes = readFileSync(location(root, file, inventory));
   if (
     bytes.includes(0) ||
-    bytes.length > limit ||
+    bytes.length > sourceByteLimit ||
     !bytes.equals(Buffer.from(bytes.toString("utf8")))
   ) {
     throw new Error("Unsupported source encoding.");
@@ -296,7 +296,7 @@ function prepareChange(root, change) {
   }
   if (
     after !== null &&
-    (Buffer.byteLength(after) > limit || after.includes("\0"))
+    (Buffer.byteLength(after) > sourceByteLimit || after.includes("\0"))
   ) {
     throw new Error("Unsupported intended source.");
   }
